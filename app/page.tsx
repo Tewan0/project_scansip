@@ -1,8 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import localFont from "next/font/local";
 import { eq } from "drizzle-orm";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { createClient } from "@/utils/supabase/server";
 import { db } from "@/db";
 import { stores } from "@/db/schema";
@@ -13,13 +13,6 @@ import {
   AccordionTrigger,
   AccordionContent,
 } from "@/components/ui/accordion";
-
-const notoSerifThai = localFont({
-  src: "./fonts/noto-serif-thai/NotoSerifThai-Variable.ttf",
-  weight: "100 900",
-  variable: "--font-serif-thai",
-  display: "swap",
-});
 
 export const metadata = {
   title: "ScanSip - สั่งอาหารผ่าน QR และจัดการร้าน",
