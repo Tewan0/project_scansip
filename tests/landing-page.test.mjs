@@ -101,3 +101,12 @@ test("has every section anchor", async () => {
   const ids = all.map(node => node.props.id).filter(Boolean);
   for (const id of ["how-it-works", "features", "faq"]) assert.ok(ids.includes(id), `missing #${id}`);
 });
+
+test("steps are numbered with Arabic digits and the page has no Thai numerals", async () => {
+  const { all, body } = await renderHome("anonymous");
+  const steps = all.find(node => node.props.id === "how-it-works");
+  assert.ok(steps, "missing #how-it-works");
+  const marks = nodes(steps).filter(node => node.type === "li").map(li => text(li).trim()[0]);
+  assert.deepEqual(marks, ["1", "2", "3"]);
+  assert.doesNotMatch(body, /[๐-๙]/u);
+});

@@ -61,7 +61,7 @@
   - `"copy states real facts and no template tells"` — text มี "รอบโต๊ะ", "PromptPay" หรือ "พร้อมเพย์", ตัวเลข `MIN_TABLE_COUNT` และ `MAX_TABLE_COUNT`; text ไม่มี "ฟรี", nav ไม่มี "ราคา"; className รวมไม่มี `emerald`, `bg-gradient`, `backdrop-blur`; root className มี `landing`
   - `"has every section anchor"` — มี id `how-it-works`, `features`, `faq`
 - [ ] **Step 2:** `npm test` → FAIL
-- [ ] **Step 3:** เขียน JSX ใหม่ตามโครงใน spec (Header · Hero + การ์ดเมนู · ตัวอย่างมือถือ+ใบออเดอร์ · ความสามารถ 6 ข้อแบบรายการ · ๑ ๒ ๓ · FAQ ใช้ Accordion เดิม · ปิดท้าย · Footer) ใช้สีผ่าน `var(--l-*)` เท่านั้น; มือถือ: grid เป็นคอลัมน์เดียว การ์ดอยู่ใต้หัวข้อ; ลบ import ที่ไม่ใช้
+- [ ] **Step 3:** เขียน JSX ใหม่ตามโครงใน spec (Header · Hero + การ์ดเมนู · ตัวอย่างมือถือ+ใบออเดอร์ · ความสามารถ 6 ข้อแบบรายการ · ขั้นตอน 1 2 3 · FAQ ใช้ Accordion เดิม · ปิดท้าย · Footer) ใช้สีผ่าน `var(--l-*)` เท่านั้น; มือถือ: grid เป็นคอลัมน์เดียว การ์ดอยู่ใต้หัวข้อ; ลบ import ที่ไม่ใช้
 - [ ] **Step 4:** `npm test` → PASS ทั้งไฟล์ และเทสต์อื่นยังผ่าน
 - [ ] **Step 5:** commit `"ออกแบบหน้าแรกใหม่แนวเมนูกระดาษ พร้อมโหมดมืด"`
 
