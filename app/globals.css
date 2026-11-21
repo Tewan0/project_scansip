@@ -670,8 +670,8 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   position: absolute;
   left: -0.08em;
   right: -0.12em;
-  bottom: 0.08em;
-  height: 0.22em;
+  bottom: 0.2em;
+  height: 0.3em;
   background: var(--l-mark);
   border-radius: 3px;
   transform: rotate(-1deg);

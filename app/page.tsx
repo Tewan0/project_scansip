@@ -214,7 +214,7 @@ function SectionHeading({ kicker, title, children }: { kicker: string; title: st
   return (
     <div className="max-w-2xl">
       <p className="text-sm font-medium text-[var(--l-accent)]">{kicker}</p>
-      <h2 className="font-display mt-2 text-3xl font-bold leading-snug sm:text-4xl">{title}</h2>
+      <h2 className="font-display mt-2 text-balance text-3xl font-bold leading-snug sm:text-4xl">{title}</h2>
       {children ? <p className="mt-4 text-base leading-relaxed text-[var(--l-muted)]">{children}</p> : null}
     </div>
   );
@@ -297,7 +297,7 @@ export default async function HomePage() {
                 คุณได้<span className="landing-mark">ชงกาแฟ</span>ต่อ
               </h1>
               <p className="mt-5 max-w-[32em] text-[17px] leading-[1.75] text-[var(--l-muted)]">
-                ลูกค้านั่งแล้ว เปิดรอบโต๊ะ ยื่น QR ให้สแกน เขาเลือกเมนูและเขียนโน้ตเอง ออเดอร์ส่งตรงถึงบาร์
+                ลูกค้านั่งแล้ว เปิดรอบโต๊ะ ยื่น QR ให้สแกน เขาเลือกเมนูและเขียนโน้ตเอง <span className="whitespace-nowrap">ออเดอร์</span>ส่งตรงถึงบาร์
                 ไม่ต้องเดินจด และลูกค้าไม่ต้องโหลดแอป
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
