@@ -1,71 +1,224 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
+import localFont from "next/font/local";
+import { eq } from "drizzle-orm";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { createClient } from "@/utils/supabase/server";
 import { db } from "@/db";
 import { stores } from "@/db/schema";
-import { eq } from "drizzle-orm";
 import { MIN_TABLE_COUNT, MAX_TABLE_COUNT } from "@/lib/table-settings";
-
-// Shadcn UI Components
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import {
-  Card,
-  CardHeader,
-  CardTitle,
-  CardDescription,
-  CardContent,
-  CardFooter,
-} from "@/components/ui/card";
-import {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-} from "@/components/ui/tabs";
 import {
   Accordion,
   AccordionItem,
   AccordionTrigger,
   AccordionContent,
 } from "@/components/ui/accordion";
-import {
-  Table,
-  TableHeader,
-  TableBody,
-  TableHead,
-  TableRow,
-  TableCell,
-} from "@/components/ui/table";
-import {
-  Avatar,
-  AvatarFallback,
-} from "@/components/ui/avatar";
 
-// Lucide Icons
-import {
-  Coffee,
-  Croissant,
-  QrCode,
-  Zap,
-  BarChart3,
-  Users,
-  CheckCircle2,
-  ArrowRight,
-  Receipt,
-  UtensilsCrossed,
-  ChevronRight,
-  ShieldCheck,
-  Smartphone,
-  Armchair,
-  MessageCircle,
-} from "lucide-react";
+const notoSerifThai = localFont({
+  src: "./fonts/noto-serif-thai/NotoSerifThai-Variable.ttf",
+  weight: "100 900",
+  variable: "--font-serif-thai",
+  display: "swap",
+});
 
 export const metadata = {
   title: "ScanSip - สั่งอาหารผ่าน QR และจัดการร้าน",
   description:
-    "ระบบสั่งอาหารผ่าน QR ตามรอบโต๊ะ จัดการออเดอร์ ครัว บิล และรายงานยอดขาย พร้อม AI ช่วยลูกค้าเลือกเมนูเมื่อเปิดใช้งาน",
+    "ระบบสั่งอาหารผ่าน QR ตามรอบโต๊ะสำหรับคาเฟ่ ลูกค้าสั่งเองจากโต๊ะ ออเดอร์ส่งตรงถึงบาร์ จัดการเมนู บิล และยอดขายได้ในที่เดียว",
 };
+
+const MENU_TODAY = [
+  { name: "Dirty Coffee", price: 85 },
+  { name: "ลาเต้มะพร้าว", price: 90 },
+  { name: "ครัวซองต์อัลมอนด์", price: 75 },
+  { name: "ชาไทยเย็น", price: 65 },
+];
+
+const CART = [
+  { name: "Dirty Coffee", note: "หวานน้อย", qty: 1, price: 85 },
+  { name: "ครัวซองต์อัลมอนด์", note: "อุ่นร้อน", qty: 1, price: 75 },
+  { name: "ชาไทยเย็น", note: "ไม่ใส่น้ำแข็ง", qty: 1, price: 60 },
+];
+
+const TICKETS = [
+  { no: "0142", time: "14:02", table: 3, items: [["Dirty Coffee", 1], ["ครัวซองต์", 2]], note: "หวานน้อย", status: "รอทำ" },
+  { no: "0143", time: "14:04", table: 7, items: [["ลาเต้เย็น", 2]], note: null, status: "กำลังทำ" },
+  { no: "0144", time: "14:05", table: 1, items: [["ชาไทย", 1]], note: "ไม่ใส่น้ำแข็ง", status: "รอเสิร์ฟ" },
+] as const;
+
+const FEATURES = [
+  {
+    title: "QR แยกตามรอบโต๊ะ",
+    body: (
+      <>
+        เปิดโต๊ะทีไรได้ QR ใหม่ของรอบนั้น ทุกคนในโต๊ะสแกนสั่งเพิ่มเข้าบิลเดียวกันได้ ปิดโต๊ะแล้ว QR เดิมหมดอายุเอง
+        ตั้งได้ {MIN_TABLE_COUNT}–{MAX_TABLE_COUNT} โต๊ะต่อร้าน
+      </>
+    ),
+  },
+  {
+    title: "ออเดอร์ถึงบาร์พร้อมโน้ต",
+    body: "หน้าครัวดึงออเดอร์ใหม่ให้เป็นระยะ กดเริ่มทำ กดเสร็จ แล้วหน้าร้านยืนยันว่าเสิร์ฟแล้ว สถานะอาหารแยกจากสถานะรับเงิน",
+  },
+  {
+    title: "แก้เมนูได้จากมือถือ",
+    body: "เพิ่ม ลบ ปรับราคา หรือปิดเมนูที่ของหมดได้ทันที ขึ้นราคาเมื่อไหร่ก็ไม่ต้องพิมพ์เล่มเมนูใหม่",
+  },
+  {
+    title: "ยอดขายและเมนูขายดี",
+    body: "เลือกช่วงวันที่ ดูยอดขาย กราฟ และเมนูที่ขายดีที่สุด ส่งออกเป็นไฟล์ CSV ไปเปิดใน Excel ต่อได้",
+  },
+  {
+    title: "แบ่งหน้าที่ให้ทีม",
+    body: "เพิ่มพนักงานด้วยอีเมล Google แล้วเลือกว่าใครดูแลหน้าร้าน ใครอยู่ครัว แต่ละคนเห็นเฉพาะงานของตัวเอง",
+  },
+  {
+    title: "ผู้ช่วยแนะนำเมนู",
+    body: "ลูกค้าถามหาเมนูตามรสนิยมหรืองบได้จากหน้าสั่งอาหาร โดยอ้างอิงเมนูที่ร้านเปิดขาย ต้องตั้งค่าบริการ AI ก่อนใช้งาน",
+  },
+];
+
+const STEPS = [
+  { mark: "๑", title: "ตั้งร้าน", body: "ลงทะเบียนร้านด้วยบัญชี Google แล้วใส่เมนู ราคา รูป และหมวดหมู่" },
+  { mark: "๒", title: "เปิดรอบโต๊ะ", body: "ลูกค้านั่งปุ๊บ พนักงานเปิดรอบโต๊ะแล้วให้สแกน QR ของรอบนั้น ใช้ได้จนกว่าจะปิดโต๊ะ" },
+  { mark: "๓", title: "ทำ เสิร์ฟ เก็บเงิน", body: "บาร์ทำตามออเดอร์ หน้าร้านเสิร์ฟและรับเงินสดหรือพร้อมเพย์ ตรวจยอดโอนเองแล้วปิดโต๊ะ" },
+];
+
+const FAQ = [
+  {
+    q: "ลูกค้าต้องโหลดแอปไหม?",
+    a: "ไม่ต้อง ลูกค้าสแกน QR ของรอบโต๊ะแล้วเปิดในเบราว์เซอร์ได้เลย เลือกเมนู ใส่จำนวน เขียนโน้ต แล้วกดส่ง ตอนนี้ยังไม่มีตัวเลือกท็อปปิ้งที่บวกราคาเพิ่มให้อัตโนมัติ",
+  },
+  {
+    q: "ตั้งได้กี่โต๊ะ แล้ว QR ใช้ซ้ำได้ไหม?",
+    a: (
+      <>
+        ตั้งได้ {MIN_TABLE_COUNT}–{MAX_TABLE_COUNT} โต๊ะต่อร้าน QR ใช้ได้เฉพาะรอบที่เปิดอยู่ พอปิดโต๊ะ QR เดิมก็หมดอายุ
+        รอบต่อไปจะได้ QR ใหม่ เลยไม่ควรพิมพ์ QR ของรอบใดรอบหนึ่งไปติดโต๊ะถาวร
+      </>
+    ),
+  },
+  {
+    q: "รับเงินและเช็กยอดโอนยังไง?",
+    a: "ถ้าร้านตั้งหมายเลขพร้อมเพย์ไว้ ระบบจะแสดงยอดบิลพร้อม QR พร้อมเพย์ ลูกค้าควรเช็กยอดกับพนักงานก่อนโอน และพนักงานต้องดูเงินเข้าบัญชีร้านแล้วกดยืนยันเอง ระบบยังไม่ตรวจสลิปอัตโนมัติ ส่วนเงินสดกรอกยอดที่รับมาเพื่อคิดเงินทอนได้",
+  },
+  {
+    q: "แบ่งหน้าที่พนักงานได้ไหม?",
+    a: "ได้ เพิ่มทีมด้วยอีเมล Google แล้วแบ่งเป็นหน้าร้านหรือครัว เจ้าของร้านดูยอดขายกับการตั้งค่า และเข้าไปช่วยได้ทั้งสองฝั่ง",
+  },
+  {
+    q: "ผู้ช่วยแนะนำเมนูใช้ได้ทันทีไหม?",
+    a: "ต้องตั้งค่าบริการ AI ก่อน และอาจมีค่าใช้จ่ายตามผู้ให้บริการ ผู้ช่วยแค่แนะนำ ลูกค้ายังเลือกและกดส่งออเดอร์เอง ถ้า AI ยังไม่พร้อม ลูกค้าก็สั่งจากเมนูได้ตามปกติ",
+  },
+];
+
+const baht = (value: number) => `฿${value.toLocaleString("th-TH")}`;
+
+function QrPattern({ className = "" }: { className?: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`block border-4 border-[var(--l-card)] outline outline-1 outline-[var(--l-ink)] ${className}`}
+      style={{
+        background:
+          "conic-gradient(var(--l-ink) 25%, transparent 0 50%, var(--l-ink) 0 75%, transparent 0) 0 0 / 25% 25%",
+      }}
+    />
+  );
+}
+
+function MenuCard() {
+  return (
+    <div className="relative mx-auto w-full max-w-sm rotate-[1.2deg] border border-[var(--l-card-rule)] bg-[var(--l-card)] px-6 py-6 shadow-[6px_8px_0_var(--l-card-shadow)]">
+      <p className="font-display text-center text-lg font-bold tracking-[0.06em]">เมนูวันนี้</p>
+      <p className="mt-1 text-center text-xs text-[var(--l-muted)]">โต๊ะ 05 · สแกน QR ของรอบนี้เพื่อสั่ง</p>
+      <ul className="mt-5 space-y-2.5 text-[15px]">
+        {MENU_TODAY.map((item) => (
+          <li key={item.name} className="flex items-end">
+            <span>{item.name}</span>
+            <span className="landing-leader" aria-hidden="true" />
+            <span className="tabular-nums">{item.price}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-6 flex items-center justify-between gap-4 text-xs text-[var(--l-muted)]">
+        <span>จ่ายเงินสดหรือพร้อมเพย์ได้ที่เคาน์เตอร์</span>
+        <QrPattern className="size-12 shrink-0" />
+      </div>
+    </div>
+  );
+}
+
+function PhonePreview() {
+  const total = CART.reduce((sum, item) => sum + item.price * item.qty, 0);
+  return (
+    <div className="mx-auto w-full max-w-[300px] rounded-[28px] border border-[var(--l-card-rule)] bg-[var(--l-card)] p-3 shadow-[6px_8px_0_var(--l-card-shadow)]">
+      <div className="rounded-[20px] border border-[var(--l-rule)] px-4 pb-4 pt-5">
+        <p className="font-display text-base font-bold">ร้านตัวอย่าง</p>
+        <p className="text-xs text-[var(--l-muted)]">โต๊ะ 05 · กำลังสั่ง</p>
+        <ul className="mt-4 divide-y divide-[var(--l-rule)] border-y border-[var(--l-rule)] text-sm">
+          {CART.map((item) => (
+            <li key={item.name} className="flex items-start justify-between gap-3 py-3">
+              <span>
+                <span className="block font-medium">{item.name}</span>
+                <span className="block text-xs text-[var(--l-muted)]">โน้ต: {item.note}</span>
+              </span>
+              <span className="tabular-nums">{baht(item.price)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 flex justify-between text-sm font-semibold">
+          <span>รวม</span>
+          <span className="tabular-nums">{baht(total)}</span>
+        </div>
+        <span className="mt-4 block rounded-md bg-[var(--l-btn)] py-2.5 text-center text-sm font-semibold text-[var(--l-btn-ink)]">
+          ส่งออเดอร์ไปที่บาร์
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function OrderTickets() {
+  const tilt = ["rotate-[-1deg]", "rotate-[1.5deg] sm:translate-y-5", "rotate-[-0.5deg] sm:translate-y-1.5"];
+  return (
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+      {TICKETS.map((ticket, index) => (
+        <div
+          key={ticket.no}
+          className={`border border-[var(--l-card-rule)] bg-[var(--l-card)] px-4 pb-5 pt-4 text-sm shadow-[4px_5px_0_var(--l-card-shadow)] ${tilt[index]}`}
+        >
+          <p className="font-mono text-xs text-[var(--l-muted)]">
+            #{ticket.no} · {ticket.time}
+          </p>
+          <p className="font-display mt-1.5 text-2xl font-bold">โต๊ะ {ticket.table}</p>
+          <ul className="mt-3 space-y-1">
+            {ticket.items.map(([name, qty]) => (
+              <li key={name} className="flex justify-between">
+                <span>{name}</span>
+                <span className="tabular-nums">×{qty}</span>
+              </li>
+            ))}
+          </ul>
+          {ticket.note ? <p className="mt-2 text-[var(--l-accent)]">“{ticket.note}”</p> : null}
+          <p className="mt-3 inline-block border-t border-dashed border-[var(--l-rule)] pt-2 text-xs font-medium text-[var(--l-muted)]">
+            {ticket.status}
+          </p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function SectionHeading({ kicker, title, children }: { kicker: string; title: string; children?: ReactNode }) {
+  return (
+    <div className="max-w-2xl">
+      <p className="text-sm font-medium text-[var(--l-accent)]">{kicker}</p>
+      <h2 className="font-display mt-2 text-3xl font-bold leading-snug sm:text-4xl">{title}</h2>
+      {children ? <p className="mt-4 text-base leading-relaxed text-[var(--l-muted)]">{children}</p> : null}
+    </div>
+  );
+}
 
 export default async function HomePage() {
   const isConfigured = Boolean(
@@ -110,518 +263,143 @@ export default async function HomePage() {
       : "เข้าสู่พื้นที่ทำงาน"
     : "เริ่มต้นใช้งาน";
 
+  const primaryButton =
+    "inline-flex h-12 items-center justify-center rounded-md bg-[var(--l-btn)] px-6 text-[15px] font-semibold text-[var(--l-btn-ink)] transition-opacity hover:opacity-90";
+
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col selection:bg-secondary selection:text-foreground">
-      <header className="sticky top-0 z-40 w-full bg-background/80 dark:bg-card/80 backdrop-blur-md border-b border-border transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          <Link href="/" className="flex items-center gap-2.5 group shrink-0">
-            <div className="size-9 rounded-lg bg-primary text-primary-foreground flex items-center justify-center border border-border shadow-xs group-hover:scale-105 transition-transform">
-              <Coffee className="size-5" />
+    <div className={`landing ${notoSerifThai.variable} flex min-h-screen flex-col`}>
+      <div className="landing-glow">
+        <header className="mx-auto w-full max-w-6xl px-5 sm:px-8">
+          <div className="flex h-16 items-center justify-between gap-4 border-b border-[var(--l-ink)]/80">
+            <Link href="/" className="font-display text-xl font-bold">
+              ScanSip
+            </Link>
+            <nav className="hidden items-center gap-6 text-sm text-[var(--l-muted)] md:flex">
+              <a href="#how-it-works" className="hover:text-[var(--l-ink)]">ทำงานยังไง</a>
+              <a href="#features" className="hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
+              <a href="#faq" className="hover:text-[var(--l-ink)]">คำถาม</a>
+            </nav>
+            <div className="flex items-center gap-3">
+              <Link href={primaryCtaHref} className="text-sm font-semibold underline-offset-4 hover:underline">
+                {user ? primaryCtaText : "เข้าสู่ระบบ"}
+              </Link>
+              <ThemeToggle />
             </div>
-            <div className="flex flex-col">
-              <span className="font-bold text-lg tracking-normal leading-tight">
-                ScanSip
-              </span>
-              <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">
-                สั่งอาหารและจัดการร้าน
-              </span>
-            </div>
-          </Link>
-          <nav className="hidden md:flex items-center gap-4 lg:gap-6 text-xs lg:text-sm font-medium text-muted-foreground">
-            <a href="#preview" className="hover:text-foreground transition-colors">
-              ตัวอย่างหน้าจอ
-            </a>
-            <a href="#bento" className="hover:text-foreground transition-colors">
-              ความสามารถ
-            </a>
-            <a href="#how-it-works" className="hover:text-foreground transition-colors">
-              วิธีเริ่มต้น
-            </a>
-            <a href="#faq" className="hover:text-foreground transition-colors">
-              คำถามที่พบบ่อย
-            </a>
-          </nav>
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <ThemeToggle />
-            {user ? (
-              <div className="flex items-center gap-2 sm:gap-3">
-                <Avatar size="sm" className="hidden sm:inline-flex">
-                  <AvatarFallback className="text-[11px] font-bold bg-primary/10 text-primary">
-                    {user.email?.slice(0, 2).toUpperCase() || "OW"}
-                  </AvatarFallback>
-                </Avatar>
-                <Button render={<Link href={primaryCtaHref} />} size="sm" className="font-semibold shadow-xs">
-                  <span className="sm:hidden">{userStore ? "แดชบอร์ด" : "เข้าทำงาน"}</span>
-                  <span className="hidden sm:inline">{primaryCtaText}</span>
-                  <ArrowRight data-icon="inline-end" />
-                </Button>
+          </div>
+        </header>
+
+        <main>
+          <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 md:grid-cols-[1.25fr_1fr] md:pt-16">
+            <div>
+              <h1 className="font-display text-4xl font-bold leading-[1.3] sm:text-5xl">
+                ให้ลูกค้าสั่งจากโต๊ะ
+                <br />
+                คุณได้<span className="landing-mark">ชงกาแฟ</span>ต่อ
+              </h1>
+              <p className="mt-5 max-w-[32em] text-[17px] leading-[1.75] text-[var(--l-muted)]">
+                ลูกค้านั่งแล้ว เปิดรอบโต๊ะ ยื่น QR ให้สแกน เขาเลือกเมนูและเขียนโน้ตเอง ออเดอร์ส่งตรงถึงบาร์
+                ไม่ต้องเดินจด และลูกค้าไม่ต้องโหลดแอป
+              </p>
+              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
+                <Link href={primaryCtaHref} className={primaryButton}>
+                  {primaryCtaText}
+                </Link>
+                <a href="#preview" className="border-b border-current pb-0.5 text-[15px]">
+                  ดูหน้าที่ลูกค้าเห็น
+                </a>
               </div>
-            ) : (
-              <>
-                <Button render={<Link href="/owner/login" />} size="sm" className="font-semibold shadow-xs">
-                  <span>เริ่มต้นใช้งาน</span>
-                  <ArrowRight data-icon="inline-end" />
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </header>
-      <section className="relative pt-8 pb-12 sm:pt-14 sm:pb-18 md:pt-16 md:pb-20 border-b border-border overflow-hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="max-w-3xl mx-auto text-center">
-            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-foreground tracking-normal leading-[1.22] sm:leading-[1.18]">
-              ลูกค้าสั่งจากโต๊ะ ร้านรับออเดอร์
-              <span className="block text-emerald-700 dark:text-emerald-300">
-                ผ่าน QR Code
-              </span>
-            </h1>
-            <p className="mt-4 sm:mt-5 text-sm sm:text-base md:text-lg text-muted-foreground leading-relaxed max-w-2xl mx-auto px-2 sm:px-0">
-              เปิดโต๊ะให้ลูกค้าสแกนเลือกเมนู ครัวดูรายการที่ต้องทำ หน้าร้านดูแลการเสิร์ฟและรับเงิน เจ้าของร้านดูยอดขายย้อนหลังได้
-            </p>
-            <div className="mt-6 sm:mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 w-full sm:w-auto max-w-xs sm:max-w-none mx-auto">
-              <Button
-                render={<Link href={primaryCtaHref} />}
-                size="lg"
-                className="w-full sm:w-auto h-11 sm:h-12 px-6 sm:px-8 text-sm font-semibold shadow-md shadow-emerald-500/10 hover:shadow-lg hover:shadow-emerald-500/20 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <span>{primaryCtaText}</span>
-                <ArrowRight data-icon="inline-end" />
-              </Button>
-              <Button
-                render={<a href="#preview" />}
-                variant="outline"
-                size="lg"
-                className="w-full sm:w-auto h-11 sm:h-12 px-6 sm:px-8 text-sm font-medium hover:bg-muted/80 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <span>ดูตัวอย่างการใช้งาน</span>
-                <ChevronRight data-icon="inline-end" />
-              </Button>
             </div>
-            <div className="mt-8 sm:mt-10 pt-6 sm:pt-7 border-t border-border/70 flex flex-wrap items-center justify-center gap-y-2.5 gap-x-6 sm:gap-x-8 text-xs sm:text-sm text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                ไม่ต้องลงแอปพลิเคชัน
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                ใช้งานผ่านเบราว์เซอร์บนมือถือ
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                เข้าสู่ระบบง่ายด้วย Google
-              </span>
+            <MenuCard />
+          </section>
+        </main>
+      </div>
+
+      <section id="preview" className="scroll-mt-6 border-t border-[var(--l-rule)]">
+        <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+          <SectionHeading kicker="ตัวอย่าง" title="ลูกค้ากดส่งที่โต๊ะ บาร์เห็นทันที">
+            โน้ตอย่าง “หวานน้อย” หรือ “ไม่ใส่น้ำแข็ง” ไปถึงคนชงครบ ไม่ต้องจำ ไม่ต้องตะโกนถามซ้ำ
+          </SectionHeading>
+          <div className="mt-12 grid items-start gap-10 md:grid-cols-[300px_1fr] md:gap-14">
+            <div>
+              <p className="mb-4 text-sm text-[var(--l-muted)]">มือถือลูกค้า</p>
+              <PhonePreview />
+            </div>
+            <div>
+              <p className="mb-4 text-sm text-[var(--l-muted)]">หน้าจอที่บาร์</p>
+              <OrderTickets />
             </div>
           </div>
-          <div id="preview" className="mt-8 sm:mt-12 lg:mt-14 max-w-5xl mx-auto relative scroll-mt-20">
-            <Card className="border-border bg-card shadow-sm overflow-hidden">
-              <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 sm:pb-4 border-b border-border/80 gap-3 bg-muted/20">
-                <CardTitle className="text-base">ตัวอย่างหน้าสั่งอาหารและออเดอร์</CardTitle>
-                <Badge variant="secondary" className="gap-1.5 text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 w-fit">
-                  ข้อมูลสมมติสำหรับแสดงตัวอย่าง
-                </Badge>
-              </CardHeader>
-
-              <CardContent className="p-3.5 sm:p-6">
-                <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
-                  สลับแท็บเพื่อดูตัวอย่างมุมมองทีมงานและลูกค้า ข้อมูลนี้ไม่ใช่ออเดอร์จริง และส่งคำสั่งซื้อจากตัวอย่างไม่ได้
-                </p>
-                <Tabs defaultValue="pos" className="w-full">
-                  <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
-                    <TabsList className="w-full sm:w-auto grid grid-cols-2 sm:inline-flex">
-                      <TabsTrigger value="pos" className="text-xs sm:text-sm">
-                        <Receipt className="size-3.5 mr-1.5" />
-                        รายการออเดอร์
-                      </TabsTrigger>
-                      <TabsTrigger value="customer" className="text-xs sm:text-sm">
-                        <Smartphone className="size-3.5 mr-1.5" />
-                        หน้าจอลูกค้าสั่งอาหาร
-                      </TabsTrigger>
-                    </TabsList>
-                    <span className="text-xs text-muted-foreground hidden lg:inline">
-                      กดสลับแท็บเพื่อดูมุมมองแต่ละฝ่าย
-                    </span>
-                  </div>
-                  <TabsContent value="pos" className="space-y-4">
-                    <div className="border border-border/80 rounded-lg overflow-x-auto bg-card">
-                      <Table className="min-w-[540px] sm:min-w-full">
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-[110px]">โต๊ะ</TableHead>
-                            <TableHead>รายการที่สั่ง</TableHead>
-                            <TableHead className="w-[130px]">เวลา</TableHead>
-                            <TableHead className="text-right w-[110px]">ยอดรวม</TableHead>
-                            <TableHead className="text-right w-[120px]">สถานะ</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          <TableRow>
-                            <TableCell className="font-bold flex items-center gap-1.5">
-                              <Armchair className="size-3.5 text-muted-foreground" />
-                              โต๊ะ 05
-                            </TableCell>
-                            <TableCell>Dirty Coffee (1), Almond Croissant (1)</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">1 นาทีที่แล้ว</TableCell>
-                            <TableCell className="text-right font-bold">฿220</TableCell>
-                            <TableCell className="text-right">
-                              <Badge variant="secondary" className="text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
-                                กำลังทำ
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                          <TableRow>
-                            <TableCell className="font-bold flex items-center gap-1.5">
-                              <Armchair className="size-3.5 text-muted-foreground" />
-                              โต๊ะ 02
-                            </TableCell>
-                            <TableCell>Iced Matcha Latte (2)</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">5 นาทีที่แล้ว</TableCell>
-                            <TableCell className="text-right font-bold">฿190</TableCell>
-                            <TableCell className="text-right">
-                              <Badge variant="secondary" className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                                เสิร์ฟแล้ว
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                          <TableRow>
-                            <TableCell className="font-bold flex items-center gap-1.5">
-                              <Armchair className="size-3.5 text-muted-foreground" />
-                              โต๊ะ 08
-                            </TableCell>
-                            <TableCell>Hot Americano (1), Banana Bread (1)</TableCell>
-                            <TableCell className="text-xs text-muted-foreground">9 นาทีที่แล้ว</TableCell>
-                            <TableCell className="text-right font-bold">฿145</TableCell>
-                            <TableCell className="text-right">
-                              <Badge variant="secondary" className="text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                                เสิร์ฟแล้ว
-                              </Badge>
-                            </TableCell>
-                          </TableRow>
-                        </TableBody>
-                      </Table>
-                    </div>
-
-                  </TabsContent>
-                  <TabsContent value="customer" className="space-y-4">
-                    <div className="bg-muted/30 border border-border/80 rounded-lg p-3 sm:p-4 max-w-lg mx-auto">
-                      <div className="flex items-center justify-between pb-3 border-b border-border/80">
-                        <div className="flex items-center gap-2">
-                          <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                            <Coffee className="size-4" />
-                          </div>
-                          <div>
-                            <p className="text-xs font-bold text-foreground">ร้านตัวอย่าง</p>
-                            <p className="text-[11px] text-muted-foreground">โต๊ะ 05 • กำลังสั่งอาหาร</p>
-                          </div>
-                        </div>
-                        <Badge variant="outline" className="text-[10px]">
-                          ลูกค้า
-                        </Badge>
-                      </div>
-
-                      <div className="mt-3 space-y-2">
-                        <div className="p-2.5 rounded-lg bg-card border border-border flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <div className="size-10 rounded-lg bg-muted flex items-center justify-center text-xs font-bold text-foreground">
-                              <Coffee aria-hidden="true" className="size-5" />
-                            </div>
-                            <div>
-                              <p className="text-xs font-bold text-foreground">Dirty Coffee</p>
-                              <p className="text-[11px] text-muted-foreground">หมายเหตุ: หวานน้อย</p>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold text-foreground">฿125</span>
-                        </div>
-
-                        <div className="p-2.5 rounded-lg bg-card border border-border flex items-center justify-between">
-                          <div className="flex items-center gap-2.5">
-                            <div className="size-10 rounded-lg bg-muted flex items-center justify-center text-xs font-bold text-foreground">
-                              <Croissant aria-hidden="true" className="size-5" />
-                            </div>
-                            <div>
-                              <p className="text-xs font-bold text-foreground">Almond Croissant</p>
-                              <p className="text-[11px] text-muted-foreground">หมายเหตุ: อบร้อน</p>
-                            </div>
-                          </div>
-                          <span className="text-xs font-bold text-foreground">฿95</span>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 pt-3 border-t border-border flex items-center justify-between">
-                        <div>
-                          <span className="text-[11px] text-muted-foreground">ยอดรวม 2 รายการ</span>
-                          <p className="text-sm font-bold text-foreground">฿220.00</p>
-                        </div>
-                        <Button size="xs" disabled>
-                          <span>ตัวอย่างปุ่มส่งออเดอร์</span>
-                          <ArrowRight data-icon="inline-end" />
-                        </Button>
-                      </div>
-                    </div>
-                  </TabsContent>
-                </Tabs>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       </section>
-      <section id="bento" className="py-16 md:py-24 border-b border-border bg-muted/20 scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-10 sm:mb-14">
-            <p className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-normal">
-              ดูแลงานตั้งแต่รับออเดอร์จนถึงปิดโต๊ะ
-            </p>
-            <p className="mt-3 text-sm text-muted-foreground">
-              จัดการเมนู โต๊ะ ทีมงาน และรายงานยอดขายจากพื้นที่ทำงานของร้าน
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            <Card className="md:col-span-2 lg:col-span-2 justify-between border-border/80 hover:border-border transition-colors">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-muted flex items-center justify-center mb-2 border border-border/80">
-                  <QrCode className="size-5 text-foreground" />
-                </div>
-                <CardTitle className="text-lg">
-                  QR Code แยกตามรอบโต๊ะ
-                </CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  เปิดโต๊ะเพื่อสร้าง QR สำหรับลูกค้ารอบนั้น หลายมือถือสั่งเพิ่มเข้าบิลเดียวกันได้ เมื่อปิดโต๊ะ QR เดิมจะหมดอายุ และเปิดรอบใหม่ด้วย QR ใหม่
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="justify-between text-xs text-muted-foreground">
-                <span>แสดง QR และคัดลอกลิงก์ของรอบปัจจุบัน</span>
-                <Badge variant="outline" className="text-[10px]">
-                  สูงสุด {MAX_TABLE_COUNT} โต๊ะ
-                </Badge>
-              </CardFooter>
-            </Card>
-            <Card className="md:col-span-1 lg:col-span-2 justify-between border-border/80 hover:border-border transition-colors">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-muted flex items-center justify-center mb-2 border border-border/80">
-                  <Zap className="size-5 text-muted-foreground" />
-                </div>
-                <CardTitle className="text-lg">
-                  ติดตามออเดอร์และงานครัว
-                </CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  หน้าครัวดึงออเดอร์ใหม่เป็นระยะ พนักงานกดเริ่มทำและทำเสร็จ จากนั้นหน้าร้านยืนยันการเสิร์ฟ โดยแยกสถานะอาหารออกจากสถานะรับเงิน
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="justify-between text-xs text-muted-foreground">
-                <span>รอทำ / กำลังทำ / รอเสิร์ฟ / เสิร์ฟแล้ว</span>
-                <Badge variant="secondary" className="text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
-                  อัปเดตอัตโนมัติ
-                </Badge>
-              </CardFooter>
-            </Card>
-            <Card className="md:col-span-1 lg:col-span-1 justify-between border-border/80 hover:border-border transition-colors">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-muted flex items-center justify-center mb-2 border border-border/80">
-                  <UtensilsCrossed className="size-5 text-foreground" />
-                </div>
-                <CardTitle className="text-base">
-                  จัดการเมนู & หมวดหมู่
-                </CardTitle>
-                <CardDescription className="text-xs leading-relaxed">
-                  เพิ่ม ลบ ปรับราคา หรือเปิด-ปิดเมนูที่ของหมดได้ทันทีจากมือถือ ไม่ต้องพิมพ์เล่มเมนูใหม่เมื่อมีการเปลี่ยนราคา
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="text-xs text-muted-foreground">
-                ลูกค้าเขียนหมายเหตุรายเมนูและถึงครัวได้
-              </CardFooter>
-            </Card>
-            <Card className="md:col-span-1 lg:col-span-2 justify-between border-border/80 hover:border-border transition-colors">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-muted flex items-center justify-center mb-2 border border-border/80">
-                  <BarChart3 className="size-5 text-muted-foreground" />
-                </div>
-                <CardTitle className="text-base">
-                  แดชบอร์ดสรุปยอดขาย & เมนูขายดี
-                </CardTitle>
-                <CardDescription className="text-xs leading-relaxed">
-                  ดูสรุปยอดขายตามช่วงวันที่ กราฟยอดขาย และเมนูยอดนิยม เพื่อประกอบการวางแผนร้าน พร้อมส่งออกรายงาน CSV ที่เปิดใน Excel ได้
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="justify-between text-xs text-muted-foreground">
-                <span>เลือกช่วงวันที่ของรายงาน</span>
-                <span className="font-medium text-foreground">ส่งออก CSV</span>
-              </CardFooter>
-            </Card>
-            <Card className="md:col-span-1 lg:col-span-1 justify-between border-border/80 hover:border-border transition-colors">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-muted flex items-center justify-center mb-2 border border-border/80">
-                  <Users className="size-5 text-foreground" />
-                </div>
-                <CardTitle className="text-base">
-                  แบ่งบทบาทพนักงาน
-                </CardTitle>
-                <CardDescription className="text-xs leading-relaxed">
-                  เจ้าของร้านเพิ่มทีมงานด้วยอีเมล Google และกำหนดสิทธิ์หน้าร้านหรือครัว ให้แต่ละคนเข้าถึงงานตามบทบาท
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="text-xs text-muted-foreground flex items-center gap-1.5">
-                <ShieldCheck className="size-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>จำกัดสิทธิ์ตามหน้าที่</span>
-              </CardFooter>
-            </Card>
-            <Card className="md:col-span-3 lg:col-span-4 border-border/80">
-              <CardHeader>
-                <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center mb-2">
-                  <MessageCircle className="size-5" />
-                </div>
-                <CardTitle className="text-lg">AI ช่วยลูกค้าเลือกเมนู</CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  เมื่อเปิดใช้งาน AI ลูกค้าถามหาเมนูตามความชอบหรืองบประมาณได้จากหน้าสั่งอาหาร ระบบอ้างอิงเมนูที่ร้านเปิดขาย ลูกค้าเลือกเพิ่มลงตะกร้าและยืนยันส่งออเดอร์เอง
-                </CardDescription>
-              </CardHeader>
-              <CardFooter className="text-xs text-muted-foreground">
-                ต้องตั้งค่าบริการ AI ก่อนใช้งาน และควรยืนยันข้อมูลส่วนผสมหรืออาหารที่แพ้กับพนักงาน
-              </CardFooter>
-            </Card>
-          </div>
+
+      <section id="features" className="scroll-mt-6 border-t border-[var(--l-rule)]">
+        <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+          <SectionHeading kicker="ร้านได้อะไร" title="ของที่ใช้จริงทุกวัน ตั้งแต่รับออเดอร์ถึงปิดโต๊ะ" />
+          <dl className="mt-12 grid gap-x-14 md:grid-cols-2">
+            {FEATURES.map((feature) => (
+              <div key={feature.title} className="border-t border-[var(--l-rule)] py-6">
+                <dt className="font-display text-lg font-bold">{feature.title}</dt>
+                <dd className="mt-2 leading-relaxed text-[var(--l-muted)]">{feature.body}</dd>
+              </div>
+            ))}
+          </dl>
         </div>
       </section>
-      <section id="how-it-works" className="py-16 md:py-24 border-b border-border scroll-mt-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-10 sm:mb-14">
-            <p className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-normal">
-              3 ขั้นตอนเริ่มใช้งานร้าน
-            </p>
-          </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <Card className="border-border/80 hover:border-border transition-all">
-              <CardHeader>
-                <span className="text-2xl font-black text-emerald-600/40 dark:text-emerald-400/40 mb-1 block">01</span>
-                <CardTitle className="text-base">ตั้งค่าร้าน & ใส่เมนูอาหาร</CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  ลงทะเบียนร้านผ่าน Google จากนั้นเพิ่มรายการอาหาร ใส่ราคา รูปภาพ และหมวดหมู่ให้พร้อมให้บริการ
-                </CardDescription>
-              </CardHeader>
-            </Card>
-            <Card className="border-border/80 hover:border-border transition-all">
-              <CardHeader>
-                <span className="text-2xl font-black text-emerald-600/40 dark:text-emerald-400/40 mb-1 block">02</span>
-                <CardTitle className="text-base">เปิดโต๊ะ & ให้ลูกค้าสแกน QR</CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  พนักงานเปิดรอบโต๊ะแล้วแสดง QR ให้ลูกค้าสแกน ใช้ QR เดิมได้ตลอดรอบนั้น และเปลี่ยน QR เมื่อเปิดรับลูกค้ารอบใหม่
-                </CardDescription>
-              </CardHeader>
-            </Card>
-            <Card className="border-border/80 hover:border-border transition-all">
-              <CardHeader>
-                <span className="text-2xl font-black text-emerald-600/40 dark:text-emerald-400/40 mb-1 block">03</span>
-                <CardTitle className="text-base">เปิดรับออเดอร์ & รับชำระเงิน</CardTitle>
-                <CardDescription className="text-xs sm:text-sm leading-relaxed">
-                  ครัวจัดการออเดอร์ หน้าร้านยืนยันการเสิร์ฟและรับเงินสดหรือโอน/พร้อมเพย์ โดยตรวจยอดโอนเองก่อนบันทึก แล้วปิดโต๊ะเมื่อรับเงินและเสิร์ฟครบ
-                </CardDescription>
-              </CardHeader>
-            </Card>
-          </div>
+      <section id="how-it-works" className="scroll-mt-6 border-t border-[var(--l-rule)]">
+        <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
+          <SectionHeading kicker="ทำงานยังไง" title="สามขั้น เริ่มได้ในบ่ายเดียว" />
+          <ol className="mt-12 grid gap-10 md:grid-cols-3">
+            {STEPS.map((step) => (
+              <li key={step.mark}>
+                <span className="font-display block text-6xl font-bold leading-none text-[var(--l-accent)]" aria-hidden="true">
+                  {step.mark}
+                </span>
+                <p className="font-display mt-4 text-xl font-bold">{step.title}</p>
+                <p className="mt-2 leading-relaxed text-[var(--l-muted)]">{step.body}</p>
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
-      <section id="faq" className="py-16 md:py-24 border-b border-border scroll-mt-16">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="text-center max-w-2xl mx-auto mb-10 sm:mb-14">
-            <p className="text-2xl sm:text-3xl font-extrabold text-foreground tracking-normal">
-              คำถามที่พบบ่อย
-            </p>
-            <p className="mt-3 text-sm text-muted-foreground">
-              ข้อสงสัยทั่วไปเกี่ยวกับการติดตั้งและใช้งานระบบ ScanSip
-            </p>
-          </div>
 
-          <Accordion className="w-full space-y-2">
-            <AccordionItem value="item-1">
-              <AccordionTrigger className="text-base font-semibold">
-                ลูกค้าต้องดาวน์โหลดแอปพลิเคชันหรือไม่?
-              </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground text-sm leading-relaxed">
-                ไม่ต้องติดตั้งแอป ลูกค้าสแกน QR ของรอบโต๊ะแล้วเปิดผ่านเบราว์เซอร์ เพื่อเลือกเมนู ระบุจำนวน เขียนหมายเหตุ และส่งออเดอร์ ปัจจุบันยังไม่มีตัวเลือกท็อปปิ้งที่คิดราคาเพิ่มอัตโนมัติ
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="item-2">
-              <AccordionTrigger className="text-base font-semibold">
-                ตั้งโต๊ะได้กี่โต๊ะ และใช้ QR เดิมได้ตลอดหรือไม่?
-              </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground text-sm leading-relaxed">
-                ตั้งจำนวนโต๊ะได้ {MIN_TABLE_COUNT}–{MAX_TABLE_COUNT} โต๊ะต่อร้าน QR ใช้ได้เฉพาะรอบที่เปิดอยู่ เมื่อปิดโต๊ะ QR เดิมจะหมดอายุ ต้องใช้ QR ใหม่สำหรับรอบถัดไป จึงไม่ควรนำ QR ของรอบหนึ่งไปติดใช้งานถาวร
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="item-3">
-              <AccordionTrigger className="text-base font-semibold">
-                รับเงินและยืนยันยอดโอนอย่างไร?
-              </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground text-sm leading-relaxed">
-                ระบบแสดงยอดบิลและ QR พร้อมเพย์เมื่อร้านตั้งค่าหมายเลขไว้ ลูกค้าควรตรวจยอดกับพนักงานก่อนโอน พนักงานต้องตรวจเงินเข้าบัญชีร้านและยืนยันรับเงินเอง ระบบยังไม่ตรวจสลิปหรือยืนยันยอดโอนอัตโนมัติ ส่วนเงินสดสามารถกรอกยอดรับเพื่อคำนวณเงินทอนได้
-              </AccordionContent>
-            </AccordionItem>
-
-            <AccordionItem value="item-4">
-              <AccordionTrigger className="text-base font-semibold">
-                สามารถแบ่งบทบาทให้พนักงานแต่ละคนได้หรือไม่?
-              </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground text-sm leading-relaxed">
-                เพิ่มทีมงานด้วยอีเมล Google และแบ่งสิทธิ์เป็นพนักงานหน้าร้านหรือครัว โดยเจ้าของร้านจัดการยอดขายและการตั้งค่า พร้อมเข้าไปช่วยงานทั้งสองฝ่ายได้
-              </AccordionContent>
-            </AccordionItem>
-            <AccordionItem value="item-5">
-              <AccordionTrigger className="text-base font-semibold">
-                AI Chatbot ใช้ได้ทันทีหรือไม่?
-              </AccordionTrigger>
-              <AccordionContent className="text-muted-foreground text-sm leading-relaxed">
-                ต้องตั้งค่าบริการ AI ก่อนใช้งาน และอาจมีค่าใช้จ่ายตามผู้ให้บริการ AI ช่วยแนะนำเมนู แต่ลูกค้าต้องเลือกและส่งออเดอร์เอง หาก AI ยังไม่พร้อม ลูกค้ายังสั่งจากเมนูได้ตามปกติ
-              </AccordionContent>
-            </AccordionItem>
+      <section id="faq" className="scroll-mt-6 border-t border-[var(--l-rule)]">
+        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-20 sm:px-8 md:grid-cols-[1fr_1.6fr]">
+          <SectionHeading kicker="คำถาม" title="ที่เจ้าของร้านถามบ่อย" />
+          <Accordion className="border-t border-[var(--l-rule)]">
+            {FAQ.map((item, index) => (
+              <AccordionItem key={item.q} value={`faq-${index}`} className="border-b border-[var(--l-rule)]">
+                <AccordionTrigger className="py-5 text-base font-semibold">{item.q}</AccordionTrigger>
+                <AccordionContent className="pb-5 text-[15px] leading-relaxed text-[var(--l-muted)]">
+                  {item.a}
+                </AccordionContent>
+              </AccordionItem>
+            ))}
           </Accordion>
         </div>
       </section>
-      <section className="py-16 md:py-20 bg-card border-b border-border">
-        <div className="max-w-4xl mx-auto px-4 text-center">
-          <div className="size-12 rounded-xl bg-primary text-primary-foreground mx-auto flex items-center justify-center mb-6 shadow-xs">
-            <Coffee className="size-6" />
-          </div>
-          <h2 className="text-2xl sm:text-4xl font-extrabold text-foreground tracking-normal">
-            เริ่มจากเพิ่มเมนูของร้านคุณ
-          </h2>
-          <p className="mt-4 text-sm sm:text-base text-muted-foreground max-w-xl mx-auto leading-relaxed">
-            ตั้งค่าร้านและเมนูให้พร้อม แล้วให้ทีมงานจัดการออเดอร์ โต๊ะ และยอดขายผ่านเบราว์เซอร์ที่เชื่อมต่ออินเทอร์เน็ต
+
+      <section className="border-t border-[var(--l-rule)]">
+        <div className="mx-auto max-w-6xl px-5 py-24 text-center sm:px-8">
+          <h2 className="font-display text-3xl font-bold leading-snug sm:text-4xl">เริ่มจากใส่เมนูของร้านคุณ</h2>
+          <p className="mx-auto mt-4 max-w-xl leading-relaxed text-[var(--l-muted)]">
+            ตั้งร้าน ใส่เมนู เพิ่มทีม แล้วเปิดรอบโต๊ะแรกได้เลย
           </p>
-          <div className="mt-8 flex justify-center">
-            <Button
-              render={<Link href={primaryCtaHref} />}
-              size="lg"
-              className="h-11 px-8 text-sm font-semibold shadow-md shadow-primary/10 hover:shadow-lg active:scale-[0.99] transition-all cursor-pointer"
-            >
-              <span>{primaryCtaText}</span>
-              <ArrowRight data-icon="inline-end" />
-            </Button>
-          </div>
+          <Link href={primaryCtaHref} className={`${primaryButton} mt-8`}>
+            {primaryCtaText}
+          </Link>
         </div>
       </section>
-      <footer className="py-8 bg-background text-muted-foreground text-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
-            <div className="flex items-center gap-2">
-              <span className="font-bold text-foreground">ScanSip</span>
-              <span>© {new Date().getFullYear()}</span>
-            </div>
-            <div className="flex flex-wrap justify-center sm:justify-end items-center gap-x-6 gap-y-2">
-              <Link href="/owner/login" className="hover:text-foreground transition-colors">
-                เข้าสู่ระบบเจ้าของร้าน
-              </Link>
-              <a href="#preview" className="hover:text-foreground transition-colors">
-                พรีวิวระบบ
-              </a>
-              <a href="#bento" className="hover:text-foreground transition-colors">
-                ความสามารถ
-              </a>
-              <a href="#faq" className="hover:text-foreground transition-colors">
-                คำถามที่พบบ่อย
-              </a>
-            </div>
+
+      <footer className="mt-auto border-t border-[var(--l-rule)]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-[var(--l-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
+          <span>
+            <span className="font-display font-bold text-[var(--l-ink)]">ScanSip</span> © {new Date().getFullYear()}
+          </span>
+          <div className="flex gap-5">
+            <a href="#features" className="hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
+            <a href="#faq" className="hover:text-[var(--l-ink)]">คำถาม</a>
+            <Link href="/owner/login" className="hover:text-[var(--l-ink)]">เข้าสู่ระบบเจ้าของร้าน</Link>
           </div>
         </div>
       </footer>
