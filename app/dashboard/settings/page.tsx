@@ -36,6 +36,7 @@ import {
   Check,
 } from "lucide-react";
 import { checkSlugAvailability } from "@/app/actions/owner-auth";
+import { TableCountSettings } from "@/components/table-count-settings";
 
 export default function SettingsPage() {
   const [storeName, setStoreName] = useState("");
@@ -532,6 +533,7 @@ export default function SettingsPage() {
         </Card>
         </fieldset>
       </form>
+      <TableCountSettings />
     </div>
   );
 }
