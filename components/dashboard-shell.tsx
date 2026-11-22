@@ -41,7 +41,7 @@ const navItems = [
   { name: "แดชบอร์ด", href: "/dashboard", icon: LayoutDashboard },
   { name: "ผังโต๊ะอาหาร", href: "/dashboard/tables", icon: Armchair },
   { name: "เมนูอาหาร", href: "/dashboard/menu", icon: UtensilsCrossed },
-  { name: "บิลหน้าร้าน", href: "/dashboard/orders", icon: Receipt },
+  { name: "ประวัติบิล", href: "/dashboard/orders", icon: Receipt },
   { name: "จัดการพนักงาน", href: "/dashboard/staff", icon: Users },
   { name: "รายงานยอดขาย", href: "/dashboard/reports", icon: BarChart3 },
   { name: "ช่วยงานหน้าร้าน", href: "/frontdesk", icon: Armchair },

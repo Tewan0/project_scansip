@@ -15,7 +15,7 @@ export function OperationsShell({ children, role, storeName }: { children: React
     ...(role !== "kitchen"
       ? [
           { href: "/frontdesk", label: "ผังโต๊ะ", icon: Armchair, exact: true },
-          { href: "/frontdesk/orders", label: "บิลหน้าร้าน", icon: ReceiptText, exact: false },
+          { href: "/frontdesk/orders", label: "ประวัติบิล", icon: ReceiptText, exact: false },
         ]
       : []),
     ...(role !== "cashier" ? [{ href: "/kitchen", label: "หน้าครัว", icon: ChefHat, exact: false }] : []),

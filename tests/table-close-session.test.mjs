@@ -85,11 +85,13 @@ test("table UI retains the confirmed round across polling and refreshes after a 
     useCallback(fn) { return react.useState(() => fn)[0]; },
     useEffect(fn, deps) { const i = cursor++, old = slots[i];
       if (!old || deps.some((dep, n) => dep !== old.deps[n])) { old?.cleanup?.(); slots[i] = { deps }; effects.push(() => { slots[i].cleanup = fn(); }); } },
+    useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
   };
+  const router = { replace() {} };
   const ui = names => Object.fromEntries(names.map(name => [name, name]));
   const f = fixture("cashier", {
     react,
-    "next/link": { default: "a" },
+    "next/link": { default: "a" }, "next/navigation": { useRouter: () => router },
     "@/hooks/use-confirmation": { useConfirmation: () => ({ confirm: () => confirmation, confirmationDialog: null }) },
     "@/components/service-request-board": { ServiceRequestBoard: "ServiceRequestBoard" },
     "@/components/loading-skeletons": { TableCardsSkeleton: "Skeleton" },
@@ -100,14 +102,16 @@ test("table UI retains the confirmed round across polling and refreshes after a 
   }, {
     setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout() {},
     setInterval: fn => { intervals.push(fn); return intervals.length; }, clearInterval() {},
-    fetch: async (_url, options) => {
+    fetch: async (url, options) => {
+      if (url.startsWith("/api/bills")) return Response.json({ success: true, data: [], currentCount: 0, historyCount: 0, pageCount: 1, page: 1 });
+      if (url === "/api/service-requests") return Response.json({ success: true, data: [] });
       if (options?.method === "POST") { const body = JSON.parse(options.body); posts.push(body); return backend.route.POST(request(body)); }
       getCalls++; return backend.route.GET();
     },
   });
-  const Page = f.load("app/dashboard/tables/page.tsx").default;
+  const Page = f.load("components/frontdesk-board.tsx").FrontdeskBoard;
   const render = () => { cursor = 0; const tree = Page(); while (effects.length) effects.shift()(); return tree; };
-  const closeButton = tree => nodes(tree).find(node => node.type === "Button" && node.props.variant === "destructive");
+  const closeButton = tree => nodes(tree).find(node => node.type === "Button" && JSON.stringify(node.props.children) === JSON.stringify("ปิดโต๊ะ"));
   render(); timers[0](); await flush();
   const pending = closeButton(render()).props.onClick();
   // Another worker closes and opens the table while this confirmation is pending.

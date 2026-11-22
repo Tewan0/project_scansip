@@ -1,0 +1,247 @@
+// @refresh reset
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
+import { ArrowLeft, Bell, Check, Copy, ExternalLink, QrCode, Volume2, VolumeX } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { useConfirmation } from "@/hooks/use-confirmation";
+import { useFloor, type TableItem } from "@/hooks/use-floor";
+import { useBills } from "@/hooks/use-bills";
+import { useServiceRequests, type StaffRequest } from "@/hooks/use-service-requests";
+import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { COOKING_LABELS } from "@/lib/permissions";
+import { REQUEST_LABELS } from "@/lib/customer-session-view";
+import { TABLE_KIND_LABELS, pickDefaultTable, tableKind, type TableKind } from "@/lib/table-board";
+import { cn } from "@/lib/utils";
+
+const KIND_STYLES: Record<TableKind, { tile: string; label: string; dot: string }> = {
+  free: { tile: "border-border bg-card", label: "text-muted-foreground", dot: "bg-muted-foreground/40" },
+  open: { tile: "border-dashed border-muted-foreground/50 bg-muted/40", label: "text-foreground", dot: "bg-muted-foreground" },
+  cooking: { tile: "border-sky-300 bg-sky-50 dark:border-sky-800 dark:bg-sky-950/40", label: "text-sky-700 dark:text-sky-300", dot: "bg-sky-500" },
+  ready: { tile: "border-orange-400 bg-orange-50 dark:border-orange-700 dark:bg-orange-950/40", label: "text-orange-700 dark:text-orange-300", dot: "bg-orange-500" },
+  unpaid: { tile: "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30", label: "text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-400" },
+  done: { tile: "border-emerald-600 bg-emerald-100 dark:border-emerald-500 dark:bg-emerald-900/50", label: "text-emerald-800 dark:text-emerald-200", dot: "bg-emerald-600" },
+};
+const KIND_ORDER: TableKind[] = ["free", "open", "cooking", "ready", "unpaid", "done"];
+const SHORT_REQUEST: Record<StaffRequest["kind"], string> = { assistance: "เรียก", bill: "ขอบิล" };
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const clock = (value: string | null) => value ? new Date(value).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "";
+
+type Entry = { table: TableItem; bill: Bill | null; kind: TableKind; requests: StaffRequest[] };
+
+// One screen for the counter iPad: floor grid on the left, the selected table's bill on the right.
+export function FrontdeskBoard() {
+  const floor = useFloor();
+  const bills = useBills();
+  const service = useServiceRequests();
+  const { confirm, confirmationDialog } = useConfirmation();
+  const [selected, setSelected] = useState<number | null>(null);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [menuOrder, setMenuOrder] = useState<string | null>(null);
+  const [showRequests, setShowRequests] = useState(false);
+
+  const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
+  const entries: Entry[] = floor.tables.map((table) => {
+    const bill = table.status === "occupied" ? billByTable.get(table.tableNumber) ?? null : null;
+    return { table, bill, kind: tableKind(table, bill), requests: service.requests.filter((request) => request.tableNumber === table.tableNumber) };
+  });
+  const fallback = pickDefaultTable(entries.map((e) => ({ tableNumber: e.table.tableNumber, kind: e.kind, hasRequest: e.requests.length > 0 })));
+  const current = entries.find((e) => e.table.tableNumber === selected) ?? entries.find((e) => e.table.tableNumber === fallback) ?? null;
+  const strayRequests = service.requests.filter((request) => !entries.some((e) => e.table.tableNumber === request.tableNumber));
+  const failed = Boolean(floor.error || bills.error || service.error);
+  const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
+
+  function choose(tableNumber: number) { setSelected(tableNumber); setMenuOrder(null); setPanelOpen(true); }
+  function retry() { floor.clearError(); bills.setError(""); void floor.fetchTables(); void bills.load(); void service.reload(); }
+  async function closeTable(table: TableItem) {
+    if (await confirm({ title: `ปิดโต๊ะ ${pad(table.tableNumber)}`, description: "QR รอบนี้จะใช้สั่งต่อไม่ได้ กรุณาตรวจสอบการรับเงินและการเสิร์ฟให้ครบก่อนปิดโต๊ะ", confirmLabel: "ยืนยันปิดโต๊ะ" })) {
+      await floor.performAction("close_session", { tableNumber: table.tableNumber, expectedSessionToken: table.currentSessionToken });
+    }
+  }
+
+  function renderRequest(request: StaffRequest, withTable: boolean) {
+    return <div key={request.id} className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
+      <span className="font-medium">{withTable ? `โต๊ะ ${request.tableNumber} · ` : ""}{REQUEST_LABELS[request.kind]} · {clock(request.createdAt)}</span>
+      <Button className="min-h-11 shrink-0" disabled={service.busy.includes(request.id)} onClick={() => service.resolve(request.id)}>
+        {service.busy.includes(request.id) ? "กำลังบันทึก…" : "ช่วยแล้ว"}
+      </Button>
+    </div>;
+  }
+
+  function renderTile(entry: Entry) {
+    const { table, bill, kind, requests } = entry;
+    const style = KIND_STYLES[kind];
+    const isSelected = current?.table.tableNumber === table.tableNumber;
+    return <button key={table.id} type="button" data-table={table.tableNumber} aria-pressed={isSelected}
+      onClick={() => choose(table.tableNumber)}
+      className={cn("relative flex min-h-28 flex-col rounded-2xl border-2 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        style.tile, isSelected && "outline outline-[3px] outline-offset-2 outline-foreground")}>
+      {requests.length > 0 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white">
+        <Bell className="size-3" aria-hidden="true" />{SHORT_REQUEST[requests[0].kind]}{requests.length > 1 ? ` ${requests.length}` : ""}
+      </span>}
+      <span className="text-3xl font-bold leading-none tabular-nums">{pad(table.tableNumber)}</span>
+      <span className={cn("mt-1.5 text-sm font-semibold", style.label)}>{TABLE_KIND_LABELS[kind]}</span>
+      <span className="mt-auto flex items-end justify-between gap-2 pt-2 text-xs text-muted-foreground">
+        {kind === "free" ? <span>แตะเพื่อเปิดโต๊ะ</span> : <>
+          <span>เปิด {clock(table.sessionStartedAt)}</span>
+          {bill && bill.totalCents > 0 && <strong className="text-sm text-foreground tabular-nums">฿{formatBaht(bill.totalCents)}</strong>}
+        </>}
+      </span>
+    </button>;
+  }
+
+  function renderOrders(bill: Bill) {
+    return bill.orders.map((order, index) => {
+      const cancellable = !["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid";
+      const servable = order.servingRequired && !order.deliveredAt && order.status === "served";
+      return <div key={order.id} className="space-y-2 border-t border-border/60 py-3 first:border-t-0">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>ครั้งที่ {index + 1} · {order.orderNumber} · {clock(order.createdAt)}</span>
+          <span className="flex items-center gap-1">
+            <span className={cn("rounded-full px-2 py-0.5", servable ? "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200" : "bg-muted text-foreground")}>
+              {order.deliveredAt ? "เสิร์ฟแล้ว" : ORDER_STATUS_LABELS[order.status]}
+            </span>
+            {cancellable && <Button variant="ghost" size="icon" className="size-9" aria-label={`ตัวเลือกครั้งที่ ${index + 1}`}
+              onClick={() => setMenuOrder(menuOrder === order.id ? null : order.id)}>⋯</Button>}
+          </span>
+        </div>
+        {menuOrder === order.id && cancellable && <Button variant="destructive" className="min-h-11 w-full" disabled={bills.busy}
+          onClick={() => { setMenuOrder(null); bills.startCancel({ id: order.id, number: order.orderNumber, billNumber: bill.number }); }}>ยกเลิกครั้งที่ {index + 1}</Button>}
+        <ul className={cn("space-y-1 text-sm", order.status === "cancelled" && "text-muted-foreground line-through")}>
+          {order.items.map((item) => <li key={item.id} className="flex justify-between gap-3">
+            <span className="min-w-0 break-words">{item.quantity}× {item.menuName}
+              <span className="block text-xs text-muted-foreground no-underline">{order.status === "cancelled" ? "ยกเลิก" : COOKING_LABELS[item.status]}{item.specialInstruction ? ` · ${item.specialInstruction}` : ""}</span>
+            </span>
+            <span className="shrink-0 tabular-nums">฿{(Number(item.unitPrice) * item.quantity).toFixed(2)}</span>
+          </li>)}
+        </ul>
+        {order.customerNote && <p className="break-words rounded-md bg-muted p-2 text-xs">ข้อความถึงครัว: {order.customerNote}</p>}
+        {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผลที่ยกเลิก: {order.cancellationReason}</p>}
+        {bill.current && servable && <Button className="min-h-12 w-full bg-orange-600 text-white hover:bg-orange-700" disabled={bills.busy || bills.stale}
+          onClick={() => bills.deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
+      </div>;
+    });
+  }
+
+  function renderPanel(entry: Entry) {
+    const { table, bill, kind, requests } = entry;
+    const occupied = table.status === "occupied";
+    const canPay = bill && bill.unpaidOrderIds.length > 0;
+    return <>
+      <div className="border-b border-border/60 p-4">
+        <Button variant="ghost" className="mb-2 min-h-11 px-2 lg:hidden" onClick={() => setPanelOpen(false)}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
+        <h2 className="text-2xl font-bold">โต๊ะ {pad(table.tableNumber)}</h2>
+        <p className="text-sm text-muted-foreground">{TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? ` · บิล ${bill.number}` : ""}</p>
+      </div>
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+        {requests.map((request) => renderRequest(request, false))}
+        {!occupied && <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีลูกค้า</p>}
+        {occupied && (!bill || !bill.orders.length) && <p className="py-8 text-center text-sm text-muted-foreground">เปิดโต๊ะแล้ว รอลูกค้าสั่งอาหาร</p>}
+        {bill && renderOrders(bill)}
+        {bill && bill.payments.length > 0 && <details className="rounded-lg border p-3 text-sm">
+          <summary className="min-h-11 cursor-pointer font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary>
+          <ul className="space-y-1 pt-2">{bill.payments.map((payment) => <li key={payment.id}>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {clock(payment.createdAt)}{payment.method === "cash" ? ` · ทอน ฿${formatBaht(payment.changeCents)}` : ""}</li>)}</ul>
+        </details>}
+      </div>
+      <div className="space-y-2 border-t border-border/60 p-4">
+        {bill && <div className="flex items-baseline justify-between text-lg font-bold"><span>รวม</span><span className="tabular-nums">฿{formatBaht(bill.totalCents)}</span></div>}
+        {bill && bill.paidCents > 0 && <p className="flex justify-between text-sm text-muted-foreground"><span>รับเงินแล้ว</span><span>฿{formatBaht(bill.paidCents)}</span></p>}
+        {!occupied ? <Button className="min-h-12 w-full text-base" disabled={!!floor.processing}
+          onClick={() => floor.performAction("open_session", { tableNumber: table.tableNumber })}>
+          {floor.processing === String(table.tableNumber) ? "กำลังเปิดโต๊ะ..." : "เปิดโต๊ะและสร้าง QR"}
+        </Button> : <>
+          {canPay && <Button className="min-h-12 w-full text-base" variant={kind === "unpaid" ? "default" : "outline"} disabled={bills.busy || bills.stale}
+            onClick={() => bills.openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="outline" className="min-h-12" disabled={!table.currentSessionToken || !floor.storeSlug} onClick={() => floor.showQr(table.tableNumber)}>
+              <QrCode aria-hidden="true" /> ดู QR
+            </Button>
+            {(kind === "open" || kind === "done") && <Button variant={kind === "done" ? "default" : "outline"} className="min-h-12" disabled={!!floor.processing}
+              onClick={() => closeTable(table)}>ปิดโต๊ะ</Button>}
+          </div>
+        </>}
+      </div>
+    </>;
+  }
+
+  const qrTable = floor.qrTable;
+  return (
+    <div className="flex min-h-[calc(100dvh-8rem)] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-8rem)] lg:flex-row">
+      <section aria-label="ผังโต๊ะ" className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={cn("inline-flex items-center gap-1.5 text-xs", failed ? "text-destructive" : "text-muted-foreground")} role="status">
+            <span className={cn("size-2 rounded-full", failed ? "bg-destructive" : "bg-emerald-500")} />{failed ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
+          </span>
+          {failed && <Button variant="outline" size="sm" className="min-h-9" onClick={retry}>ลองอีกครั้ง</Button>}
+          <span className="flex-1" />
+          <Button variant={service.requests.length ? "default" : "outline"} className={cn("min-h-11 gap-2", service.requests.length > 0 && "bg-amber-600 text-white hover:bg-amber-700")}
+            aria-expanded={showRequests} onClick={() => setShowRequests(!showRequests)}>
+            <Bell aria-hidden="true" />คำขอลูกค้า {service.requests.length}
+          </Button>
+        </div>
+        {showRequests && <div className="space-y-2 rounded-xl border bg-card p-3">
+          <div className="flex items-center justify-between">
+            <p className="text-sm font-semibold">คำขอที่รออยู่</p>
+            <Button variant="ghost" size="sm" className="min-h-9 gap-1.5" onClick={service.toggleSound}>
+              {service.soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}{service.soundEnabled ? "เสียงเตือนเปิด" : "เสียงเตือนปิด"}
+            </Button>
+          </div>
+          {service.requests.length ? service.requests.map((request) => renderRequest(request, true)) : <p className="text-sm text-muted-foreground">ไม่มีคำขอที่รออยู่</p>}
+        </div>}
+        {!showRequests && strayRequests.map((request) => renderRequest(request, true))}
+        {[floor.error, bills.error, service.error].filter(Boolean).map((message) => <p key={message} role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{message}</p>)}
+        {[floor.notice, bills.notice].filter(Boolean).map((message) => <p key={message} role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{message}</p>)}
+        {counts.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {counts.map(([kind, count]) => <span key={kind} className="inline-flex items-center gap-1.5"><span className={cn("size-2.5 rounded-sm", KIND_STYLES[kind].dot)} />{TABLE_KIND_LABELS[kind]} {count}</span>)}
+        </p>}
+        {floor.isLoading ? <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="min-h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
+          : !entries.length ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
+            <p>ยังไม่มีโต๊ะในร้าน</p>
+            {floor.canManageTables ? <Link href="/dashboard/settings" className="mt-3 inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium text-foreground">ตั้งจำนวนโต๊ะในหน้าตั้งค่าร้าน</Link>
+              : <p className="mt-1 text-sm">ให้เจ้าของร้านเพิ่มโต๊ะก่อนเริ่มใช้งาน</p>}
+          </div>
+          : <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">{entries.map(renderTile)}</div>}
+      </section>
+      {current && <aside aria-label={`บิลโต๊ะ ${pad(current.table.tableNumber)}`}
+        className={cn("flex-col bg-card lg:static lg:flex lg:w-[360px] lg:shrink-0 lg:rounded-2xl lg:border",
+          panelOpen ? "fixed inset-0 z-40 flex" : "hidden")}>
+        {renderPanel(current)}
+      </aside>}
+
+      {confirmationDialog}
+      {bills.dialogs}
+      <Dialog open={!!qrTable} onOpenChange={(open) => { if (!open) floor.setActiveQrTable(null); }}>
+        <DialogContent showCloseButton={false} className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+          {qrTable && <>
+            <DialogHeader>
+              <DialogTitle className="text-lg">QR สั่งอาหาร · โต๊ะ {pad(qrTable.tableNumber)}</DialogTitle>
+              <DialogDescription className="break-words">{floor.storeName} · QR ใช้ได้ 24 ชั่วโมง หรือจนกว่าจะปิดโต๊ะ</DialogDescription>
+            </DialogHeader>
+            {floor.error && <p role="alert" className="text-sm text-destructive">{floor.error}</p>}
+            <p role="status" className="text-sm text-muted-foreground">{floor.expiryLabel(qrTable)}</p>
+            {floor.qrExpired ? <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm">QR หมดอายุแล้ว ออเดอร์และบิลเดิมยังอยู่ครบ กรุณาจัดการรายการค้างและรับเงินให้เรียบร้อย แล้วปิดโต๊ะก่อนเปิดรอบใหม่</p> : <>
+              <div className="mx-auto rounded-xl bg-white p-4">
+                <QRCodeSVG value={floor.getOrderingUrl(qrTable)} size={192} level="M" fgColor="#18181b" bgColor="#ffffff" title={"สแกนสั่งอาหาร โต๊ะ " + qrTable.tableNumber} />
+              </div>
+              <label className="sr-only" htmlFor="ordering-url">ลิงก์สั่งอาหาร</label>
+              <div className="flex min-w-0 gap-2">
+                <Input id="ordering-url" value={floor.getOrderingUrl(qrTable)} readOnly className="min-w-0 flex-1 text-xs" onFocus={(event) => event.target.select()} />
+                <Button variant="outline" aria-label={floor.copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์"} onClick={() => void floor.copyOrderingUrl(qrTable)}>
+                  {floor.copied ? <Check /> : <Copy />}
+                </Button>
+              </div>
+              <Button variant="outline" className="min-h-11" render={<a href={floor.getOrderingUrl(qrTable)} target="_blank" rel="noopener noreferrer" />}>
+                <ExternalLink /> เปิดหน้าสั่งอาหาร
+              </Button>
+            </>}
+            <Button className="min-h-11 w-full" onClick={() => floor.setActiveQrTable(null)}>ปิดหน้าต่าง</Button>
+          </>}
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

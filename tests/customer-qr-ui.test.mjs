@@ -19,10 +19,12 @@ function screen({ expired = true } = {}) {
     useRef(initial) { return react.useState(() => ({ current: initial }))[0]; },
     useCallback(fn) { cursor++; return fn; },
     useEffect(fn) { const i = cursor++; if (!(i in slots)) { slots[i] = {}; effects.push(() => { slots[i].cleanup = fn(); }); } },
+    useSyncExternalStore(_subscribe, getSnapshot) { return getSnapshot(); },
   };
+  const router = { replace() {} };
   const ui = names => Object.fromEntries(names.map(name => [name, name]));
   const f = fixture("owner", { react,
-    "next/link": { default: "Link" }, "qrcode.react": { QRCodeSVG: "QRCode" },
+    "next/link": { default: "Link" }, "qrcode.react": { QRCodeSVG: "QRCode" }, "next/navigation": { useRouter: () => router },
     "@/hooks/use-confirmation": { useConfirmation: () => ({ confirmationDialog: null, confirm: async options => { confirmations.push(options); return true; } }) },
     "@/components/service-request-board": { ServiceRequestBoard: "ServiceRequestBoard" },
     "@/components/ui/button": ui(["Button"]), "@/components/ui/badge": ui(["Badge"]),
@@ -32,12 +34,14 @@ function screen({ expired = true } = {}) {
   }, { window: browser,
     setInterval(callback) { const id = ++timerId; intervals.set(id, callback); return id; },
     clearInterval(id) { intervals.delete(id); },
-    fetch: async (_url, init) => {
+    fetch: async (url, init) => {
+    if (url.startsWith("/api/bills")) return Response.json({ success: true, data: [], currentCount: 0, historyCount: 0, pageCount: 1, page: 1 });
+    if (url === "/api/service-requests") return Response.json({ success: true, data: [] });
     if (init?.method !== "POST") return Response.json({ success: true, data: [table], store: { slug: "cafe", name: "Cafe" }, canManageTables: true });
     requests.push(JSON.parse(init.body));
     throw new Error("Unexpected table mutation");
   } });
-  const Page = f.load("app/dashboard/tables/page.tsx").default;
+  const Page = f.load("components/frontdesk-board.tsx").FrontdeskBoard;
   const page = { render() { cursor = 0; return Page(); }, requests, confirmations,
     async ready() { page.render(); effects.splice(0).forEach(fn => fn()); await new Promise(resolve => setTimeout(resolve, 20)); },
     dispose() {
