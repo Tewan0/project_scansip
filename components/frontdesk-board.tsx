@@ -1,6 +1,6 @@
 // @refresh reset
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { ArrowLeft, Bell, Check, Copy, ExternalLink, QrCode, Volume2, VolumeX } from "lucide-react";
@@ -54,6 +54,14 @@ export function FrontdeskBoard() {
   const strayRequests = service.requests.filter((request) => !entries.some((e) => e.table.tableNumber === request.tableNumber));
   const failed = Boolean(floor.error || bills.error || service.error);
   const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
+
+  // On phones the bill panel covers the screen; keep the floor behind it from scrolling.
+  useEffect(() => {
+    if (!panelOpen || window.matchMedia("(min-width: 1024px)").matches) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [panelOpen]);
 
   function choose(tableNumber: number) { setSelected(tableNumber); setMenuOrder(null); setPanelOpen(true); }
   function retry() { floor.clearError(); bills.setError(""); void floor.fetchTables(); void bills.load(); void service.reload(); }
@@ -170,7 +178,7 @@ export function FrontdeskBoard() {
 
   const qrTable = floor.qrTable;
   return (
-    <div className="flex min-h-[calc(100dvh-8.25rem)] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-8.25rem)] lg:flex-row">
+    <div className="flex min-h-[calc(100dvh-var(--shell-header,8.25rem))] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-var(--shell-header,8.25rem))] lg:flex-row">
       <section aria-label="ผังโต๊ะ" className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className={cn("inline-flex items-center gap-1.5 text-xs", failed ? "text-destructive" : "text-muted-foreground")} role="status">

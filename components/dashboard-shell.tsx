@@ -230,7 +230,8 @@ export default function DashboardLayout({
           <ThemeToggle />
         </header>
 
-        <main className="flex-1 overflow-y-auto">
+        {/* Height of the header above, for full-height screens such as the frontdesk board. */}
+        <main className="flex-1 overflow-y-auto [--shell-header:3.5rem]">
           {children}
         </main>
       </SidebarInset>
