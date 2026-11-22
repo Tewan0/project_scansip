@@ -112,7 +112,8 @@ test("table UI retains the confirmed round across polling and refreshes after a 
   const Page = f.load("components/frontdesk-board.tsx").FrontdeskBoard;
   const render = () => { cursor = 0; const tree = Page(); while (effects.length) effects.shift()(); return tree; };
   const closeButton = tree => nodes(tree).find(node => node.type === "Button" && JSON.stringify(node.props.children) === JSON.stringify("ปิดโต๊ะ"));
-  render(); timers[0](); await flush();
+  // Boot every initial read (floor, bills, requests): closing is only offered once the bill is known.
+  render(); timers.splice(0).forEach(fn => fn()); await flush();
   const pending = closeButton(render()).props.onClick();
   // Another worker closes and opens the table while this confirmation is pending.
   await backend.close("round-a");

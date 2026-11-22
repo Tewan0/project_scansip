@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { fixture } from "./helpers.mjs";
 
 const lib = () => fixture("anonymous").load("lib/table-board.ts");
-const bill = (over = {}) => ({ orders: [{ status: "served" }], unfinishedCount: 0, unservedCount: 0, unpaidCents: 0, ...over });
+const bill = (over = {}) => ({ orders: [{ status: "served" }], unfinishedCount: 0, unservedCount: 0, unpaidCents: 0, unpaidOrderIds: [], ...over });
 
 test("table kind follows spec order", () => {
   const { tableKind, TABLE_KIND_LABELS } = lib();
@@ -15,11 +15,12 @@ test("table kind follows spec order", () => {
   assert.equal(tableKind(occupied, bill({ orders: [{ status: "cancelled" }] })), "open");
   assert.equal(tableKind(occupied, bill({ unfinishedCount: 1, unservedCount: 1, unpaidCents: 4000 })), "cooking");
   assert.equal(tableKind(occupied, bill({ unservedCount: 1, unpaidCents: 4000 })), "ready");
-  assert.equal(tableKind(occupied, bill({ unpaidCents: 4000 })), "unpaid");
+  assert.equal(tableKind(occupied, bill({ unpaidCents: 4000, unpaidOrderIds: ["o"] })), "unpaid");
+  assert.equal(tableKind(occupied, bill({ unpaidCents: 0, unpaidOrderIds: ["free-item"] })), "unpaid", "a ฿0 unpaid order still blocks closing");
   assert.equal(tableKind(occupied, bill()), "done");
   assert.deepEqual({ ...TABLE_KIND_LABELS }, {
     free: "ว่าง", open: "เปิดแล้ว ยังไม่สั่ง", cooking: "สั่งแล้ว รอครัว",
-    ready: "พร้อมเสิร์ฟ", unpaid: "รอจ่ายเงิน", done: "ปิดโต๊ะได้",
+    ready: "พร้อมเสิร์ฟ", unpaid: "รอจ่ายเงิน", done: "ปิดโต๊ะได้", checking: "กำลังตรวจบิล",
   });
 });
 

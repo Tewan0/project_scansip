@@ -1,7 +1,8 @@
 import type { Bill } from "@/lib/billing";
 
 // What a table needs from staff right now, derived from the floor row and its current bill.
-export type TableKind = "free" | "open" | "cooking" | "ready" | "unpaid" | "done";
+// "checking" = occupied but the bill read has not succeeded yet, so nothing about it is known.
+export type TableKind = "free" | "open" | "cooking" | "ready" | "unpaid" | "done" | "checking";
 
 export const TABLE_KIND_LABELS: Record<TableKind, string> = {
   free: "ว่าง",
@@ -10,16 +11,18 @@ export const TABLE_KIND_LABELS: Record<TableKind, string> = {
   ready: "พร้อมเสิร์ฟ",
   unpaid: "รอจ่ายเงิน",
   done: "ปิดโต๊ะได้",
+  checking: "กำลังตรวจบิล",
 };
 
-type BillSummary = Pick<Bill, "orders" | "unfinishedCount" | "unservedCount" | "unpaidCents">;
+type BillSummary = Pick<Bill, "orders" | "unfinishedCount" | "unservedCount" | "unpaidOrderIds">;
 
 export function tableKind(table: { status: string }, bill: BillSummary | null): TableKind {
   if (table.status !== "occupied") return "free";
   if (!bill || bill.orders.every((order) => order.status === "cancelled")) return "open";
   if (bill.unfinishedCount > 0) return "cooking";
   if (bill.unservedCount > 0) return "ready";
-  if (bill.unpaidCents > 0) return "unpaid";
+  // By order, not amount: a ฿0 order that is still unpaid also blocks closing the table.
+  if (bill.unpaidOrderIds.length > 0) return "unpaid";
   return "done";
 }
 

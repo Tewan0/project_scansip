@@ -200,3 +200,43 @@ test("no noise text", async () => {
     assert.doesNotMatch(text(tree), /[๐-๙]/u);
   } finally { page.dispose(); }
 });
+
+test("panel stays on the chosen default when another table becomes ready", async () => {
+  const server = shop(), page = board(server.fetch);
+  try {
+    assert.match(text(await page.ready()), /โต๊ะ 05/);
+    server.bills = server.bills.map(b => b.tableNumber === 2 ? { ...b, unfinishedCount: 0, unservedCount: 1, orders: [order("o2", { deliveredAt: null })] } : b);
+    page.tick(); await flush();
+    const tree = page.render();
+    assert.match(text(tile(tree, 2)), /พร้อมเสิร์ฟ/);
+    assert.equal(tile(tree, 5).props["aria-pressed"], true, "selection must not jump to the newly ready table");
+  } finally { page.dispose(); }
+});
+
+test("occupied tables are not labelled from missing bill data", async () => {
+  const server = shop(); const ok = server.fetch;
+  server.fetch = async (url, options) => url.startsWith("/api/bills?") ? Response.json({ success: false, error: "bills down" }, { status: 500 }) : ok(url, options);
+  const page = board(server.fetch);
+  try {
+    const tree = await page.ready();
+    assert.match(text(tile(tree, 8)), /กำลังตรวจบิล/);
+    assert.doesNotMatch(text(tile(tree, 8)), /เปิดแล้ว ยังไม่สั่ง/);
+    tile(tree, 8).props.onClick();
+    assert.equal(button(page.render(), "ปิดโต๊ะ"), undefined, "closing needs a fresh bill");
+    assert.match(text(page.render()), /ข้อมูลอาจไม่ล่าสุด/);
+  } finally { page.dispose(); }
+});
+
+test("a refused close is shown as an action error, not as stale data", async () => {
+  const server = shop(); const ok = server.fetch;
+  server.fetch = async (url, options = {}) => url === "/api/tables" && options.method === "POST"
+    ? Response.json({ success: false, error: "ยังปิดโต๊ะไม่ได้" }, { status: 409 }) : ok(url, options);
+  const page = board(server.fetch);
+  try {
+    let tree = await page.ready();
+    tile(tree, 8).props.onClick(); tree = page.render();
+    await button(tree, "ปิดโต๊ะ").props.onClick(); await flush(); tree = page.render();
+    assert.match(text(tree), /ยังปิดโต๊ะไม่ได้/);
+    assert.match(text(tree), /ข้อมูลสด/);
+  } finally { page.dispose(); }
+});

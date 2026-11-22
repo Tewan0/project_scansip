@@ -552,3 +552,18 @@ test("AI menu helper sits in the page instead of floating over menu buttons", as
     assert.equal(nodes(tree).some(node => typeof node.props.className === "string" && /\bfixed\b/.test(node.props.className) && nodes(node).some(child => child.props["aria-label"] === "ถาม AI ช่วยเลือกเมนู")), false);
   } finally { page.dispose(); }
 });
+test("bill history can still collect and cancel leftover unpaid orders", async () => {
+  const calls = [];
+  const leftover = { ...sampleBill, id: "bill-left", number: "B06-LEFT", current: false };
+  const page = panel("components/bill-board.tsx", "BillBoard", { mode: "history" }, async (url, options = {}) => {
+    calls.push({ url, method: options.method || "GET" });
+    if (options.method) return Response.json({ success: true, data: { paidCents: 7000, changeCents: 0 } });
+    return Response.json({ success: true, data: [leftover], currentCount: 0, historyCount: 1, page: 1, pageCount: 1 });
+  });
+  try {
+    let tree = await page.ready();
+    button(tree, "รับเงิน ฿70.00").props.onClick(); tree = page.render();
+    assert.ok(button(tree, "ยืนยันว่าได้รับเงินแล้ว"), "payment dialog opens from history");
+    assert.ok(button(tree, "ยกเลิกครั้งที่ 1"), "unpaid leftover orders can be cancelled");
+  } finally { page.dispose(); }
+});

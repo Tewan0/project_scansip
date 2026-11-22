@@ -24,8 +24,9 @@ const KIND_STYLES: Record<TableKind, { tile: string; label: string; dot: string 
   ready: { tile: "border-orange-400 bg-orange-50 dark:border-orange-700 dark:bg-orange-950/40", label: "text-orange-700 dark:text-orange-300", dot: "bg-orange-500" },
   unpaid: { tile: "border-emerald-300 bg-emerald-50 dark:border-emerald-800 dark:bg-emerald-950/30", label: "text-emerald-700 dark:text-emerald-300", dot: "bg-emerald-400" },
   done: { tile: "border-emerald-600 bg-emerald-100 dark:border-emerald-500 dark:bg-emerald-900/50", label: "text-emerald-800 dark:text-emerald-200", dot: "bg-emerald-600" },
+  checking: { tile: "border-border bg-muted/60 animate-pulse", label: "text-muted-foreground", dot: "bg-muted-foreground/60" },
 };
-const KIND_ORDER: TableKind[] = ["free", "open", "cooking", "ready", "unpaid", "done"];
+const KIND_ORDER: TableKind[] = ["free", "open", "cooking", "ready", "unpaid", "done", "checking"];
 const SHORT_REQUEST: Record<StaffRequest["kind"], string> = { assistance: "เรียก", bill: "ขอบิล" };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -47,21 +48,27 @@ export function FrontdeskBoard() {
   const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
   const entries: Entry[] = floor.tables.map((table) => {
     const bill = table.status === "occupied" ? billByTable.get(table.tableNumber) ?? null : null;
-    return { table, bill, kind: tableKind(table, bill), requests: service.requests.filter((request) => request.tableNumber === table.tableNumber) };
+    // Until a bill read succeeds an occupied table's state is unknown; never guess "open" from no data.
+    const kind = table.status === "occupied" && bills.stale ? "checking" : tableKind(table, bill);
+    return { table, bill, kind, requests: service.requests.filter((request) => request.tableNumber === table.tableNumber) };
   });
   const fallback = pickDefaultTable(entries.map((e) => ({ tableNumber: e.table.tableNumber, kind: e.kind, hasRequest: e.requests.length > 0 })));
+  // Pin the automatic choice once real data is in, so a poll never moves the panel under a finger.
+  if (selected === null && fallback !== null && !floor.isLoading && !bills.stale) setSelected(fallback);
   const current = entries.find((e) => e.table.tableNumber === selected) ?? entries.find((e) => e.table.tableNumber === fallback) ?? null;
   const strayRequests = service.requests.filter((request) => !entries.some((e) => e.table.tableNumber === request.tableNumber));
-  const failed = Boolean(floor.error || bills.error || service.error);
+  // Only failed reads mean stale data; refused actions are shown as their own alerts.
+  const failed = Boolean(floor.readError || (bills.stale && !bills.loading) || service.error);
   const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
 
   // On phones the bill panel covers the screen; keep the floor behind it from scrolling.
+  const panelVisible = panelOpen && current !== null;
   useEffect(() => {
-    if (!panelOpen || window.matchMedia("(min-width: 1024px)").matches) return;
+    if (!panelVisible || window.matchMedia("(min-width: 1024px)").matches) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previous; };
-  }, [panelOpen]);
+  }, [panelVisible]);
 
   function choose(tableNumber: number) { setSelected(tableNumber); setMenuOrder(null); setPanelOpen(true); }
   function retry() { floor.clearError(); bills.setError(""); void floor.fetchTables(); void bills.load(); void service.reload(); }

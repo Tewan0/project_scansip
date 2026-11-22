@@ -154,7 +154,7 @@ export function useFloor() {
   function showQr(tableNumber: number) { setCopied(false); setActiveQrTable(tableNumber); }
 
   return {
-    tables, isLoading, processing, canManageTables, storeSlug, storeName, error, notice, now,
+    tables, isLoading, processing, canManageTables, storeSlug, storeName, error, readError, notice, now,
     activeQrTable, setActiveQrTable, showQr, qrTable, qrExpired, expiryLabel, copied,
     performAction, fetchTables, clearError: () => setError(null), getOrderingUrl, copyOrderingUrl,
   };

@@ -88,6 +88,8 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
               รับ{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.method === "cash" ? ` · รับมา ฿${formatBaht(payment.receivedCents)} ทอน ฿${formatBaht(payment.changeCents)}` : ""}
             </p>)}
             {bill.refundedCents > 0 && <p className="text-muted-foreground">คืนเงินแล้ว ฿{formatBaht(bill.refundedCents)}</p>}
+            {/* Old rounds can still hold unpaid orders (e.g. legacy orders without a round); collect them here. */}
+            {bill.unpaidOrderIds.length > 0 && <Button className="min-h-11" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
             {bill.orders.map((order, index) => <div key={order.id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
               <p className="text-xs text-muted-foreground">ครั้งที่ {index + 1} · {order.orderNumber} · {time(order.createdAt)}{order.status === "cancelled" ? " · ยกเลิก ไม่นับยอด" : ""}</p>
               {order.items.map((item) => <p key={item.id} className={order.status === "cancelled" ? "break-words text-muted-foreground line-through" : "break-words"}>
@@ -95,6 +97,8 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
               </p>)}
               {order.customerNote && <p className="break-words text-xs text-muted-foreground">ข้อความถึงครัว: {order.customerNote}</p>}
               {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผล: {order.cancellationReason} · โดย {order.cancelledByLabel || "ไม่ทราบบัญชี"}</p>}
+              {!["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid" && <Button variant="outline" className="min-h-11 text-destructive" disabled={busy}
+                onClick={() => startCancel({ id: order.id, number: order.orderNumber, billNumber: bill.number })}>ยกเลิกครั้งที่ {index + 1}</Button>}
             </div>)}
           </div>
         </details>
