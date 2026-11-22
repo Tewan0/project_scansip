@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { LogoutButton } from "@/components/logout-button";
 
 const navItems = [
@@ -112,7 +113,7 @@ export default function DashboardLayout({
   const pageTitle = currentItem ? currentItem.name : "แดชบอร์ด";
 
   return (
-    <SidebarProvider>
+    <SidebarProvider className={`paper-soft ${notoSerifThai.variable}`}>
       <Sidebar collapsible="icon" className="border-r border-border font-sans">
         {/* Sidebar Header with Brand info */}
         <SidebarHeader className="border-b border-border p-3">
