@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ServiceRequestBoard } from "@/components/service-request-board";
 import { COOKING_LABELS } from "@/lib/permissions";
-import { RotateCw } from "lucide-react";
+import { ChevronDown, RotateCw } from "lucide-react";
 import { ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
 import { useBills } from "@/hooks/use-bills";
 
@@ -69,6 +69,36 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}
     {loading ? <OrderCardsSkeleton billing /> : !bills.length ? <p className="rounded-xl border p-6 text-center text-muted-foreground">{view === "current" ? "ไม่มีรอบโต๊ะปัจจุบันที่ตรงกับตัวกรอง" : "ไม่มีประวัติบิลที่ตรงกับตัวกรอง"}</p> :
+      history ? <ul className="divide-y overflow-hidden rounded-xl border bg-card">{bills.map((bill) => <li key={bill.id}>
+        <details className="group">
+          <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
+            <span className="w-16 font-semibold">โต๊ะ {bill.tableNumber === null ? "—" : String(bill.tableNumber).padStart(2, "0")}</span>
+            <span className="text-sm text-muted-foreground">{time(bill.openedAt || bill.firstOrderedAt)}</span>
+            <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{bill.number}</span>
+            <span className="text-sm text-muted-foreground">{bill.orders.length ? `สั่ง ${bill.orders.length} ครั้ง` : "ไม่มีรายการสั่ง"}</span>
+            <span className="ml-auto font-semibold tabular-nums">฿{formatBaht(bill.totalCents)}</span>
+            {bill.unpaidCents > 0
+              ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">ค้าง ฿{formatBaht(bill.unpaidCents)}</span>
+              : <span className="text-xs text-emerald-700 dark:text-emerald-300">ชำระครบ</span>}
+            <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+          </summary>
+          <div className="space-y-3 border-t bg-muted/20 px-4 py-3 text-sm">
+            <p className="font-mono text-xs text-muted-foreground sm:hidden">บิล {bill.number}</p>
+            {bill.payments?.map((payment) => <p key={payment.id} className="text-muted-foreground">
+              รับ{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.method === "cash" ? ` · รับมา ฿${formatBaht(payment.receivedCents)} ทอน ฿${formatBaht(payment.changeCents)}` : ""}
+            </p>)}
+            {bill.refundedCents > 0 && <p className="text-muted-foreground">คืนเงินแล้ว ฿{formatBaht(bill.refundedCents)}</p>}
+            {bill.orders.map((order, index) => <div key={order.id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
+              <p className="text-xs text-muted-foreground">ครั้งที่ {index + 1} · {order.orderNumber} · {time(order.createdAt)}{order.status === "cancelled" ? " · ยกเลิก ไม่นับยอด" : ""}</p>
+              {order.items.map((item) => <p key={item.id} className={order.status === "cancelled" ? "break-words text-muted-foreground line-through" : "break-words"}>
+                {item.quantity}× {item.menuName}{item.specialInstruction ? <span className="text-xs text-muted-foreground"> · {item.specialInstruction}</span> : null}
+              </p>)}
+              {order.customerNote && <p className="break-words text-xs text-muted-foreground">ข้อความถึงครัว: {order.customerNote}</p>}
+              {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผล: {order.cancellationReason} · โดย {order.cancelledByLabel || "ไม่ทราบบัญชี"}</p>}
+            </div>)}
+          </div>
+        </details>
+      </li>)}</ul> :
       <div className="grid items-start gap-4 lg:grid-cols-2">{bills.map((bill) => <Card key={bill.id}>
         <CardHeader className="gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>โต๊ะ {bill.tableNumber ?? "—"}</CardTitle><Badge variant={bill.current ? "default" : "secondary"}>{bill.current ? "รอบปัจจุบัน" : "รอบก่อนหน้า"}</Badge></div>
