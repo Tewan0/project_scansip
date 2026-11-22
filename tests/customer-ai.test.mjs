@@ -4,13 +4,13 @@ import { fixture } from "./helpers.mjs";
 
 const geminiReply = (answer = "ลองชาในรายการนี้ได้ครับ", menuIds = ["tea-a", "foreign", "soldout", "tea-a"]) => ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ answer, menuIds }) }] } }] });
 
-function setup({ key = "test-key-never-used-on-network", provider, model, fallbackModel, abortSignal = AbortSignal, wait, clock = Date } = {}) {
+function setup({ key = "test-key-never-used-on-network", provider, model, fallbackModel, abortSignal = AbortSignal, wait, clock = Date, dailyLimit } = {}) {
   const calls = [], logs = [], waits = [];
   const f = fixture("anonymous", { "node:timers/promises": { setTimeout: async (ms, value, options) => {
     waits.push({ ms, signal: options.signal });
     options.signal.throwIfAborted();
     if (wait) await wait(ms, value, options);
-  } } }, { Date: clock, process: { env: { GEMINI_AI_API_KEY: key, GEMINI_MODEL: model, GEMINI_FALLBACK_MODEL: fallbackModel } }, AbortSignal: abortSignal, TextEncoder,
+  } } }, { Date: clock, process: { env: { GEMINI_AI_API_KEY: key, GEMINI_MODEL: model, GEMINI_FALLBACK_MODEL: fallbackModel, CHAT_DAILY_STORE_LIMIT: dailyLimit } }, AbortSignal: abortSignal, TextEncoder,
     console: { ...console, info: (...args) => logs.push(args), warn: (...args) => logs.push(args) },
     fetch: async (url, options) => {
       calls.push({ url, ...options });
@@ -464,4 +464,19 @@ test("AI gets each menu's category and recommendations keep the AI's ranking", a
   const body = f.calls[0].body;
   assert.ok(body.includes("เบเกอรี่และของหวาน"), "category name reaches the provider");
   assert.equal(body.includes("หมวดร้านอื่น"), false, "another store's categories never leak");
+});
+test("store daily question limit can be set by environment, and bad values keep the default of 100", async () => {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+  const used = (f, count) => f.state.chatRateLimits.push({ id: "store:shop-a", windowKey: today, count, lastUsedAt: new Date(0) });
+  let f = setup({ dailyLimit: "150" }); used(f, 120);
+  assert.equal((await f.ask()).status, 200, "a raised limit lets a busy store keep asking");
+  f = setup({ dailyLimit: "2" }); used(f, 2);
+  const blocked = await f.ask(); assert.equal(blocked.status, 429);
+  assert.match((await blocked.json()).error, /ครบจำนวนคำถามของร้านวันนี้/); assert.equal(f.calls.length, 0);
+  for (const bad of ["abc", "0", "-5", "1.5", ""]) {
+    f = setup({ dailyLimit: bad }); used(f, 99);
+    assert.equal((await f.ask()).status, 200, `"${bad}" falls back to 100`);
+    f = setup({ dailyLimit: bad }); used(f, 100);
+    assert.equal((await f.ask()).status, 429);
+  }
 });

@@ -11,6 +11,14 @@ export const runtime = "nodejs";
 // Includes both database phases plus the bounded 20-second provider request.
 export const maxDuration = 45;
 
+// Questions per store per Bangkok day: the main guard on Gemini spend. Set CHAT_DAILY_STORE_LIMIT
+// (whole number 1-100000) on the deployment to change it; anything else keeps 100.
+function dailyStoreLimit() {
+  const raw = process.env.CHAT_DAILY_STORE_LIMIT?.trim();
+  const value = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return value >= 1 && value <= 100000 ? value : 100;
+}
+
 export async function POST(req: Request) {
   const requestId = randomUUID();
   const startedAt = Date.now();
@@ -33,7 +41,7 @@ export async function POST(req: Request) {
       // Lock order is store -> table -> counters. No external requests inside the transaction.
       const limits = [
         { id: `table:${table.id}`, windowKey: createHash("sha256").update(table.currentSessionToken!).digest("hex"), max: 40, cooldown: true },
-        { id: `store:${table.storeId}`, windowKey: now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), max: 100, cooldown: false },
+        { id: `store:${table.storeId}`, windowKey: now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), max: dailyStoreLimit(), cooldown: false },
       ];
       for (const limit of limits) {
         const [previous] = await tx.select().from(chatRateLimits).where(eq(chatRateLimits.id, limit.id)).for("update");
