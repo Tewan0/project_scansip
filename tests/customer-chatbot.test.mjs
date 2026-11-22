@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fixture } from "./helpers.mjs";
 
-function chatbot(fetch) {
+function chatbot(fetch, extra = {}) {
   const slots = [], effects = [], timers = new Map(); let cursor = 0, timerId = 0, expired = 0, added = 0;
   const react = {
     useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
@@ -21,7 +21,7 @@ function chatbot(fetch) {
   });
   const Component = f.load("components/customer-chatbot.tsx").CustomerChatbot;
   const render = () => { cursor = 0; const tree = Component({ storeSlug: "cafe", tableNumber: "1", sessionToken: "round", enabled: true,
-    onSessionExpired() { expired++; }, onAdd() { added++; return true; } }); effects.splice(0).forEach(fn => fn()); return tree; };
+    onSessionExpired() { expired++; }, onAdd() { added++; return true; }, ...extra }); effects.splice(0).forEach(fn => fn()); return tree; };
   return { render, timers, get expired() { return expired; }, get added() { return added; },
     fire(delay) { for (const [id, timer] of timers) if (timer.delay === delay) { timers.delete(id); timer.fn(); } },
     dispose() { slots.forEach(slot => slot?.cleanup?.()); } };
@@ -53,7 +53,7 @@ test("chat preserves failed questions, retries manually, blocks rapid sends and 
   resolve(reply()); await tick();
   assert.equal(input(page).props.value, ""); assert.match(text(page.render()), /฿35.00/);
   assert.equal(page.added, 0);
-  button(page, "เพิ่มในตะกร้า").props.onClick(); assert.equal(page.added, 1);
+  find(page, node => node.props?.["aria-label"] === "เพิ่ม ชา ในตะกร้า").props.onClick(); assert.equal(page.added, 1);
   assert.match(text(page.render()), /เพิ่ม ชา แล้ว/); assert.equal(page.timers.size, 0);
   page.dispose();
 });
@@ -132,4 +132,27 @@ test("non-JSON gateway failures preserve the question and show a server error in
     assert.equal(text(page.render()).includes("private gateway details"), false);
     assert.equal(page.timers.size, 0); assert.equal(page.expired, 0); page.dispose();
   }
+});
+
+test("recommended cards show the menu photo and note, and how many are already in the cart", async () => {
+  const page = chatbot(async () => reply(), {
+    menuInfo: id => id === "tea" ? { imageUrl: "https://example.com/tea.jpg", description: "ชาใบหอม ไม่หวาน" } : undefined,
+    inCart: id => id === "tea" ? 2 : 0,
+  });
+  ask(page); await tick();
+  const tree = page.render();
+  assert.ok(nodes(tree).some(node => node.type === "img" && node.props.src === "https://example.com/tea.jpg"));
+  assert.match(text(tree), /ชาใบหอม ไม่หวาน/);
+  const add = nodes(tree).find(node => node.props?.["aria-label"] === "เพิ่ม ชา ในตะกร้า");
+  assert.match(text(add), /2 ในตะกร้า/);
+  assert.match(add.props.className, /min-h-11/);
+  page.dispose();
+});
+
+test("the privacy and allergy note sits in the empty state so answers get the room", async () => {
+  const page = chatbot(async () => reply());
+  assert.match(text(page.render()), /หลีกเลี่ยงข้อมูลส่วนตัว/);
+  ask(page); await tick();
+  assert.doesNotMatch(text(page.render()), /หลีกเลี่ยงข้อมูลส่วนตัว/);
+  page.dispose();
 });

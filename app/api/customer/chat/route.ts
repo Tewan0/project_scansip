@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
-import { chatRateLimits, menuItems } from "@/db/schema";
+import { categories, chatRateLimits, menuItems } from "@/db/schema";
 import { AccessError } from "@/lib/auth";
 import { withCustomerSession, customerError } from "@/lib/customer-session";
 import { answerMenuQuestion, CustomerAiError, validateMessages } from "@/lib/customer-ai";
@@ -44,8 +44,12 @@ export async function POST(req: Request) {
         if (previous) await tx.update(chatRateLimits).set(values).where(eq(chatRateLimits.id, limit.id));
         else await tx.insert(chatRateLimits).values({ id: limit.id, ...values });
       }
-      return tx.select({ id: menuItems.id, name: menuItems.name, description: menuItems.description, price: menuItems.price, isAvailable: menuItems.isAvailable })
+      const items = await tx.select({ id: menuItems.id, name: menuItems.name, description: menuItems.description, price: menuItems.price, isAvailable: menuItems.isAvailable, categoryId: menuItems.categoryId })
         .from(menuItems).where(and(eq(menuItems.storeId, table.storeId), eq(menuItems.isAvailable, true))).orderBy(asc(menuItems.name), asc(menuItems.id)).limit(80);
+      // Category names let the AI answer "something sweet" when descriptions are thin.
+      const names = new Map((await tx.select({ id: categories.id, name: categories.name }).from(categories)
+        .where(eq(categories.storeId, table.storeId))).map((category) => [category.id, category.name]));
+      return items.map(({ categoryId, ...item }) => ({ ...item, category: categoryId ? names.get(categoryId) ?? null : null }));
     }, true);
     mark("provider");
     const data = await answerMenuQuestion(messages, menu, requestId);

@@ -197,7 +197,7 @@ test("chatbot retains a failed question, prevents double sends and only adds a m
     assert.equal(sent, 1); assert.match(text(tree), /AI ไม่พร้อม/); assert.equal(nodes(tree).find(node => node.type === "textarea").props.value, "อยากดื่มชา");
     fail = false; nodes(tree).find(node => node.type === "form").props.onSubmit({ preventDefault() {} }); await new Promise(resolve => setTimeout(resolve, 0)); tree = page.render();
     assert.match(text(tree), /ลองชาดูครับ/); assert.equal(added.length, 0);
-    button(tree, "เพิ่มในตะกร้า").props.onClick(); assert.deepEqual(added, ["tea"]);
+    nodes(tree).find(node => node.props["aria-label"] === "เพิ่ม ชา ในตะกร้า").props.onClick(); assert.deepEqual(added, ["tea"]);
     assert.equal(nodes(page.render()).find(node => node.type === "textarea").props.value, "");
   } finally { page.dispose(); }
 });

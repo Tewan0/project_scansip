@@ -453,3 +453,15 @@ test("fallback responses retain menu filtering and rejection of malformed provid
   assert.equal((await f.ask()).status, 503); assert.equal(f.calls.length, 2);
   assert.equal(f.logs.find(([, e]) => e.code === "AI_INVALID_RESPONSE")[1].model, "gemini-3.5-flash-lite");
 });
+
+test("AI gets each menu's category and recommendations keep the AI's ranking", async () => {
+  const f = setup({ provider: async () => Response.json(geminiReply("ของหวานแนะนำเค้กก่อน", ["cake-a", "tea-a"])) });
+  f.state.categories.push({ id: "cat-sweet", storeId: "shop-a", name: "เบเกอรี่และของหวาน" }, { id: "cat-other", storeId: "shop-b", name: "หมวดร้านอื่น" });
+  f.state.menuItems.push({ id: "cake-a", storeId: "shop-a", categoryId: "cat-sweet", name: "เค้ก", description: null, price: "90.00", isAvailable: true });
+  const response = await f.ask(); assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.deepEqual(result.data.recommendations.map(item => item.id), ["cake-a", "tea-a"], "keep the order the AI ranked");
+  const body = f.calls[0].body;
+  assert.ok(body.includes("เบเกอรี่และของหวาน"), "category name reaches the provider");
+  assert.equal(body.includes("หมวดร้านอื่น"), false, "another store's categories never leak");
+});

@@ -7,9 +7,12 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 type Recommendation = { id: string; name: string; price: string };
 type Message = { id: number; role: "user" | "assistant"; content: string; recommendations?: Recommendation[] };
-export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled, onSessionExpired, onAdd }: {
+type MenuInfo = { imageUrl: string | null; description: string | null };
+// menuInfo / inCart come from the menu the page already loaded, so cards need no extra request.
+export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled, onSessionExpired, onAdd, menuInfo, inCart }: {
   storeSlug: string; tableNumber: string; sessionToken: string; enabled: boolean;
   onSessionExpired: () => void; onAdd: (id: string) => boolean;
+  menuInfo?: (id: string) => MenuInfo | undefined; inCart?: (id: string) => number;
 }) {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -101,18 +104,31 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
           {!messages.length && !busy && <div className="rounded-2xl border bg-background p-4">
             <p className="font-semibold">บอกความชอบ เดี๋ยวช่วยเลือกให้</p>
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">ถามหาเมนูตามงบหรือรสชาติที่ชอบ โดยอ้างอิงรายการของร้านนี้</p>
+            <p className="mt-2 text-xs leading-relaxed text-muted-foreground">คำถามส่งให้บริการ AI · หลีกเลี่ยงข้อมูลส่วนตัว · เรื่องแพ้อาหารให้ยืนยันกับพนักงาน · เพิ่มตะกร้าแล้วต้องกดส่งออเดอร์เอง</p>
             <div className="mt-4 flex flex-col gap-2">{["แนะนำเครื่องดื่มไม่หวาน", "มีเมนูไม่เกิน 100 บาทไหม", "สั่งอาหารอย่างไร"].map((prompt) => <Button key={prompt} variant="outline" className="h-auto min-h-11 justify-between gap-3 whitespace-normal py-2 text-left font-normal" disabled={busy || !enabled || expired} onClick={() => void send(prompt)}>{prompt}<Send className="size-3.5 shrink-0 text-muted-foreground" /></Button>)}</div>
           </div>}
           {messages.map((message, index) => <div key={message.id} className={`${message.role === "assistant" && index === messages.length - 1 ? "chat-message-enter " : ""}rounded-2xl p-3.5 text-sm leading-relaxed ${message.role === "user" ? "ml-10 rounded-tr-sm bg-primary text-primary-foreground" : "mr-2 rounded-tl-sm border bg-background sm:mr-6"}`}>
             <p className="mb-1 text-xs font-semibold">{message.role === "user" ? "คุณ" : "ผู้ช่วย AI"}</p><p className="whitespace-pre-wrap break-words">{message.content}</p>
-            {message.recommendations?.map((item) => <div key={item.id} className="mt-3 rounded-xl border bg-muted/30 p-3 text-foreground">
-              <p className="break-words font-semibold">{item.name}</p>
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><span className="font-semibold tabular-nums">฿{Number(item.price).toFixed(2)}</span>
-              <Button className="min-h-11 gap-1.5" disabled={!enabled || expired} aria-label={`เพิ่ม ${item.name} ในตะกร้า`} onClick={() => {
-                const added = onAdd(item.id); setAddFailed(!added);
-                setNotice(added ? `เพิ่ม ${item.name} แล้ว กลับไปตรวจตะกร้าและกดส่งออเดอร์ได้เลย` : "เพิ่มไม่ได้ เมนูอาจหมดหรือตะกร้าเต็ม กรุณากลับไปตรวจรายการ");
-              }}><Plus className="size-4" />เพิ่มในตะกร้า</Button></div>
-            </div>)}
+            {message.recommendations?.map((item) => {
+              const info = menuInfo?.(item.id), count = inCart?.(item.id) ?? 0;
+              return <div key={item.id} className="mt-3 flex items-center gap-3 rounded-xl border bg-muted/30 p-2.5 text-foreground">
+                <div className="size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
+                  {/* Same plain <img> as the menu cards on this page: photos come from store uploads. */}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {info?.imageUrl && <img src={info.imageUrl} alt="" className="size-full object-cover" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="break-words font-semibold leading-snug">{item.name}</p>
+                  {info?.description && <p className="line-clamp-1 text-xs text-muted-foreground">{info.description}</p>}
+                  <p className="text-sm font-semibold tabular-nums">฿{Number(item.price).toFixed(2)}</p>
+                </div>
+                {/* Shows what is already in the cart, so a second tap is a deliberate "one more". */}
+                <Button variant={count ? "secondary" : "default"} className="min-h-11 shrink-0 gap-1 px-3" disabled={!enabled || expired} aria-label={`เพิ่ม ${item.name} ในตะกร้า`} onClick={() => {
+                  const added = onAdd(item.id); setAddFailed(!added);
+                  setNotice(added ? `เพิ่ม ${item.name} แล้ว กลับไปตรวจตะกร้าและกดส่งออเดอร์ได้เลย` : "เพิ่มไม่ได้ เมนูอาจหมดหรือตะกร้าเต็ม กรุณากลับไปตรวจรายการ");
+                }}>{count ? <><Check className="size-4" />{`${count} ในตะกร้า`}</> : <><Plus className="size-4" />เพิ่ม</>}</Button>
+              </div>;
+            })}
           </div>)}
           {busy && (
             <>
@@ -129,8 +145,8 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
           )}
           <div ref={bottom} />
         </div>
-        <div className="max-h-[55%] shrink-0 space-y-3 overflow-y-auto border-t bg-background p-4">
-          {notice && <p role={addFailed ? "alert" : "status"} className={`chat-message-enter flex items-start gap-2 rounded-xl border p-3 text-xs leading-relaxed ${addFailed ? "border-amber-500/30 bg-amber-500/10" : "border-emerald-500/30 bg-emerald-500/10"}`}>{addFailed ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}{notice}</p>}
+        <div className="max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-t bg-background p-3">
+          {notice && <p role={addFailed ? "alert" : "status"} className={`chat-message-enter flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${addFailed ? "border-amber-500/30 bg-amber-500/10" : "border-emerald-500/30 bg-emerald-500/10"}`}>{addFailed ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}{notice}</p>}
           {error && <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3">
             <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed"><AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />{error}</p>
             {!expired && <Button type="button" variant="outline" className="mt-3 min-h-11" disabled={busy || !enabled || !question.trim()} onClick={() => void send()}><RotateCw className="size-4" />ลองส่งอีกครั้ง</Button>}
@@ -140,7 +156,6 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
             <Button type="submit" className="size-11 shrink-0 rounded-xl" disabled={busy || !enabled || expired || !question.trim()} aria-label="ส่งคำถาม">{busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}</Button>
           </form>
           <Button type="button" variant="ghost" className="min-h-11 w-full text-muted-foreground" onClick={() => setOpen(false)}><ShoppingBag className="size-4" />กลับไปเลือกเมนู / ดูตะกร้า</Button>
-          <p className="text-[11px] leading-relaxed text-muted-foreground">คำถามส่งให้บริการ AI · หลีกเลี่ยงข้อมูลส่วนตัว · เรื่องแพ้อาหารให้ยืนยันกับพนักงาน · เพิ่มตะกร้าแล้วต้องกดส่งออเดอร์เอง</p>
         </div>
       </DialogContent>
     </Dialog>

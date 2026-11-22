@@ -418,7 +418,9 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
       <main className="max-w-md mx-auto px-4 pt-4">
         <CustomerChatbot key={JSON.stringify([storeSlug, tableNumber, sessionToken])} storeSlug={storeSlug} tableNumber={tableNumber} sessionToken={sessionToken}
           enabled={!!canEditCart} onSessionExpired={validateSession}
-          onAdd={(id) => { const item = menuList.find((menu) => menu.id === id); return item ? addToCart(item) : false; }} />
+          onAdd={(id) => { const item = menuList.find((menu) => menu.id === id); return item ? addToCart(item) : false; }}
+          menuInfo={(id) => { const item = menuList.find((menu) => menu.id === id); return item ? { imageUrl: item.imageUrl, description: item.description } : undefined; }}
+          inCart={(id) => inCart.get(id) ?? 0} />
         {cartError && !selectedMenuItem && <p role="alert" className="mb-3 text-sm text-destructive">{cartError}</p>}
         {cartReady && !persistent && <p role="alert" className="mb-3 rounded-lg border border-amber-500/40 p-3 text-sm text-foreground">
           เบราว์เซอร์ไม่อนุญาตให้บันทึกตะกร้า รายการอาจหายเมื่อรีเฟรชหรือปิดหน้านี้
