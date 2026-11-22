@@ -14,13 +14,13 @@ const time = (value: string | null) => value ? new Date(value).toLocaleString("t
 // Bill reads (every 8 s) with filters, plus serve / take payment / cancel and their dialogs.
 // `stale` stays true until a read after the last change succeeds, so payment is never taken
 // against an outdated total; each mutation bumps the request version to drop in-flight reads.
-export function useBills() {
+export function useBills({ initialView = "current" }: { initialView?: "current" | "history" } = {}) {
   const [cancelTarget, setCancelTarget] = useState<{ id: string; number: string; billNumber: string } | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const router = useRouter();
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [bills, setBills] = useState<Bill[]>([]);
-  const [view, setView] = useState("current");
+  const [view, setView] = useState<string>(initialView);
   const [table, setTable] = useState("");
   const [date, setDate] = useState("");
   const [page, setPage] = useState(1);

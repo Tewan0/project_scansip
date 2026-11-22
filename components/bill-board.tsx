@@ -14,12 +14,19 @@ import { useBills } from "@/hooks/use-bills";
 
 const time = (value: string | null) => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ไม่ทราบเวลา";
 
-export function BillBoard() {
+// "live": current rounds + history with payment (kept for compatibility).
+// "history": the bill history page — past rounds only; live work happens on the frontdesk board.
+export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
+  const history = mode === "history";
   const {
     bills, counts, loading, stale, updatedAt, view, setView, page, setPage, table, setTable, date, setDate,
     busy, error, setError, notice, load, openPayment, deliver, startCancel, dialogs,
-  } = useBills();
+  } = useBills({ initialView: history ? "history" : "current" });
   return <section className="space-y-5 p-4 sm:p-6">
+    {history ? <div>
+      <h1 className="text-2xl font-bold">ประวัติบิล</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{counts.history} รอบที่ปิดแล้ว · ค้นหาด้วยเลขโต๊ะหรือวันที่</p>
+    </div> : <>
     <ServiceRequestBoard />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -46,18 +53,19 @@ export function BillBoard() {
       <Button variant={view === "current" ? "default" : "outline"} disabled={busy} onClick={() => { setView("current"); setPage(1); }}>รอบปัจจุบัน ({counts.current})</Button>
       <Button variant={view === "history" ? "default" : "outline"} disabled={busy} onClick={() => { setView("history"); setPage(1); }}>ประวัติบิล ({counts.history})</Button>
     </div>
+    </>}
     <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border/70 bg-card p-3 shadow-2xs">
       <label className="space-y-1 text-sm">
         <span className="block font-medium text-xs text-muted-foreground">เลขโต๊ะ (1–15)</span>
-        <input type="number" min={1} max={15} placeholder="ทุกโต๊ะ" aria-label="กรองเลขโต๊ะ" value={table} disabled={busy} onChange={(e) => { setTable(e.target.value); setPage(1); }} className="min-h-10 w-28 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
+        <input type="number" min={1} max={15} placeholder="ทุกโต๊ะ" aria-label="กรองเลขโต๊ะ" value={table} disabled={busy} onChange={(e) => { setTable(e.target.value); setPage(1); }} className="min-h-11 w-28 rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
       </label>
       <label className="space-y-1 text-sm">
         <span className="block font-medium text-xs text-muted-foreground">วันที่เริ่มรอบ / สั่งครั้งแรก</span>
-        <input type="date" aria-label="กรองวันที่บิล" value={date} disabled={busy} onChange={(e) => { setDate(e.target.value); setPage(1); }} className="min-h-10 max-w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
+        <input type="date" aria-label="กรองวันที่บิล" value={date} disabled={busy} onChange={(e) => { setDate(e.target.value); setPage(1); }} className="min-h-11 max-w-full rounded-lg border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
       </label>
       {(table || date) && <Button variant="ghost" size="sm" disabled={busy} onClick={() => { setTable(""); setDate(""); setPage(1); }}>ล้างตัวกรอง</Button>}
     </div>
-    <RefreshStatus updatedAt={updatedAt} failed={Boolean(error)} />
+    {!history && <RefreshStatus updatedAt={updatedAt} failed={Boolean(error)} />}
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{error}</p>}
     {notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}
     {loading ? <OrderCardsSkeleton billing /> : !bills.length ? <p className="rounded-xl border p-6 text-center text-muted-foreground">{view === "current" ? "ไม่มีรอบโต๊ะปัจจุบันที่ตรงกับตัวกรอง" : "ไม่มีประวัติบิลที่ตรงกับตัวกรอง"}</p> :

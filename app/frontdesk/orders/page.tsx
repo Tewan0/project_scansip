@@ -1,3 +1,2 @@
-import { OrderBoard } from "@/components/order-board";
-export default function FrontdeskOrdersPage() { return <OrderBoard mode="frontdesk" />; }
-
+import { BillBoard } from "@/components/bill-board";
+export default function BillHistoryPage() { return <BillBoard mode="history" />; }

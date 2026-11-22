@@ -512,3 +512,22 @@ test("floor plan refresh after opening a table bypasses old polls and keeps acti
     assert.equal(occupiedCount(), 1);
   } finally { page.dispose(); }
 });
+
+test("bill history page lists past rounds only, without live-screen noise", async () => {
+  const urls = [];
+  const past = { ...sampleBill, id: "bill-old", number: "B06-PAST", current: false, unpaidOrderIds: [], unpaidCents: 0, paidCents: 7000 };
+  const page = panel("components/bill-board.tsx", "BillBoard", { mode: "history" }, async (url) => {
+    urls.push(url); return Response.json({ success: true, data: [past], currentCount: 2, historyCount: 1, page: 1, pageCount: 1 });
+  });
+  try {
+    const tree = await page.ready();
+    assert.match(urls[0], /view=history/);
+    assert.ok(nodes(tree).some(node => node.type === "h1" && text(node) === "ประวัติบิล"));
+    assert.match(text(tree), /B06-PAST/);
+    assert.ok(nodes(tree).some(node => node.props["aria-label"] === "กรองเลขโต๊ะ"));
+    assert.equal(nodes(tree).some(node => node.type === "ServiceRequestBoard"), false);
+    assert.equal(button(tree, "รอบปัจจุบัน (2)"), undefined);
+    assert.equal(nodes(tree).some(node => node.props["aria-label"] === "อัปเดตบิล"), false);
+    assert.doesNotMatch(text(tree), /อัปเดตทุก|อัปเดตล่าสุด|ผังโต๊ะ \/ ปิดโต๊ะ/);
+  } finally { page.dispose(); }
+});
