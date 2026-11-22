@@ -1,11 +1,10 @@
 "use client";
-import { startVisiblePolling } from "@/lib/visible-polling";
 import { useConfirmation } from "@/hooks/use-confirmation";
 import { ServiceRequestBoard } from "@/components/service-request-board";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,88 +12,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "@/components/ui/input";
 import { TableCardsSkeleton } from "@/components/loading-skeletons";
 import { isValidTableCount, MAX_TABLE_COUNT, MIN_TABLE_COUNT, TABLE_STATUS_LABELS } from "@/lib/table-settings";
-import { customerQrToken, customerQrExpiresAt } from "@/lib/customer-qr";
+import { useFloor } from "@/hooks/use-floor";
 import { QRCodeSVG } from "qrcode.react";
 import { Armchair, Check, Clock, Copy, ExternalLink, LogOut, Minus, Plus, QrCode, RotateCw } from "lucide-react";
 
-interface TableItem {
-  id: string;
-  tableNumber: number;
-  status: keyof typeof TABLE_STATUS_LABELS;
-  currentSessionToken: string | null;
-  currentQrToken: string | null;
-  qrExpiresAt: string | null;
-  sessionStartedAt: string | null;
-}
-
-function uniqueTables(items: TableItem[]) {
-  return Array.from(new Map(items.map((table) => [table.tableNumber, table])).values())
-    .sort((a, b) => a.tableNumber - b.tableNumber);
-}
-
 export default function TablesManagementPage() {
   const { confirm, confirmationDialog } = useConfirmation();
-  const [tables, setTables] = useState<TableItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [processing, setProcessing] = useState<string | null>(null);
-  const [canManageTables, setCanManageTables] = useState(false);
-  const [storeSlug, setStoreSlug] = useState("");
-  const [storeName, setStoreName] = useState("");
+  const {
+    tables, isLoading, processing, canManageTables, storeName, error, notice,
+    showQr, setActiveQrTable, qrTable, qrExpired, expiryLabel, copied,
+    performAction, fetchTables, clearError, getOrderingUrl, copyOrderingUrl, storeSlug,
+  } = useFloor();
   const [draftCount, setDraftCount] = useState<string | null>(null);
-  const [activeQrTable, setActiveQrTable] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-  const [actionError, setError] = useState<string | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
-  const error = actionError ?? readError;
-  const [notice, setNotice] = useState<string | null>(null);
-  const busy = useRef(false);
-  const requests = useRef({ version: 0, mounted: false });
-  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const pendingRead = useRef<number | null>(null);
-  const fetchTables = useCallback(async () => {
-    if (!requests.current.mounted || busy.current || pendingRead.current === requests.current.version) return;
-    const version = ++requests.current.version;
-    pendingRead.current = version;
-    try {
-      const res = await fetch("/api/tables", { cache: "no-store" });
-      const json = await res.json();
-      if (version !== requests.current.version) return;
-      if (!res.ok || !json.success) {
-        if (res.status === 401 || res.status === 403) {
-          setTables([]);
-          setCanManageTables(false);
-        }
-        throw new Error(json.error || "โหลดผังโต๊ะไม่สำเร็จ");
-      }
-      setReadError(null);
-      setTables(uniqueTables(json.data || []));
-      setNow(Date.now());
-      setStoreSlug(json.store?.slug || json.store?.id || "");
-      setStoreName(json.store?.name || "");
-      setCanManageTables(json.canManageTables === true);
-    } catch (err) {
-      if (version === requests.current.version) setReadError(err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อได้ กรุณาลองใหม่");
-    } finally {
-      if (pendingRead.current === version) pendingRead.current = null;
-      if (version === requests.current.version) setIsLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const requestState = requests.current;
-    requestState.mounted = true;
-    const initialLoad = setTimeout(() => void fetchTables(), 0);
-    const stopPolling = startVisiblePolling(() => { setNow(Date.now()); void fetchTables(); }, 10000);
-    return () => {
-      clearTimeout(initialLoad);
-      stopPolling();
-      requestState.mounted = false;
-      requestState.version++;
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-    };
-  }, [fetchTables]);
 
   const currentCount = Math.max(0, ...tables.map((table) => table.tableNumber));
   const countValue = draftCount ?? String(currentCount || 8);
@@ -105,52 +34,6 @@ export default function TablesManagementPage() {
   const occupiedCount = tables.filter((table) => table.status === "occupied").length;
   const availableCount = tables.filter((table) => table.status === "available").length;
   const reservedCount = tables.filter((table) => table.status === "reserved").length;
-  const qrTable = tables.find((table) => table.tableNumber === activeQrTable && table.currentSessionToken);
-
-  const qrExpired = qrTable ? (customerQrExpiresAt(qrTable) ?? 0) <= now : false;
-  const expiryLabel = (table: TableItem) => {
-    const expiry = customerQrExpiresAt(table);
-    return expiry === null || expiry <= now ? "QR หมดอายุ" : "QR ใช้ได้ถึง " + new Date(expiry).toLocaleString("th-TH", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) + " น.";
-  };
-
-  async function performAction(action: string, fields: { count?: number; tableNumber?: number; expectedSessionToken?: string | null }) {
-    if (busy.current) return;
-    busy.current = true;
-    requests.current.version++;
-    setProcessing(action === "sync_tables" ? "count" : String(fields.tableNumber));
-    setError(null);
-    setNotice(null);
-    try {
-      const res = await fetch("/api/tables", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, ...fields }),
-      });
-      const json = await res.json();
-      if (!requests.current.mounted) return;
-      if (!res.ok || !json.success) throw new Error(json.error || "บันทึกไม่สำเร็จ");
-      if (action === "sync_tables") {
-        setTables(uniqueTables(json.data));
-        setDraftCount(null);
-        setNotice(`บันทึกจำนวนโต๊ะเป็น ${fields.count} โต๊ะแล้ว`);
-      } else {
-        const updated: TableItem = json.data;
-        setTables((previous) => previous.map((table) => table.tableNumber === updated.tableNumber ? updated : table));
-        if (action === "open_session") {
-          setCopied(false);
-          setActiveQrTable(updated.tableNumber);
-        } else {
-          setActiveQrTable(null);
-          setNotice(`ปิดโต๊ะ ${updated.tableNumber} แล้ว`);
-        }
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อได้ กรุณาลองใหม่");
-    } finally {
-      busy.current = false;
-      setProcessing(null);
-      void fetchTables();
-    }
-  }
 
   async function saveTableCount(event: React.FormEvent) {
     event.preventDefault();
@@ -158,25 +41,8 @@ export default function TablesManagementPage() {
     if (removing.length && !await confirm({ title: "ลดจำนวนโต๊ะ", description:
       `ลดเหลือ ${requestedCount} โต๊ะใช่ไหม?\nโต๊ะหมายเลข ${removing.map((table) => table.tableNumber).join(", ")} จะถูกนำออกจากผัง ประวัติออเดอร์เดิมยังคงอยู่`,
       confirmLabel: "ยืนยันลดโต๊ะ" })) return;
-    void performAction("sync_tables", { count: requestedCount });
+    if (await performAction("sync_tables", { count: requestedCount })) setDraftCount(null);
   }
-
-  function getOrderingUrl(table: TableItem) {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    return `${origin}/r/${encodeURIComponent(storeSlug)}/table/${table.tableNumber}?token=${encodeURIComponent(customerQrToken(table) || "")}`;
-  }
-
-  async function copyOrderingUrl(table: TableItem) {
-    try {
-      await navigator.clipboard.writeText(getOrderingUrl(table));
-      setCopied(true);
-      if (copyTimer.current) clearTimeout(copyTimer.current);
-      copyTimer.current = setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("คัดลอกลิงก์ไม่ได้ กรุณาเลือกและคัดลอกลิงก์จากช่องใต้ QR");
-    }
-  }
-
   return (
     <div className="mx-auto w-full max-w-7xl min-w-0 space-y-6 p-4 sm:p-6 lg:p-8">
       <ServiceRequestBoard />
@@ -203,7 +69,7 @@ export default function TablesManagementPage() {
 
       {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
         {error}
-        <Button variant="outline" size="sm" className="mt-2 block" disabled={!!processing} onClick={() => { setError(null); void fetchTables(); }}>ลองโหลดอีกครั้ง</Button>
+        <Button variant="outline" size="sm" className="mt-2 block" disabled={!!processing} onClick={() => { clearError(); void fetchTables(); }}>ลองโหลดอีกครั้ง</Button>
       </div>}
       {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">{notice}</p>}
 
@@ -319,7 +185,7 @@ export default function TablesManagementPage() {
                 <div className="flex flex-wrap gap-2 border-t border-border bg-muted/30 p-3">
                   {occupied ? <>
                     <Button type="button" variant="outline" className="min-h-11 flex-1 cursor-pointer" disabled={!table.currentSessionToken || !storeSlug}
-                      onClick={() => { setCopied(false); setActiveQrTable(table.tableNumber); }}><QrCode className="size-4" /> ดู QR</Button>
+                      onClick={() => showQr(table.tableNumber)}><QrCode className="size-4" /> ดู QR</Button>
                     <Button type="button" variant="destructive" className="min-h-11 flex-1 cursor-pointer" disabled={!!processing}
                       onClick={async () => {
                         if (await confirm({ title: `ปิดโต๊ะ ${number}`, description: "QR รอบนี้จะใช้สั่งต่อไม่ได้ กรุณาตรวจสอบการรับเงินและการเสิร์ฟให้ครบก่อนปิดโต๊ะ", confirmLabel: "ยืนยันปิดโต๊ะ" })) {

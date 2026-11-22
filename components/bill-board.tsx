@@ -1,142 +1,25 @@
 // @refresh reset
 "use client";
 import { RefreshStatus } from "@/components/refresh-status";
-import { startVisiblePolling } from "@/lib/visible-polling";
 import { OrderCardsSkeleton } from "@/components/loading-skeletons";
-import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ServiceRequestBoard } from "@/components/service-request-board";
 import { COOKING_LABELS } from "@/lib/permissions";
 import { RotateCw } from "lucide-react";
-import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
-import { parseBaht, type PaymentMethod } from "@/lib/payments";
+import { ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { useBills } from "@/hooks/use-bills";
 
 const time = (value: string | null) => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ไม่ทราบเวลา";
 
 export function BillBoard() {
-  const [cancelTarget, setCancelTarget] = useState<{ id: string; number: string; billNumber: string } | null>(null);
-  const [cancellationReason, setCancellationReason] = useState("");
-  const router = useRouter();
-  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [bills, setBills] = useState<Bill[]>([]);
-  const [view, setView] = useState("current");
-  const [table, setTable] = useState("");
-  const [date, setDate] = useState("");
-  const [page, setPage] = useState(1);
-  const [counts, setCounts] = useState({ current: 0, history: 0, pages: 1 });
-  const [loading, setLoading] = useState(true);
-  const [stale, setStale] = useState(true);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [paymentBill, setPaymentBill] = useState<Bill | null>(null);
-  const [method, setMethod] = useState<PaymentMethod>("cash");
-  const [cash, setCash] = useState("");
-  const [transferChecked, setTransferChecked] = useState(false);
-  const receivedCents = method === "transfer" ? paymentBill?.unpaidCents ?? 0 : parseBaht(cash);
-  const paymentValid = paymentBill && receivedCents !== null && receivedCents >= paymentBill.unpaidCents && (method === "cash" || transferChecked);
-  const requestState = useRef({ mounted: false, version: 0, working: false });
-  const pendingRead = useRef<number | null>(null);
-  const load = useCallback(async (afterMutation = false) => {
-    const state = requestState.current;
-    // Polls share a pending read; filter changes and completed mutations can replace it.
-    if (!afterMutation && pendingRead.current === state.version) return;
-    const version = ++state.version;
-    pendingRead.current = version;
-    try {
-      const search = new URLSearchParams({ view, page: String(page), ...(table ? { table } : {}), ...(date ? { date } : {}) });
-      const response = await fetch(`/api/bills?${search}`, { cache: "no-store" });
-      const result = await response.json();
-      if (!state.mounted || version !== state.version) return;
-      if (response.status === 401 || response.status === 403) { setBills([]); router.replace("/workspace"); return; }
-      if (!response.ok || !result.success) throw new Error(result.error || "โหลดบิลไม่สำเร็จ");
-      setUpdatedAt(Date.now());
-      setBills(result.data); setStale(false); setError(""); setCounts({ current: result.currentCount, history: result.historyCount, pages: result.pageCount });
-      if (page !== result.page) setPage(result.page);
-    } catch (error) { if (state.mounted && version === state.version) { setStale(true); setError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ กรุณาลองใหม่"); } }
-    finally {
-      if (pendingRead.current === version) pendingRead.current = null;
-      if (state.mounted && version === state.version) setLoading(false);
-    }
-  }, [view, page, table, date, router]);
-  useEffect(() => {
-    const state = requestState.current; state.mounted = true;
-    const initial = setTimeout(() => { setLoading(true); setError(""); setNotice(""); setBills([]); void load(); }, 0);
-    const stopPolling = startVisiblePolling(() => { if (!state.working) void load(); }, 8000);
-    return () => { state.mounted = false; ++state.version; clearTimeout(initial); stopPolling(); };
-  }, [load]);
-
-  async function pay() {
-    if (!paymentBill || !paymentValid || requestState.current.working) return;
-    const state = requestState.current; state.working = true; ++state.version; setBusy(true); setError(""); setNotice("");
-    try {
-      const response = await fetch(`/api/bills/${paymentBill.id}/payment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
-        anchorOrderId: paymentBill.anchorOrderId, expectedOrderIds: paymentBill.unpaidOrderIds, expectedTotalCents: paymentBill.unpaidCents,
-        method, receivedCents,
-      }) });
-      const result = await response.json();
-      if (!state.mounted) return;
-      if (!response.ok || !result.success) {
-        if (response.status === 409) { setPaymentBill(null); await load(true); }
-        throw new Error(result.error || "บันทึกรับเงินไม่สำเร็จ");
-      }
-      setNotice(`บันทึก${method === "cash" ? "เงินสด" : "เงินโอน"}บิล ${paymentBill.number} ฿${formatBaht(result.data.paidCents)} แล้ว${method === "cash" ? ` · เงินทอน ฿${formatBaht(result.data.changeCents)}` : ""}`);
-      setPaymentBill(null); await load(true);
-    } catch (error) { if (state.mounted) setError(error instanceof Error ? error.message : "ยืนยันผลรับเงินไม่ได้ กรุณาอัปเดตข้อมูลเพื่อตรวจสอบก่อนทำซ้ำ"); }
-    finally { state.working = false; if (state.mounted) setBusy(false); }
-  }
-  async function deliver(id: string) {
-    if (requestState.current.working) return;
-    const state = requestState.current; state.working = true; ++state.version; setBusy(true); setError(""); setNotice("");
-    try {
-      const response = await fetch(`/api/orders/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ delivered: true }) });
-      const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.error || "ยืนยันเสิร์ฟไม่สำเร็จ");
-      await load(true);
-      if (state.mounted) setNotice("บันทึกว่าเสิร์ฟครบออเดอร์แล้ว");
-    } catch (error) { if (state.mounted) setError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ กรุณาอัปเดตสถานะก่อนลองใหม่"); }
-    finally { state.working = false; if (state.mounted) setBusy(false); }
-  }
-  async function cancelOrder() {
-    if (!cancelTarget || !cancellationReason.trim() || cancellationReason.length > 300 || requestState.current.working) return;
-    const id = cancelTarget.id;
-    const state = requestState.current; state.working = true; ++state.version; setBusy(true); setError(""); setNotice("");
-    try {
-      const response = await fetch(`/api/orders/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "cancelled", cancellationReason }) });
-      const result = await response.json();
-      if (!response.ok || !result.success) throw new Error(result.error || "ยกเลิกไม่สำเร็จ");
-      if (state.mounted) { setCancelTarget(null); setCancellationReason(""); await load(true); }
-    } catch (error) { if (state.mounted) setError(error instanceof Error ? error.message : "ยกเลิกไม่สำเร็จ"); }
-    finally { state.working = false; if (state.mounted) setBusy(false); }
-  }
-
+  const {
+    bills, counts, loading, stale, updatedAt, view, setView, page, setPage, table, setTable, date, setDate,
+    busy, error, setError, notice, load, openPayment, deliver, startCancel, dialogs,
+  } = useBills();
   return <section className="space-y-5 p-4 sm:p-6">
-    {cancelTarget && <Dialog open onOpenChange={open => { if (!open && !busy) setCancelTarget(null); }}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>ยกเลิกออเดอร์ {cancelTarget.number}</DialogTitle>
-          <DialogDescription>บิล {cancelTarget.billNumber} · กรุณาระบุเหตุผลก่อนยืนยัน ระบบจะบันทึกผู้ดำเนินการและเวลายกเลิก</DialogDescription>
-        </DialogHeader>
-        <label className="space-y-2 text-sm">
-          <span>เหตุผลการยกเลิก</span>
-          <textarea aria-label="เหตุผลการยกเลิก" maxLength={300} rows={3} value={cancellationReason}
-            disabled={busy} onChange={event => setCancellationReason(event.target.value)}
-            className="w-full rounded-md border bg-background p-3" placeholder="เช่น ลูกค้าเปลี่ยนใจ หรือวัตถุดิบหมด" />
-        </label>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => setCancelTarget(null)}>กลับ</Button>
-          <Button variant="destructive" disabled={busy || !cancellationReason.trim()} onClick={() => void cancelOrder()}>
-            {busy ? "กำลังยกเลิก…" : "ยืนยันยกเลิกออเดอร์"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>}
     <ServiceRequestBoard />
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
@@ -198,7 +81,7 @@ export function BillBoard() {
             </p>
           </div>
           {bill.unservedCount > 0 && <p className="text-sm font-medium">ยังไม่เสิร์ฟครบ {bill.unservedCount} ออเดอร์ · ดูรายการสั่งด้านล่าง</p>}
-          {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => { setError(""); setMethod("cash"); setCash(""); setTransferChecked(false); setPaymentBill(bill); }}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ" : "ไม่มียอดค้างรับเงิน"}</p>}
+          {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ" : "ไม่มียอดค้างรับเงิน"}</p>}
           {bill.payments?.length > 0 && <details className="rounded-lg border p-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary><ul className="space-y-2 text-sm">{bill.payments.map((payment) => <li key={payment.id} className="border-t pt-2"><p>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} · ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}</p>{payment.method === "cash" && <p>รับ ฿{formatBaht(payment.receivedCents)} · ทอน ฿{formatBaht(payment.changeCents)}</p>}</li>)}</ul></details>}
           {bill.orders.length > 0 && <details className="rounded-lg border p-3">
             <summary className="min-h-11 cursor-pointer font-medium">ดูรายการสั่ง {bill.orders.length} ครั้ง</summary>
@@ -213,30 +96,12 @@ export function BillBoard() {
                   : <p>ไม่มีรายละเอียดการยกเลิกย้อนหลัง</p>}
               </div>}
               {order.customerNote && <p className="break-words rounded-md bg-muted p-2 text-xs">ข้อความถึงครัว: {order.customerNote}</p>}
-              {!["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid" && <Button variant="destructive" className="min-h-11" disabled={busy} onClick={() => { setError(""); setCancellationReason(""); setCancelTarget({ id: order.id, number: order.orderNumber, billNumber: bill.number }); }}>ยกเลิกครั้งที่ {index + 1}</Button>}
+              {!["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid" && <Button variant="destructive" className="min-h-11" disabled={busy} onClick={() => startCancel({ id: order.id, number: order.orderNumber, billNumber: bill.number })}>ยกเลิกครั้งที่ {index + 1}</Button>}
             </div>)}</div>
           </details>}
         </CardContent>
       </Card>)}</div>}
     {counts.pages > 1 && <div className="flex items-center justify-center gap-3"><Button variant="outline" disabled={busy || page <= 1} onClick={() => setPage((value) => value - 1)}>ก่อนหน้า</Button><span className="text-sm">หน้า {page} / {counts.pages}</span><Button variant="outline" disabled={busy || page >= counts.pages} onClick={() => setPage((value) => value + 1)}>ถัดไป</Button></div>}
-    <Dialog open={!!paymentBill} onOpenChange={(open) => { if (!open && !busy) setPaymentBill(null); }}>
-      <DialogContent showCloseButton={!busy}>
-        <DialogHeader><DialogTitle>ยืนยันรับเงินรวมทั้งบิล</DialogTitle><DialogDescription>ยืนยันหลังรับเงินสดหรือตรวจยอดโอนแล้ว ระบบจะบันทึกรับเงินของรายการที่ค้างในบิลนี้</DialogDescription></DialogHeader>
-        {paymentBill && <div className="space-y-3 text-sm">
-          <p className="font-semibold">โต๊ะ {paymentBill.tableNumber ?? "—"} · {paymentBill.number}</p>
-          <p>{paymentBill.openedAt ? "เปิดโต๊ะ" : "สั่งครั้งแรก"} {time(paymentBill.openedAt || paymentBill.firstOrderedAt)}</p>
-          <p>รับเงินสำหรับ {paymentBill.unpaidOrderIds.length} ออเดอร์ · รวม <strong className="text-xl">฿{formatBaht(paymentBill.unpaidCents)}</strong></p>
-          <fieldset disabled={busy} className="space-y-3"><legend className="mb-2 font-medium">ช่องทางรับเงิน</legend>
-            <div className="flex gap-3">{(["cash", "transfer"] as const).map((value) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-lg border px-3"><input type="radio" name="payment-method" value={value} checked={method === value} onChange={() => { setMethod(value); setTransferChecked(false); }} />{value === "cash" ? "เงินสด" : "โอน / พร้อมเพย์"}</label>)}</div>
-            {method === "cash" ? <><label className="block">รับเงินสด (บาท)<input aria-label="รับเงินสด (บาท)" inputMode="decimal" value={cash} onChange={(event) => setCash(event.target.value)} placeholder="เช่น 500.00" className="mt-1 min-h-11 w-full rounded-lg border bg-background px-3" /></label>
-              <p aria-live="polite">{receivedCents === null ? "กรอกจำนวนเงินไม่เกิน 2 ตำแหน่งทศนิยม" : receivedCents < paymentBill.unpaidCents ? `ยังขาด ฿${formatBaht(paymentBill.unpaidCents - receivedCents)}` : `เงินทอน ฿${formatBaht(receivedCents - paymentBill.unpaidCents)}`}</p></> :
-              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={transferChecked} onChange={(event) => setTransferChecked(event.target.checked)} />ตรวจสอบเงินเข้าบัญชีร้านตรงตามยอดแล้ว</label>}
-          </fieldset>
-          <p className="text-xs text-muted-foreground">ยอดนี้หักรายการที่รับเงินแล้วและยกเลิกแล้ว หากมีการเปลี่ยนรายการ ระบบจะให้ตรวจยอดใหม่</p>
-          {error && <p role="alert" className="text-destructive">{error}</p>}
-          <div className="flex flex-wrap gap-2"><Button className="min-h-11 flex-1" disabled={busy || !paymentValid} onClick={() => void pay()}>{busy ? "กำลังบันทึก…" : "ยืนยันว่าได้รับเงินแล้ว"}</Button><Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setPaymentBill(null)}>ย้อนกลับ</Button></div>
-        </div>}
-      </DialogContent>
-    </Dialog>
+    {dialogs}
   </section>;
 }
