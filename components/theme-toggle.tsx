@@ -31,6 +31,9 @@ function getSnapshot(): Theme {
 
 function getServerSnapshot() { return null; }
 
+// False during SSR and hydration, true afterwards: lets CSS transitions start only once mounted.
+function subscribeNever() { return () => {}; }
+
 export function ThemeController() {
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
@@ -57,9 +60,8 @@ export function ThemeController() {
 export function ThemeToggle({ className = "" }: { className?: string }) {
   const theme = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
   const maskId = `theme-toggle-${useId().replace(/[^\w-]/g, "")}`;
-  const [ready, setReady] = useState(false);
+  const ready = useSyncExternalStore(subscribeNever, () => true, () => false);
   const [pulse, setPulse] = useState(0);
-  useEffect(() => { setReady(true); }, []);
   const label = theme === "dark" ? "เปลี่ยนเป็นโหมดสว่าง" : "เปลี่ยนเป็นโหมดมืด";
   return (
     <button type="button" data-ready={ready ? "true" : "false"}

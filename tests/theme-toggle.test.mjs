@@ -61,7 +61,7 @@ test("click persists and applies the opposite theme", () => {
     style: {},
     classList: {
       contains: c => classes.has(c),
-      toggle: (c, on) => { on ? classes.add(c) : classes.delete(c); return on; },
+      toggle: (c, on) => { if (on) classes.add(c); else classes.delete(c); return on; },
     },
   } };
   const globals = {
