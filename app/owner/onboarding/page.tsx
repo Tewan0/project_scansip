@@ -163,7 +163,7 @@ export default function OwnerOnboardingPage() {
           setSlugError(null);
         } else {
           setSlugStatus("unavailable");
-          setSlugError(res.error || "URL Slug นี้มีผู้อื่นใช้งานแล้ว");
+          setSlugError(res.error || "ลิงก์ร้านนี้มีร้านอื่นใช้แล้ว");
         }
       } catch {
         setSlugStatus("idle");
@@ -185,12 +185,12 @@ export default function OwnerOnboardingPage() {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!storeName.trim() || !slug.trim()) {
-      setErrorMessage("กรุณาระบุชื่อร้านค้าและ URL Slug");
+      setErrorMessage("กรุณาระบุชื่อร้านค้าและลิงก์ร้าน");
       return;
     }
 
     if (slugStatus === "unavailable") {
-      setErrorMessage("กรุณาเลือก URL Slug อื่นที่ไม่ซ้ำกับร้านที่มีอยู่");
+      setErrorMessage("กรุณาเลือกลิงก์ร้านอื่นที่ไม่ซ้ำกับร้านที่มีอยู่");
       return;
     }
 

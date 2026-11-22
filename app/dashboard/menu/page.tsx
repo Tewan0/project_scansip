@@ -283,8 +283,7 @@ export default function MenuManagementPage() {
                 type="button"
                 onClick={() => setSelectedCategory("ทุกหมวดหมู่")}
                 variant={selectedCategory === "ทุกหมวดหมู่" ? "default" : "outline"}
-                size="xs"
-                className="h-8 rounded-lg shrink-0"
+                className="h-10 rounded-lg shrink-0"
               >
                 ทุกหมวดหมู่
               </Button>
@@ -294,8 +293,7 @@ export default function MenuManagementPage() {
                   type="button"
                   onClick={() => setSelectedCategory(cat.name)}
                   variant={selectedCategory === cat.name ? "default" : "outline"}
-                  size="xs"
-                  className="h-8 rounded-lg shrink-0"
+                  className="h-10 rounded-lg shrink-0"
                 >
                   {cat.name}
                 </Button>
@@ -416,18 +414,18 @@ export default function MenuManagementPage() {
                     <Button
                       onClick={() => toggleAvailability(item)}
                       variant="outline"
-                      size="xs"
-                      className="text-[11px] h-7"
+                      className="h-10 px-3 text-xs"
                       title={item.isAvailable ? "คลิกเพื่อปิดชั่วคราว" : "คลิกเพื่อเปิดจำหน่าย"}
                     >
-                      {item.isAvailable ? "เปิด" : "ปิด"}
+                      {/* Names the action, not the state: the badge on the photo already shows the state. */}
+                      {item.isAvailable ? "ปิดขาย" : "เปิดขาย"}
                     </Button>
 
                     <Button
                       onClick={() => setEditingItem(item)}
                       variant="outline"
                       size="icon-xs"
-                      className="size-7 text-muted-foreground hover:text-foreground"
+                      className="size-10 text-muted-foreground hover:text-foreground" aria-label={`แก้ไข ${item.name}`}
                       title="แก้ไขเมนู"
                     >
                       <Pencil className="size-3.5" />
@@ -438,7 +436,7 @@ export default function MenuManagementPage() {
                       disabled={isDeleting}
                       variant="outline"
                       size="icon-xs"
-                      className="size-7 text-muted-foreground hover:text-destructive hover:border-destructive/40"
+                      className="size-10 text-muted-foreground hover:text-destructive hover:border-destructive/40" aria-label={`ลบ ${item.name}`}
                       title="ลบเมนู"
                     >
                       {isDeleting ? (

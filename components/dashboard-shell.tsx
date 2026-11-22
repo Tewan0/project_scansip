@@ -222,7 +222,7 @@ export default function DashboardLayout({
       {/* Main Content Inset with Header & Trigger */}
       <SidebarInset className="min-w-0 bg-background">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 bg-background sticky top-0 z-30">
-          <SidebarTrigger className="-ml-1" />
+          <SidebarTrigger className="-ml-1 size-10" aria-label="เปิดหรือปิดเมนู" />
           <Separator orientation="vertical" className="mr-2 h-4" />
           <h1 className="min-w-0 flex-1 truncate text-sm font-bold text-foreground tracking-tight">
             {pageTitle}

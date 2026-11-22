@@ -232,7 +232,7 @@ export default function DashboardPage() {
             </h1>
             <Badge variant="outline" className="gap-1.5 text-xs font-normal">
               <span className={`size-2 rounded-full ${error ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
-              {error ? "ข้อมูลยังไม่อัปเดต" : "อัปเดตทุก 15 วินาที"}
+              {error ? "ข้อมูลยังไม่อัปเดต" : "ข้อมูลสด"}
             </Badge>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">

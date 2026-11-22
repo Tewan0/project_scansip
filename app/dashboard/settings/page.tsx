@@ -6,7 +6,6 @@ import { useState, useEffect, useRef } from "react";
 
 // Shadcn UI Components
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import {
   Card,
   CardHeader,
@@ -113,7 +112,7 @@ export default function SettingsPage() {
         const res = await checkSlugAvailability(slug);
         if (cancelled) return;
         setSlugCheck({ slug, status: res.available ? "available" : "unavailable",
-          error: res.available ? null : res.error || "URL Slug นี้มีผู้อื่นใช้งานแล้ว" });
+          error: res.available ? null : res.error || "ลิงก์ร้านนี้มีร้านอื่นใช้แล้ว" });
       } catch {
         if (!cancelled) setSlugCheck({ slug, status: "idle", error: null });
       }
@@ -183,7 +182,7 @@ export default function SettingsPage() {
     e.preventDefault();
     if (busy.current || isLoading || loadError || slugStatus === "checking") return;
     if (slugStatus === "unavailable") {
-      setErrorMessage("กรุณาเปลี่ยน URL Slug ให้ไม่ซ้ำกับร้านอื่นก่อนบันทึก");
+      setErrorMessage("กรุณาเปลี่ยนลิงก์ร้านให้ไม่ซ้ำกับร้านอื่นก่อนบันทึก");
       return;
     }
 
@@ -262,12 +261,9 @@ export default function SettingsPage() {
           <h1 className="text-2xl font-bold tracking-tight text-foreground">
             ตั้งค่าข้อมูลร้านค้า
           </h1>
-          <Badge variant="outline" className="text-xs">
-            Store Profile
-          </Badge>
         </div>
         <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-          จัดการชื่อร้าน โลโก้ URL หน้าร้าน เวลาเปิด-ปิด และเบอร์พร้อมเพย์รับชำระเงิน
+          จัดการชื่อร้าน โลโก้ ลิงก์หน้าร้าน เวลาเปิด-ปิด และเบอร์พร้อมเพย์รับชำระเงิน
         </p>
       </div>
 
@@ -324,8 +320,7 @@ export default function SettingsPage() {
                     onClick={() => fileInputRef.current?.click()}
                     disabled={isUploadingLogo}
                     variant="outline"
-                    size="xs"
-                    className="h-8 text-xs"
+                    className="h-10 text-sm"
                   >
                     {isUploadingLogo ? (
                       <RotateCw className="size-3.5 animate-spin" />
@@ -341,8 +336,7 @@ export default function SettingsPage() {
                       onClick={handleRemoveLogo}
                       disabled={isUploadingLogo}
                       variant="outline"
-                      size="xs"
-                      className="h-8 text-xs text-destructive hover:border-destructive/40"
+                      className="h-10 text-sm text-destructive hover:border-destructive/40"
                     >
                       <Trash2 data-icon="inline-start" />
                       <span>ลบรูปภาพ</span>
@@ -406,7 +400,7 @@ export default function SettingsPage() {
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="store-slug" className="text-xs flex items-center gap-1.5">
                   <Globe className="size-3.5 text-muted-foreground" />
-                  <span>URL Slug ของร้าน *</span>
+                  <span>ลิงก์ร้าน *</span>
                 </Label>
                 <span className="text-[11px] text-muted-foreground">
                   {slug.length}/100 ตัวอักษร
@@ -514,8 +508,7 @@ export default function SettingsPage() {
             <Button
               type="submit"
               disabled={isSaving || isUploadingLogo || slugStatus === "checking" || slugStatus === "unavailable"}
-              size="sm"
-              className="text-xs font-semibold"
+              className="min-h-11 px-5 text-sm font-semibold"
             >
               {isSaving ? (
                 <>

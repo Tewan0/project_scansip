@@ -323,13 +323,13 @@ export default async function OwnerDashboardPage() {
             <span>• แดชบอร์ดเจ้าของร้านค้า</span>
           </div>
           <div className="flex flex-wrap justify-center items-center gap-4 text-xs">
-            <Link href="/dashboard" className="hover:text-foreground transition-colors">
+            <Link href="/dashboard" className="inline-flex min-h-11 items-center hover:text-foreground transition-colors">
               แดชบอร์ดหลัก
             </Link>
-            <Link href="/dashboard/settings" className="hover:text-foreground transition-colors">
+            <Link href="/dashboard/settings" className="inline-flex min-h-11 items-center hover:text-foreground transition-colors">
               ตั้งค่าร้านค้า
             </Link>
-            <Link href="/" className="hover:text-foreground transition-colors">
+            <Link href="/" className="inline-flex min-h-11 items-center hover:text-foreground transition-colors">
               หน้าแรก
             </Link>
           </div>

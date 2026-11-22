@@ -264,16 +264,16 @@ export default async function HomePage() {
       <div className="landing-glow">
         <header className="mx-auto w-full max-w-6xl px-5 sm:px-8">
           <div className="flex h-16 items-center justify-between gap-4 border-b border-[var(--l-ink)]/80">
-            <Link href="/" className="font-display text-xl font-bold">
+            <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
               ScanSip
             </Link>
             <nav className="hidden items-center gap-6 text-sm text-[var(--l-muted)] md:flex">
-              <a href="#how-it-works" className="hover:text-[var(--l-ink)]">ทำงานยังไง</a>
-              <a href="#features" className="hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
-              <a href="#faq" className="hover:text-[var(--l-ink)]">คำถาม</a>
+              <a href="#how-it-works" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">ทำงานยังไง</a>
+              <a href="#features" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
+              <a href="#faq" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">คำถาม</a>
             </nav>
             <div className="flex items-center gap-3">
-              <Link href={primaryCtaHref} className="text-sm font-semibold underline-offset-4 hover:underline">
+              <Link href={primaryCtaHref} className="inline-flex min-h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
                 {user ? primaryCtaText : "เข้าสู่ระบบ"}
               </Link>
               <ThemeToggle />
@@ -390,9 +390,9 @@ export default async function HomePage() {
             <span className="font-display font-bold text-[var(--l-ink)]">ScanSip</span> © {new Date().getFullYear()}
           </span>
           <div className="flex gap-5">
-            <a href="#features" className="hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
-            <a href="#faq" className="hover:text-[var(--l-ink)]">คำถาม</a>
-            <Link href="/owner/login" className="hover:text-[var(--l-ink)]">เข้าสู่ระบบเจ้าของร้าน</Link>
+            <a href="#features" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
+            <a href="#faq" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">คำถาม</a>
+            <Link href="/owner/login" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">เข้าสู่ระบบเจ้าของร้าน</Link>
           </div>
         </div>
       </footer>

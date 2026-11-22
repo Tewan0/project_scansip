@@ -53,7 +53,7 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
         <div className="mb-5 flex items-center justify-between">
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm text-[var(--l-muted)] underline-offset-4 hover:text-[var(--l-ink)] hover:underline"
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--l-muted)] underline-offset-4 hover:text-[var(--l-ink)] hover:underline"
           >
             <ArrowLeft className="size-4" aria-hidden="true" />
             กลับหน้าหลัก
