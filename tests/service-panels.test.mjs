@@ -531,3 +531,24 @@ test("bill history page lists past rounds only, without live-screen noise", asyn
     assert.doesNotMatch(text(tree), /อัปเดตทุก|อัปเดตล่าสุด|ผังโต๊ะ \/ ปิดโต๊ะ/);
   } finally { page.dispose(); }
 });
+test("bill request stays secondary until the table has ordered, and both requests are finger-sized", async () => {
+  for (const hasOrders of [false, true]) {
+    const page = panel("components/customer-session-panel.tsx", "CustomerSessionPanel", props,
+      async () => Response.json({ success: true, data: { orders: hasOrders ? [order] : [], requests: [] } }));
+    try {
+      const tree = await page.ready();
+      const bill = button(tree, "ขอเช็กบิล"), call = button(tree, "เรียกพนักงาน");
+      assert.equal(bill.props.variant, hasOrders ? "default" : "outline");
+      for (const node of [bill, call]) assert.match(node.props.className, /min-h-11/);
+    } finally { page.dispose(); }
+  }
+});
+
+test("AI menu helper sits in the page instead of floating over menu buttons", async () => {
+  const page = panel("components/customer-chatbot.tsx", "CustomerChatbot", { ...props, onAdd: () => true }, async () => Response.json({ success: true }));
+  try {
+    const tree = await page.ready();
+    assert.ok(nodes(tree).some(node => node.props["aria-label"] === "ถาม AI ช่วยเลือกเมนู"));
+    assert.equal(nodes(tree).some(node => typeof node.props.className === "string" && /\bfixed\b/.test(node.props.className) && nodes(node).some(child => child.props["aria-label"] === "ถาม AI ช่วยเลือกเมนู")), false);
+  } finally { page.dispose(); }
+});

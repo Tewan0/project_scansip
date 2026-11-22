@@ -104,10 +104,10 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
           <Button
             key={kind}
             type="button"
-            variant={kind === "bill" ? "default" : "outline"}
+            // Asking for the bill only becomes the main action once the table has ordered something.
+            variant={kind === "bill" && hasOrders ? "default" : "outline"}
             className={cn(
-              "whitespace-normal transition-all",
-              hasOrders ? "min-h-11" : "min-h-9 h-9 text-xs",
+              "min-h-11 whitespace-normal transition-all",
               pending && kind === "bill" && "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 animate-pulse",
               pending && kind === "assistance" && "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 animate-pulse"
             )}

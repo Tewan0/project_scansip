@@ -77,21 +77,18 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
   }
 
   return <>
-    <div className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-40">
-      <Button
-        variant="default"
-        className="group relative flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-black/15 motion-safe:hover:scale-[1.02] motion-safe:active:scale-[0.98] transition-transform duration-200 motion-reduce:transition-none border-2 border-background cursor-pointer p-0"
-        disabled={!enabled || expired}
-        onClick={() => setOpen(true)}
-        aria-label="ถาม AI ช่วยเลือกเมนู"
-      >
-        <span className="relative flex items-center justify-center">
-          <MessageCircle className="size-6" />
-          <span className="sr-only">ถาม AI ช่วยเลือกเมนู</span>
-        </span>
-        <span aria-hidden="true" className="absolute -top-1 -right-1 rounded-full border-2 border-background bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">AI</span>
-      </Button>
-    </div>
+    {/* In the page flow, not floating: a floating bubble sat on top of the menu cards' add buttons. */}
+    <Button
+      variant="outline"
+      className="mb-3 min-h-11 w-full cursor-pointer justify-start gap-2 rounded-xl bg-card shadow-2xs"
+      disabled={!enabled || expired}
+      onClick={() => setOpen(true)}
+      aria-label="ถาม AI ช่วยเลือกเมนู"
+    >
+      <MessageCircle className="size-4 text-primary" aria-hidden="true" />
+      <span>ถาม AI ช่วยเลือกเมนู</span>
+      <span aria-hidden="true" className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">AI</span>
+    </Button>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="duration-200 motion-reduce:animate-none flex h-[min(46rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 border-b bg-muted/30 px-4 py-5 pr-14">

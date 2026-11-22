@@ -445,3 +445,28 @@ test("multi-line checkout retries identical ordered selections and the same requ
     assert.equal(storage.getItem(key), null);
   } finally { refreshed.dispose(); }
 });
+
+test("menu cards show how many of each item are in the cart and the bottom bar waits for the first item", async () => {
+  const page = customerPage(storageFixture());
+  try {
+    let tree = await page.ready();
+    assert.equal(byLabel(tree, "เปิดตะกร้า 0 รายการ").length, 1, "only the header cart button while empty");
+    assert.doesNotMatch(textContent(tree), /ในตะกร้า/);
+    byLabel(tree, "เพิ่ม กาแฟใหม่ ลงตะกร้า")[0].props.onClick(); tree = page.render();
+    byLabel(tree, "เพิ่ม กาแฟใหม่ ลงตะกร้า")[0].props.onClick(); tree = page.render();
+    assert.match(textContent(nodes(tree).find(node => node.type === "Card" && node.props.onClick)), /2 ในตะกร้า/);
+    assert.equal(byLabel(tree, "เปิดตะกร้า 2 รายการ").length, 2, "bottom bar appears once something is in the cart");
+  } finally { page.dispose(); }
+});
+
+test("customer controls are sized for fingers", async () => {
+  const page = customerPage(storageFixture());
+  try {
+    const tree = await page.ready();
+    assert.match(byLabel(tree, "เปิดตะกร้า 0 รายการ")[0].props.className, /size-11/);
+    const search = nodes(tree).find(node => node.type === "input" && node.props.type === "search");
+    assert.match(search.props.className, /h-11/); assert.match(search.props.className, /text-base/);
+    const all = nodes(tree).find(node => node.type === "Button" && textContent(node) === "ทั้งหมด");
+    assert.match(all.props.className, /min-h-11/);
+  } finally { page.dispose(); }
+});

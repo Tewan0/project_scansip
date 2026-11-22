@@ -253,6 +253,9 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
   }, 0);
 
   const cartTotalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  // Per-menu quantity across note variants, shown on each menu card.
+  const inCart = new Map<string, number>();
+  for (const line of cart) inCart.set(line.menuItem.id, (inCart.get(line.menuItem.id) ?? 0) + line.quantity);
 
   // Submit order to POST /api/orders targeting this specific store
   const handleCheckout = async () => {
@@ -398,7 +401,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
               disabled={!cartReady}
               onClick={() => setIsCartOpen(true)}
               aria-label={`เปิดตะกร้า ${cartTotalItemsCount} รายการ`}
-              className="relative flex size-9 items-center justify-center p-0 rounded-lg border-border cursor-pointer active:scale-95 transition-all shadow-2xs"
+              className="relative flex size-11 items-center justify-center p-0 rounded-lg border-border cursor-pointer active:scale-95 transition-all shadow-2xs"
             >
               <ShoppingBag className="size-4 text-foreground" />
               {cartTotalItemsCount > 0 && (
@@ -435,13 +438,13 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
             placeholder="ค้นหาชื่อเมนู เช่น กาแฟ, ชา..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-8 h-9 text-xs bg-card rounded-xl border border-border shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full pl-9 pr-11 h-11 text-base bg-card rounded-xl border border-border shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-1.5 cursor-pointer"
+              className="absolute right-1 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               aria-label="ล้างคำค้นหา"
             >
               <X className="size-3.5" />
@@ -453,13 +456,13 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
         {isLoading ? <SkeletonRegion label="กำลังโหลดหมวดหมู่" className="mb-3 flex gap-2 overflow-hidden pb-2">
           {[0, 1, 2, 3].map((item) => <Skeleton key={item} className="h-8 w-20 shrink-0 rounded-full" />)}
         </SkeletonRegion> : (
-        <div className="flex gap-1.5 overflow-x-auto pb-2 scrollbar-none mb-3">
+        <div className="relative mb-3">
+        <div className="flex gap-2 overflow-x-auto pb-2 pr-8 scrollbar-none">
           <Button
             type="button"
             variant={selectedCategory === "ทั้งหมด" ? "default" : "outline"}
-            size="xs"
             onClick={() => setSelectedCategory("ทั้งหมด")}
-            className="rounded-full text-xs cursor-pointer shadow-2xs shrink-0"
+            className="min-h-11 rounded-full px-4 text-sm cursor-pointer shadow-2xs shrink-0"
           >
             ทั้งหมด
           </Button>
@@ -468,13 +471,15 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
               key={cat.id}
               type="button"
               variant={selectedCategory === cat.name ? "default" : "outline"}
-              size="xs"
               onClick={() => setSelectedCategory(cat.name)}
-              className="rounded-full text-xs cursor-pointer shadow-2xs shrink-0"
+              className="min-h-11 rounded-full px-4 text-sm cursor-pointer shadow-2xs shrink-0"
             >
               {cat.name}
             </Button>
           ))}
+        </div>
+        {/* Fade on the right edge hints that more categories scroll in. */}
+        <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 mb-2 w-10 bg-gradient-to-l from-background to-transparent" />
         </div>
 
         )}
@@ -568,8 +573,11 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
                   </div>
 
                   <div className="flex items-center justify-between pt-1">
-                    <span className="font-bold text-primary text-sm">
-                      ฿{Number(item.price).toFixed(2)}
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-bold text-primary text-sm">฿{Number(item.price).toFixed(2)}</span>
+                      {(inCart.get(item.id) ?? 0) > 0 && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
+                        {inCart.get(item.id)} ในตะกร้า
+                      </span>}
                     </span>
 
                     {item.isAvailable ? (
@@ -601,7 +609,8 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
       </main>
 
       {/* Floating Bottom Cart Bar */}
-      {!isCartOpen && (
+      {/* Appears with the first item; the header cart button covers the empty state. */}
+      {!isCartOpen && cart.length > 0 && (
         <div className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] inset-x-4 max-w-md mx-auto z-40 animate-in fade-in slide-in-from-bottom-4 duration-300">
           <Button
             type="button"
