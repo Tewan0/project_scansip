@@ -32,7 +32,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardDescription, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
 export default function OwnerOnboardingPage() {
@@ -238,11 +238,10 @@ export default function OwnerOnboardingPage() {
             </div>
             <LogoutButton
               variant="ghost"
-              size="xs"
               confirmTitle="ยืนยันการเปลี่ยนบัญชี"
               confirmDescription="คุณต้องการออกจากระบบเพื่อเปลี่ยนบัญชีใช่หรือไม่?"
               confirmLabel="เปลี่ยนบัญชี"
-              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+              className="min-h-11 text-destructive hover:text-destructive hover:bg-destructive/10"
             >
               <LogOut className="w-3.5 h-3.5" data-icon="inline-start" />
               เปลี่ยนบัญชี
@@ -255,11 +254,11 @@ export default function OwnerOnboardingPage() {
             <div className="w-12 h-12 bg-primary text-primary-foreground rounded-xl flex items-center justify-center mx-auto mb-3 shadow-2xs">
               <Coffee className="w-6 h-6" />
             </div>
-            <CardTitle className="text-2xl font-bold tracking-normal">
+            <h1 className="text-2xl font-bold tracking-normal">
               เริ่มต้นตั้งค่าร้านค้าของคุณ
-            </CardTitle>
+            </h1>
             <CardDescription className="text-xs sm:text-sm">
-              กรอกรายละเอียดร้านเพื่อสร้างระบบจัดการโต๊ะ เมนูอาหาร และ URL สั่งอาหารผ่าน QR Code
+              กรอกรายละเอียดร้านเพื่อสร้างระบบจัดการโต๊ะ เมนูอาหาร และลิงก์สั่งอาหารผ่าน QR Code
             </CardDescription>
           </CardHeader>
 
@@ -302,7 +301,7 @@ export default function OwnerOnboardingPage() {
                 <div className="flex items-center justify-between">
                   <Label className="flex items-center gap-1.5 text-xs font-semibold">
                     <Globe className="w-3.5 h-3.5 text-primary" />
-                    URL ร้านค้า (Slug) <span className="text-destructive">*</span>
+                    ลิงก์ร้าน <span className="text-destructive">*</span>
                   </Label>
                   {slugStatus === "checking" && (
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
@@ -316,7 +315,7 @@ export default function OwnerOnboardingPage() {
                   )}
                   {slugStatus === "unavailable" && (
                     <Badge variant="outline" className="border-destructive/30 text-destructive bg-destructive/10 text-[11px] py-0">
-                      <XCircle className="w-3 h-3 mr-1" /> {slugError || "URL ซ้ำ"}
+                      <XCircle className="w-3 h-3 mr-1" /> {slugError || "ลิงก์นี้มีร้านอื่นใช้แล้ว"}
                     </Badge>
                   )}
                 </div>
@@ -436,7 +435,7 @@ export default function OwnerOnboardingPage() {
                       <Button
                         type="button"
                         variant="outline"
-                        size="xs"
+                        className="h-10"
                         onClick={() => fileInputRef.current?.click()}
                         disabled={isUploadingLogo}
                       >

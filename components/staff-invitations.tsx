@@ -58,8 +58,8 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
               </div>
             </div>
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Button variant="outline" disabled={pendingId !== null} onClick={() => void respond(invitation, false)}>ปฏิเสธ</Button>
-              <Button disabled={pendingId !== null} onClick={() => void respond(invitation, true)}>
+              <Button variant="outline" className="min-h-11 px-4" disabled={pendingId !== null} onClick={() => void respond(invitation, false)}>ปฏิเสธ</Button>
+              <Button className="min-h-11 px-4" disabled={pendingId !== null} onClick={() => void respond(invitation, true)}>
                 {pendingId === invitation.id ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}ยืนยันเข้าร้าน
               </Button>
             </div>
@@ -68,8 +68,8 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
         {!invitations.length && <div className="rounded-xl border bg-card px-5 py-8 text-center"><Users className="mx-auto mb-3 size-6 text-muted-foreground" /><p className="font-medium">ยังไม่มีคำเชิญจากร้าน</p><p className="mt-2 text-sm text-muted-foreground">ให้เจ้าของร้านเพิ่มอีเมลบัญชีนี้ในหน้าจัดการพนักงาน แล้วกดโหลดใหม่</p></div>}
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-5">
-        <Button variant="outline" disabled={pendingId !== null} onClick={() => window.location.reload()}>โหลดใหม่</Button>
-        <Link href="/owner/onboarding" className="text-sm underline underline-offset-4">ฉันเป็นเจ้าของร้าน ต้องการสร้างร้านใหม่</Link>
+        <Button variant="outline" className="min-h-11" disabled={pendingId !== null} onClick={() => window.location.reload()}>โหลดใหม่</Button>
+        <Link href="/owner/onboarding" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">ฉันเป็นเจ้าของร้าน ต้องการสร้างร้านใหม่</Link>
       </div>
     </main>
   );
