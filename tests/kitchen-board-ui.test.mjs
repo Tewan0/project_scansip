@@ -50,8 +50,9 @@ test("kitchen tickets oldest first with big touch buttons", async () => {
     assert.deepEqual(tickets.map(t => t.props["data-tone"]), ["late", "new", "new"]);
     assert.match(text(tickets[0]), /โต๊ะ 4/); assert.match(text(tickets[0]), /12 นาที/);
     assert.match(text(tickets[0]), /หวานน้อย/); assert.match(text(tickets[0]), /แพ้ถั่ว/);
-    assert.doesNotMatch(text(tickets[0]), /ครั้งที่/);
-    assert.match(text(tickets[1]), /ครั้งที่ 2/);
+    // The kitchen feed omits finished orders, so a round count would be wrong; tickets show table + bill instead.
+    assert.ok(tickets.every(t => !/ครั้งที่/.test(text(t))));
+    assert.match(text(tickets[1]), /บิล B01/);
 
     const buttons = ticket => nodes(ticket).filter(n => n.type === "Button");
     assert.deepEqual(buttons(tickets[0]).map(b => text(b).trim()), ["เริ่ม", "เสร็จ", "ทำเสร็จทั้งใบ"]);

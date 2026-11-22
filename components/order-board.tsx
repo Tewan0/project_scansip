@@ -151,8 +151,6 @@ function KitchenOrderBoard() {
   const visible = orders.filter((order) => filter === "active" ? ["pending", "preparing"].includes(order.status) : order.status === filter);
   visible.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const activeCount = orders.filter((order) => ["pending", "preparing"].includes(order.status)).length;
-  // "ครั้งที่ n" = position of this order among the orders of the same table round (bill).
-  const roundOf = (order: Order) => orders.filter((other) => other.billNumber === order.billNumber && Date.parse(other.createdAt) <= Date.parse(order.createdAt)).length;
   const sounds = [["melody", "กระดิ่ง 4 จังหวะ"], ["dingdong", "ดิง-ดอง"], ["marimba", "มาริมบา"]] as const;
 
   return <section className="space-y-4 p-3 sm:p-4">
@@ -190,7 +188,6 @@ function KitchenOrderBoard() {
       {visible.map((order) => {
         const elapsedMin = Math.max(0, Math.floor((now - new Date(order.createdAt).getTime()) / 60000));
         const tone = waitTone(elapsedMin);
-        const round = roundOf(order);
         const working = busy.includes(order.id);
         return (
           <article key={order.id} data-order={order.id} data-tone={tone}
@@ -198,7 +195,7 @@ function KitchenOrderBoard() {
             <header className="flex items-start justify-between gap-3 p-4 pb-2">
               <div className="min-w-0">
                 <h2 className="text-3xl font-bold">โต๊ะ {order.tableNumber ?? "—"}</h2>
-                <p className="break-words text-xs text-muted-foreground">{order.orderNumber}{round > 1 ? ` · ครั้งที่ ${round}` : ""} · บิล {order.billNumber}</p>
+                <p className="break-words text-xs text-muted-foreground">{order.orderNumber} · บิล {order.billNumber}</p>
               </div>
               <span className={cn("shrink-0 text-2xl font-bold tabular-nums", TONE_STYLES[tone].text)}>{elapsedMin} นาที</span>
             </header>

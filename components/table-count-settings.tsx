@@ -12,7 +12,7 @@ import { isValidTableCount, MAX_TABLE_COUNT, MIN_TABLE_COUNT } from "@/lib/table
 // highest-numbered tables and is refused while any of them is open.
 export function TableCountSettings() {
   const { confirm, confirmationDialog } = useConfirmation();
-  const { tables, isLoading, processing, canManageTables, error, notice, performAction } = useFloor();
+  const { tables, isLoading, processing, canManageTables, error, readError, notice, performAction, fetchTables, clearError } = useFloor();
   const [draftCount, setDraftCount] = useState<string | null>(null);
 
   const currentCount = Math.max(0, ...tables.map((table) => table.tableNumber));
@@ -31,7 +31,16 @@ export function TableCountSettings() {
     if (await performAction("sync_tables", { count: requestedCount })) setDraftCount(null);
   }
 
-  if (!canManageTables) return null;
+  // Permission is only known after a successful read; a failed read must not just hide the card.
+  if (!canManageTables) return readError ? (
+    <Card>
+      <CardHeader><CardTitle className="flex items-center gap-2"><Armchair className="size-4 shrink-0" /> จำนวนโต๊ะในร้าน</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <p role="alert" className="text-sm text-destructive">{readError}</p>
+        <Button type="button" variant="outline" className="min-h-11" onClick={() => { clearError(); void fetchTables(); }}>ลองอีกครั้ง</Button>
+      </CardContent>
+    </Card>
+  ) : null;
   return (
     <Card>
       <CardHeader>

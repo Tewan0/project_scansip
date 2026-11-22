@@ -63,3 +63,22 @@ test("table count is hidden from staff who cannot manage tables", async () => {
   const page = settings(async () => Response.json({ success: true, data: [row(1)], store: { slug: "cafe", name: "Cafe" }, canManageTables: false }));
   try { assert.equal(await page.ready(), null); } finally { page.dispose(); }
 });
+
+test("table count shows the read failure with a retry instead of vanishing", async () => {
+  let fail = true, reads = 0;
+  const page = settings(async () => {
+    reads++;
+    return fail ? Response.json({ success: false, error: "โหลดผังโต๊ะไม่สำเร็จ" }, { status: 500 })
+      : Response.json({ success: true, data: [row(1)], store: { slug: "cafe", name: "Cafe" }, canManageTables: true });
+  });
+  try {
+    let tree = await page.ready();
+    assert.notEqual(tree, null);
+    assert.match(text(tree), /โหลดผังโต๊ะไม่สำเร็จ/);
+    fail = false;
+    await nodes(tree).find(n => n.type === "Button" && text(n).includes("ลองอีกครั้ง")).props.onClick();
+    await new Promise(r => setTimeout(r, 10)); tree = page.render();
+    assert.equal(reads, 2);
+    assert.ok(byLabel(tree, "ลดจำนวนโต๊ะ"), "form appears after a successful retry");
+  } finally { page.dispose(); }
+});
