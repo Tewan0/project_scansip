@@ -170,7 +170,7 @@ export function FrontdeskBoard() {
 
   const qrTable = floor.qrTable;
   return (
-    <div className="flex min-h-[calc(100dvh-8rem)] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-8rem)] lg:flex-row">
+    <div className="flex min-h-[calc(100dvh-8.25rem)] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-8.25rem)] lg:flex-row">
       <section aria-label="ผังโต๊ะ" className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <span className={cn("inline-flex items-center gap-1.5 text-xs", failed ? "text-destructive" : "text-muted-foreground")} role="status">
