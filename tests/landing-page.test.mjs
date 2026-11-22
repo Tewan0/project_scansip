@@ -72,7 +72,7 @@ test("anonymous visitor sees start CTA to owner login", async () => {
 
 test("owner with store gets dashboard CTA", async () => {
   const { all } = await renderHome("owner");
-  assert.ok(links(all).some(link => link.href === "/owner/dashboard"));
+  assert.ok(links(all).some(link => link.href === "/dashboard"));
   assert.ok(!links(all).some(link => link.label.includes("เริ่มต้นใช้งาน")));
 });
 

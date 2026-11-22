@@ -11,7 +11,7 @@ export function OperationsShell({ children, role, storeName }: { children: React
   const pathname = usePathname();
 
   const links = [
-    ...(role === "owner" ? [{ href: "/owner/dashboard", label: "จัดการร้าน", icon: Store, exact: false }] : []),
+    ...(role === "owner" ? [{ href: "/dashboard", label: "จัดการร้าน", icon: Store, exact: false }] : []),
     ...(role !== "kitchen"
       ? [
           { href: "/frontdesk", label: "ผังโต๊ะ", icon: Armchair, exact: true },

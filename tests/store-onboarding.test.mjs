@@ -59,7 +59,7 @@ test("object and FormData creation normalize valid values and allow overnight ho
     assert.equal(store.ownerId, "new-user");
     assert.equal(f.state.staff.at(-1).role, "owner");
     assert.ok(f.state.categories.length > 0);
-    assert.equal(result.redirectUrl, "/owner/dashboard");
+    assert.equal(result.redirectUrl, "/dashboard");
   }
 });
 

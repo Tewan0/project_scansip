@@ -246,7 +246,7 @@ export default async function HomePage() {
 
   const primaryCtaHref = user
     ? userStore
-      ? "/owner/dashboard"
+      ? "/dashboard"
       : "/workspace"
     : "/owner/login";
 

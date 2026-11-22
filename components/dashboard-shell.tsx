@@ -120,7 +120,7 @@ export default function DashboardLayout({
             <SidebarMenuItem>
               <SidebarMenuButton
                 size="lg"
-                render={<Link href="/owner/dashboard" />}
+                render={<Link href="/dashboard" />}
                 className="hover:bg-sidebar-accent"
               >
                 <div className="size-8 rounded-lg overflow-hidden bg-primary flex items-center justify-center text-primary-foreground shadow-2xs shrink-0">

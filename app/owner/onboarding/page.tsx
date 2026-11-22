@@ -207,7 +207,7 @@ export default function OwnerOnboardingPage() {
         });
 
         if (result.success) {
-          router.push(result.redirectUrl || "/owner/dashboard");
+          router.push(result.redirectUrl || "/dashboard");
         } else {
           setErrorMessage(result.error || "เกิดข้อผิดพลาดในการสร้างร้านค้า");
           if (result.redirectUrl) {

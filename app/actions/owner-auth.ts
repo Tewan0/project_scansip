@@ -127,7 +127,7 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
       return {
         success: false,
         error: "คุณได้สร้างร้านค้าไปแล้ว กำลังนำทางสู่แดชบอร์ด...",
-        redirectUrl: "/owner/dashboard",
+        redirectUrl: "/dashboard",
       };
     }
 
@@ -185,7 +185,7 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
     return {
       success: true,
       store: newStore,
-      redirectUrl: "/owner/dashboard",
+      redirectUrl: "/dashboard",
     };
   } catch (error: unknown) {
     console.error("createStoreOnboarding error:", error);

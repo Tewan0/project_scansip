@@ -5,7 +5,7 @@ export const ROLE_LABELS: Record<StaffRole, string> = {
 };
 
 export function homeForRole(role: StaffRole) {
-  return role === "owner" ? "/owner/dashboard" : role === "cashier" ? "/frontdesk" : "/kitchen";
+  return role === "owner" ? "/dashboard" : role === "cashier" ? "/frontdesk" : "/kitchen";
 }
 
 export function canAccessPath(role: StaffRole, pathname: string) {

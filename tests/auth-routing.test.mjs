@@ -22,7 +22,7 @@ function authFixture(role, refresh = true) {
 }
 
 test("OAuth ignores requested owner role and preserves refreshed cookies and cache headers", async () => {
-  for (const [role, destination] of [["owner", "/owner/dashboard"], ["cashier", "/frontdesk"], ["kitchen", "/kitchen"]]) {
+  for (const [role, destination] of [["owner", "/dashboard"], ["cashier", "/frontdesk"], ["kitchen", "/kitchen"]]) {
     const f = authFixture(role);
     const response = await f.load("app/auth/callback/route.ts").GET(new NextRequest("http://localhost/auth/callback?code=test&role=owner&next=https://example.com"));
     assert.equal(response.headers.get("location"), "http://localhost" + destination);
