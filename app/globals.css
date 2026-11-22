@@ -685,3 +685,48 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   border-bottom: 1px dotted var(--l-muted);
   opacity: 0.6;
 }
+
+/* Theme toggle: round button, sun morphs into a moon. State follows <html class="dark">;
+   --l-* exists only inside .landing, so other pages fall back to the shadcn tokens. */
+.theme-toggle {
+  background: var(--l-card, var(--background));
+  border-color: var(--l-card-rule, var(--border));
+  color: var(--l-ink, var(--foreground));
+  cursor: pointer;
+}
+.theme-toggle:hover { border-color: var(--l-accent, var(--primary)); }
+.theme-toggle-icon,
+.theme-toggle-core,
+.theme-toggle-bite,
+.theme-toggle-rays {
+  transform-box: view-box;
+  transform-origin: 12px 12px;
+}
+.theme-toggle-core { transform: scale(0.55); }
+.theme-toggle-bite { transform: translate(11px, -12px); }
+.dark .theme-toggle-icon { transform: rotate(360deg); }
+.dark .theme-toggle-core { transform: scale(1); }
+.dark .theme-toggle-bite { transform: translate(0, 0); }
+.dark .theme-toggle-rays { transform: rotate(90deg) scale(0.4); opacity: 0; }
+.theme-toggle-ring {
+  position: absolute;
+  inset: -1px;
+  border-radius: 9999px;
+  border: 2px solid var(--l-accent, var(--primary));
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .theme-toggle[data-ready="true"] { transition: transform 0.15s ease, border-color 0.3s ease; }
+  .theme-toggle[data-ready="true"]:active { transform: scale(0.92); }
+  .theme-toggle[data-ready="true"] .theme-toggle-icon { transition: transform 0.6s cubic-bezier(0.5, 1.6, 0.4, 1); }
+  .theme-toggle[data-ready="true"] .theme-toggle-core,
+  .theme-toggle[data-ready="true"] .theme-toggle-bite { transition: transform 0.5s ease; }
+  .theme-toggle[data-ready="true"] .theme-toggle-rays { transition: transform 0.5s ease, opacity 0.35s ease; }
+  .theme-toggle-ring { animation: theme-toggle-ring 0.6s ease-out; }
+  @keyframes theme-toggle-ring {
+    from { opacity: 0.7; transform: scale(1); }
+    to { opacity: 0; transform: scale(1.8); }
+  }
+}
