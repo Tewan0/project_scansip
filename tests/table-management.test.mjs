@@ -257,8 +257,10 @@ for (const storageBlocked of [false, true]) {
     let cleanup;
     const { ThemeController, ThemeToggle } = loadTs("components/theme-toggle.tsx", {
       react: {
-        useEffect: (effect) => { cleanup = effect(); },
+        useEffect: (effect) => { const dispose = effect(); if (dispose) cleanup = dispose; },
         useSyncExternalStore: (_subscribe, snapshot) => snapshot(),
+        useId: () => ":r0:",
+        useState: (initial) => [initial, () => {}],
       },
       "@/components/ui/button": { Button: () => null },
       "@/lib/theme": loadTs("lib/theme.ts"),
