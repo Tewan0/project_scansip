@@ -93,7 +93,7 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
       <span aria-hidden="true" className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">AI</span>
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="duration-200 motion-reduce:animate-none flex h-[min(46rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DialogContent className="landing duration-200 motion-reduce:animate-none flex h-[min(46rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 border-b bg-muted/30 px-4 py-5 pr-14">
           <div className="flex items-center gap-3">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted text-foreground"><Sparkles className="size-5" /></div>

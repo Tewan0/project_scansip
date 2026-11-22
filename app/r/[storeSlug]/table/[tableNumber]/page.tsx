@@ -28,6 +28,10 @@ import { SkeletonRegion } from "@/components/loading-skeletons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 import { useSearchParams } from "next/navigation";
+import { notoSerifThai } from "@/app/fonts/serif-thai";
+
+// Customer pages use the home page's "paper menu" theme (.landing) so the brand carries from the
+// landing to the table; shadcn components inside pick up the palette from .landing.
 
 interface Category {
   id: string;
@@ -320,13 +324,13 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
   // If table is not open or token is expired/invalid -> Show blocked screen
   if (!sessionValidation.isChecking && !sessionValidation.isValid) {
     return (
-      <div className="min-h-screen bg-muted/20 flex flex-col items-center justify-center p-4">
-        <Card className="w-full max-w-sm border-border text-center shadow-xs">
+      <div className={`landing ${notoSerifThai.variable} min-h-screen flex flex-col items-center justify-center p-4`}>
+        <Card className="landing-card w-full max-w-sm rounded-none text-center">
           <CardHeader className="pt-8 pb-4">
             <div className="w-12 h-12 bg-amber-500/10 text-amber-600 rounded-xl flex items-center justify-center mx-auto mb-3">
               <UtensilsCrossed className="w-6 h-6" />
             </div>
-            <CardTitle className="text-xl font-bold">
+            <CardTitle className="font-display text-xl font-bold">
               {sessionValidation.reason === "qr_expired" ? "QR หมดอายุ" : `โต๊ะ ${tableNumber.padStart(2, "0")} ยังไม่พร้อมสั่งอาหาร`}
             </CardTitle>
           </CardHeader>
@@ -359,7 +363,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
   }
 
   return (
-    <div className="min-h-screen bg-muted/20 pb-[calc(7rem+env(safe-area-inset-bottom))]">
+    <div className={`landing ${notoSerifThai.variable} min-h-screen pb-[calc(7rem+env(safe-area-inset-bottom))]`}>
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-md border-b border-border shadow-2xs px-4 py-3">
         <div className="max-w-md mx-auto flex items-center justify-between gap-2">
@@ -379,7 +383,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
               {isLoading ? <SkeletonRegion label="กำลังโหลดข้อมูลร้าน" className="space-y-2">
                 <Skeleton className="h-4 w-32" /><Skeleton className="h-3 w-40" />
               </SkeletonRegion> : <>
-              <h1 className="truncate font-bold text-sm text-foreground leading-tight">
+              <h1 className="font-display truncate text-base font-bold leading-tight text-foreground">
                 {storeInfo.name}
               </h1>
               <p className="text-xs text-muted-foreground">
@@ -564,7 +568,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
                 {/* Details */}
                 <div className="min-w-0 flex-1 flex flex-col justify-between py-0.5">
                   <div>
-                    <h3 className="break-words font-semibold text-sm leading-relaxed text-foreground">
+                    <h3 className="font-display break-words text-base font-semibold leading-snug text-foreground">
                       {item.name}
                     </h3>
                     {item.description && (
@@ -641,7 +645,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
 
       {/* Cart Modal / Drawer */}
       <Dialog open={isCartOpen} onOpenChange={setIsCartOpen}>
-        <DialogContent showCloseButton={false} className="bottom-0 top-auto max-w-full translate-y-0 rounded-b-none p-0 sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-xl">
+        <DialogContent showCloseButton={false} className="landing bottom-0 top-auto max-w-full translate-y-0 rounded-b-none p-0 sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-xl">
           <Card className="w-full max-h-[85dvh] gap-0 rounded-b-none border-0 py-0 sm:rounded-xl flex flex-col shadow-xl overflow-hidden bg-card">
             {/* Header */}
             <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 p-4 border-b border-border">
@@ -799,7 +803,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
 
       {/* Item Detail Modal */}
       <Dialog open={!!selectedMenuItem} onOpenChange={(open) => !open && setSelectedMenuItem(null)}>
-        <DialogContent className="max-w-sm rounded-2xl p-0 overflow-hidden bg-card border-border">
+        <DialogContent className="landing max-w-sm rounded-2xl p-0 overflow-hidden bg-card border-border">
           {selectedMenuItem && (
             <div>
               {/* Image banner */}

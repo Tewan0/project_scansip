@@ -77,6 +77,8 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
   const db = database(state), cache = new Map();
   const dependencies = {
     "server-only": {}, "@/db": { db }, "@/db/schema": schema, "drizzle-orm": orm,
+    // next/font only runs inside Next.js; pages importing app/fonts/* get a stand-in class name.
+    "next/font/local": { default: () => ({ variable: "font-serif-thai", className: "" }) },
     "next/cache": { revalidatePath() {} },
     "@/utils/supabase/server": { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: context.user }, error: null }) } }) },
     "@/utils/supabase/admin": { createAdminClient() { throw new Error("Unexpected storage access in permission test"); } },

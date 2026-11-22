@@ -5,6 +5,7 @@ import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image
 
 import { useState, useTransition, useEffect, useRef } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { LogoutButton } from "@/components/logout-button";
 import { useRouter } from "next/navigation";
 import {
@@ -222,8 +223,7 @@ export default function OwnerOnboardingPage() {
   };
 
   return (
-    <div className="relative min-h-screen bg-muted/20 flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden">
-      {/* Ambient Radial Glow */}
+    <div className={`landing ${notoSerifThai.variable} relative min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden`}>
 
       <div className="max-w-xl w-full">
         {/* Account Info & Sign Out Bar */}
@@ -249,12 +249,12 @@ export default function OwnerOnboardingPage() {
           </div>
         )}
 
-        <Card className="border-border shadow-xs animate-cardEnter">
+        <Card className="landing-card rounded-none animate-cardEnter">
           <CardHeader className="text-center pb-6 pt-8">
             <div className="w-12 h-12 bg-primary text-primary-foreground rounded-xl flex items-center justify-center mx-auto mb-3 shadow-2xs">
               <Coffee className="w-6 h-6" />
             </div>
-            <h1 className="text-2xl font-bold tracking-normal">
+            <h1 className="font-display text-2xl font-bold tracking-normal">
               เริ่มต้นตั้งค่าร้านค้าของคุณ
             </h1>
             <CardDescription className="text-xs sm:text-sm">

@@ -620,11 +620,23 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   --l-btn: #2b1d12;
   --l-btn-ink: #f4ecdf;
   --l-glow: transparent;
-  /* Shared components inside the landing follow the same palette. */
+  --l-tint: #eee3d2;
+  /* Shared components (cards, inputs, dialogs, badges) inside .landing follow the same palette,
+     so customer and first-run pages can reuse shadcn components unchanged. */
   --background: var(--l-bg);
   --foreground: var(--l-ink);
+  --card: var(--l-card);
+  --card-foreground: var(--l-ink);
+  --popover: var(--l-card);
+  --popover-foreground: var(--l-ink);
+  --muted: var(--l-tint);
   --muted-foreground: var(--l-muted);
+  --secondary: var(--l-tint);
+  --secondary-foreground: var(--l-ink);
+  --accent: var(--l-tint);
+  --accent-foreground: var(--l-ink);
   --border: var(--l-rule);
+  --input: var(--l-card-rule);
   --ring: var(--l-accent);
   --primary: var(--l-btn);
   --primary-foreground: var(--l-btn-ink);
@@ -647,7 +659,15 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   --l-btn: #f3e6d3;
   --l-btn-ink: #22150b;
   --l-glow: rgba(215, 140, 80, 0.28);
+  --l-tint: #261a11;
   background-image: radial-gradient(rgba(255, 220, 180, 0.035) 1px, transparent 1px);
+}
+
+/* Paper card with an offset shadow, as on the owner login. Use inside .landing. */
+.landing-card {
+  border: 1px solid var(--l-card-rule);
+  background-color: var(--l-card);
+  box-shadow: 6px 8px 0 var(--l-card-shadow);
 }
 
 /* Warm lamp light behind the hero card (visible in dark mode only). */

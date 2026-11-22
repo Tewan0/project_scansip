@@ -6,6 +6,7 @@ import { AlertCircle, ArrowRight, Loader2, Store, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { notoSerifThai } from "@/app/fonts/serif-thai";
 
 type Invitation = { id: string; storeId: string; storeName: string; storeSlug: string | null; role: "cashier" | "kitchen" };
 
@@ -37,22 +38,23 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
   }
 
   return (
+    <div className={`landing ${notoSerifThai.variable} min-h-screen`}>
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <div className="mb-8 flex items-center justify-between gap-4">
-        <Link href="/" className="text-xl font-semibold tracking-tight">ScanSip</Link>
+        <Link href="/" className="font-display inline-flex min-h-11 items-center text-xl font-bold">ScanSip</Link>
         <div className="flex items-center gap-2"><ThemeToggle /><LogoutButton /></div>
       </div>
-      <h1 className="text-2xl font-semibold">เลือกเข้าใช้งานร้าน</h1>
+      <h1 className="font-display text-2xl font-bold">เลือกเข้าใช้งานร้าน</h1>
       <p className="mt-2 break-all text-sm text-muted-foreground">บัญชี {email}</p>
       <p className="mt-3 text-sm text-muted-foreground">ตรวจชื่อร้านและบทบาทก่อนยืนยัน รับเฉพาะคำเชิญจากร้านที่คุณทำงานอยู่</p>
       {error && <div role="alert" className="mt-5 flex items-start gap-2 rounded-lg border border-destructive/30 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 size-4 shrink-0" />{error}</div>}
       <div className="mt-6 space-y-3">
         {invitations.map(invitation => (
-          <section key={invitation.id} className="rounded-xl border bg-card p-5">
+          <section key={invitation.id} className="landing-card p-5">
             <div className="flex items-start gap-3">
               <Store className="mt-1 size-5 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
-                <h2 className="break-words font-semibold">{invitation.storeName}</h2>
+                <h2 className="font-display break-words text-lg font-semibold">{invitation.storeName}</h2>
                 <p className="mt-1 break-all text-xs text-muted-foreground">project-scansip.vercel.app/r/{invitation.storeSlug || invitation.storeId}</p>
                 <p className="mt-2 text-sm">บทบาท: {invitation.role === "cashier" ? "พนักงานหน้าร้าน" : "ครัว"}</p>
               </div>
@@ -65,12 +67,13 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
             </div>
           </section>
         ))}
-        {!invitations.length && <div className="rounded-xl border bg-card px-5 py-8 text-center"><Users className="mx-auto mb-3 size-6 text-muted-foreground" /><p className="font-medium">ยังไม่มีคำเชิญจากร้าน</p><p className="mt-2 text-sm text-muted-foreground">ให้เจ้าของร้านเพิ่มอีเมลบัญชีนี้ในหน้าจัดการพนักงาน แล้วกดโหลดใหม่</p></div>}
+        {!invitations.length && <div className="landing-card px-5 py-8 text-center"><Users className="mx-auto mb-3 size-6 text-muted-foreground" /><p className="font-medium">ยังไม่มีคำเชิญจากร้าน</p><p className="mt-2 text-sm text-muted-foreground">ให้เจ้าของร้านเพิ่มอีเมลบัญชีนี้ในหน้าจัดการพนักงาน แล้วกดโหลดใหม่</p></div>}
       </div>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t pt-5">
         <Button variant="outline" className="min-h-11" disabled={pendingId !== null} onClick={() => window.location.reload()}>โหลดใหม่</Button>
         <Link href="/owner/onboarding" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">ฉันเป็นเจ้าของร้าน ต้องการสร้างร้านใหม่</Link>
       </div>
     </main>
+    </div>
   );
 }
