@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
+import { usePathname } from "next/navigation";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
 
 type Theme = "light" | "dark";
@@ -34,10 +35,13 @@ function getServerSnapshot() { return null; }
 // False during SSR and hydration, true afterwards: lets CSS transitions start only once mounted.
 function subscribeNever() { return () => {}; }
 
+// Without a saved choice the theme follows the system, except the kitchen screen which starts dark.
 export function ThemeController() {
+  const pathname = usePathname();
   useEffect(() => {
     const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const syncTheme = () => applyTheme(getPreference() ?? (media.matches ? "dark" : "light"));
+    const kitchen = (pathname ?? "").startsWith("/kitchen");
+    const syncTheme = () => applyTheme(getPreference() ?? (kitchen || media.matches ? "dark" : "light"));
     const onStorage = (event: StorageEvent) => {
       if (event.key === THEME_STORAGE_KEY || event.key === null) {
         memoryPreference = null;
@@ -51,7 +55,7 @@ export function ThemeController() {
       media.removeEventListener("change", syncTheme);
       window.removeEventListener("storage", onStorage);
     };
-  }, []);
+  }, [pathname]);
   return null;
 }
 

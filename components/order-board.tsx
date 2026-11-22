@@ -1,5 +1,4 @@
 "use client";
-import { RefreshStatus } from "@/components/refresh-status";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { BOOLEAN_PREFERENCES, useStoredPreference } from "@/hooks/use-stored-preference";
 import { OrderCardsSkeleton } from "@/components/loading-skeletons";
@@ -7,18 +6,21 @@ import { BillBoard } from "@/components/bill-board";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent, CardFooter } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { COOKING_LABELS, type CookingStatus } from "@/lib/permissions";
-import { RotateCw, Volume2, VolumeX, Clock, MessageSquare, StickyNote } from "lucide-react";
+import { Volume2, VolumeX } from "lucide-react";
+import { waitTone } from "@/lib/table-board";
 
 type Order = {
   id: string; orderNumber: string; billNumber: string; tableNumber: number | null; status: string; createdAt: string;
   customerNote: string | null; totalAmount?: string; paymentStatus?: string;
   items: { id: string; menuName: string; quantity: number; specialInstruction: string | null; status: CookingStatus }[];
 };
-const labels: Record<string, string> = { pending: "รอทำ", preparing: "กำลังทำ", served: "ทำเสร็จแล้ว", completed: "ปิดออเดอร์แล้ว", cancelled: "ยกเลิกแล้ว" };
+const TONE_STYLES = {
+  new: { border: "border-t-sky-500", text: "text-sky-600 dark:text-sky-400" },
+  warn: { border: "border-t-amber-500", text: "text-amber-600 dark:text-amber-400" },
+  late: { border: "border-t-red-500", text: "text-red-600 dark:text-red-400" },
+} as const;
 
 const SOUND_TYPES = ["melody", "dingdong", "marimba"] as const;
 export type SoundType = typeof SOUND_TYPES[number];
@@ -88,6 +90,7 @@ function KitchenOrderBoard() {
   const working = useRef(new Set<string>());
   const version = useRef({ value: 0 });
   const mounted = useRef(false);
+  const [soundMenu, setSoundMenu] = useState(false);
 
   const handleSoundChange = (type: SoundType) => {
     setSelectedSound(type);
@@ -147,161 +150,81 @@ function KitchenOrderBoard() {
 
   const visible = orders.filter((order) => filter === "active" ? ["pending", "preparing"].includes(order.status) : order.status === filter);
   visible.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-  return <section className="space-y-5 p-4 sm:p-6">
+  const activeCount = orders.filter((order) => ["pending", "preparing"].includes(order.status)).length;
+  // "ครั้งที่ n" = position of this order among the orders of the same table round (bill).
+  const roundOf = (order: Order) => orders.filter((other) => other.billNumber === order.billNumber && Date.parse(other.createdAt) <= Date.parse(order.createdAt)).length;
+  const sounds = [["melody", "กระดิ่ง 4 จังหวะ"], ["dingdong", "ดิง-ดอง"], ["marimba", "มาริมบา"]] as const;
 
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h1 className="text-2xl font-bold">รายการอาหารสำหรับครัว</h1>
-        <p className="mt-1 text-sm text-muted-foreground">แยกแต่ละครั้งที่สั่ง พร้อมเลขบิลของรอบโต๊ะ · อัปเดตทุก 8 วินาที</p>
+  return <section className="space-y-4 p-3 sm:p-4">
+    <div className="flex flex-wrap items-center gap-3">
+      <h1 className="text-2xl font-bold">ครัว</h1>
+      <p className="text-lg text-muted-foreground">รอทำ <strong className="text-2xl text-foreground tabular-nums">{activeCount}</strong> ออเดอร์</p>
+      <span className="flex-1" />
+      <span role="status" className={cn("inline-flex items-center gap-1.5 text-sm", error ? "text-destructive" : "text-muted-foreground")}>
+        <span className={cn("size-2.5 rounded-full", error ? "bg-destructive" : updatedAt ? "bg-emerald-500" : "bg-muted-foreground/40")} />
+        {error ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
+      </span>
+      {error && <Button variant="outline" className="min-h-12" disabled={busy.length > 0} onClick={() => void load()}>ลองอีกครั้ง</Button>}
+      <div className="flex rounded-xl border p-1" role="group" aria-label="สถานะออเดอร์">
+        {[["active", "กำลังทำ"], ["served", "ทำเสร็จแล้ว"]].map(([value, label]) =>
+          <Button key={value} variant={filter === value ? "default" : "ghost"} className="min-h-12 px-4 text-base" onClick={() => setFilter(value)}>{label}</Button>)}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center rounded-lg border border-border bg-card p-0.5 shadow-2xs">
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              const next = !soundEnabled;
-              setSoundPreference(next ? "true" : "false");
-              if (next) playOrderSound(selectedSound);
-            }}
-            className={cn(
-              "h-8 px-2.5 text-xs gap-1.5 cursor-pointer rounded-md transition-colors",
-              soundEnabled
-                ? "text-emerald-700 dark:text-emerald-300 font-semibold"
-                : "text-muted-foreground"
-            )}
-            title={soundEnabled ? "เปิดเสียงเตือนอยู่ (คลิกเพื่อปิด)" : "ปิดเสียงเตือนอยู่ (คลิกเพื่อเปิด)"}
-          >
-            {soundEnabled ? <Volume2 className="size-3.5 text-emerald-600 dark:text-emerald-400" /> : <VolumeX className="size-3.5 text-muted-foreground" />}
-            <span>{soundEnabled ? "เสียงเตือน" : "ปิดเสียง"}</span>
-          </Button>
-
-          {soundEnabled && (
-            <div className="flex items-center gap-1 border-l border-border pl-1.5 pr-1">
-              {(
-                [
-                  ["melody", "กระดิ่ง 4 จังหวะ"],
-                  ["dingdong", "ดิง-ดอง"],
-                  ["marimba", "มาริมบา"],
-                ] as const
-              ).map(([type, label]) => (
-                <button
-                  key={type}
-                  type="button"
-                  onClick={() => handleSoundChange(type)}
-                  className={cn(
-                    "h-7 px-2 text-[11px] font-medium rounded-md cursor-pointer transition-all",
-                    selectedSound === type
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted"
-                  )}
-                  title={`เลือกเสียง ${label} (คลิกเพื่อฟังเสียง)`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          className="size-8 rounded-lg cursor-pointer transition-colors"
-          disabled={busy.length > 0}
-          onClick={() => void load()}
-          title="อัปเดตข้อมูล"
-          aria-label="อัปเดตข้อมูล"
-        >
-          <RotateCw className="size-3.5" />
+      <div className="relative">
+        <Button variant="outline" className="min-h-12 gap-2 text-base" aria-expanded={soundMenu} onClick={() => setSoundMenu(!soundMenu)}>
+          {soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}เสียง
         </Button>
+        {soundMenu && <div className="absolute right-0 z-20 mt-2 w-60 space-y-1 rounded-xl border bg-popover p-2 shadow-lg">
+          <Button variant="ghost" className="min-h-12 w-full justify-start" onClick={() => {
+            const next = !soundEnabled;
+            setSoundPreference(next ? "true" : "false");
+            if (next) playOrderSound(selectedSound);
+          }}>{soundEnabled ? "ปิดเสียงเตือน" : "เปิดเสียงเตือน"}</Button>
+          {soundEnabled && sounds.map(([type, label]) =>
+            <Button key={type} variant={selectedSound === type ? "secondary" : "ghost"} className="min-h-12 w-full justify-start" onClick={() => handleSoundChange(type)}>{label}</Button>)}
+        </div>}
       </div>
     </div>
-    <div className="flex flex-wrap gap-2">
-      {[["active", "กำลังรอ/กำลังทำ"], ["served", "ทำเสร็จแล้ว"]].map(([value, label]) =>
-        <Button key={value} variant={filter === value ? "default" : "outline"} onClick={() => setFilter(value)}>{label}</Button>)}
-    </div>
-    <RefreshStatus updatedAt={updatedAt} failed={Boolean(error)} />
-    {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-    {loading ? <OrderCardsSkeleton /> : visible.length === 0 ? <Card><CardContent className="py-8 text-center text-muted-foreground">ไม่มีออเดอร์ในสถานะนี้</CardContent></Card> :
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
+    {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-base text-destructive">{error}</p>}
+    {loading ? <OrderCardsSkeleton /> : visible.length === 0 ? <p className="rounded-2xl border p-10 text-center text-xl text-muted-foreground">ไม่มีออเดอร์ในสถานะนี้</p> :
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
       {visible.map((order) => {
-        const isPending = order.status === "pending";
         const elapsedMin = Math.max(0, Math.floor((now - new Date(order.createdAt).getTime()) / 60000));
-        const isLongWait = isPending && elapsedMin >= 15;
+        const tone = waitTone(elapsedMin);
+        const round = roundOf(order);
+        const working = busy.includes(order.id);
         return (
-          <Card
-            key={order.id}
-            className={cn(
-              "relative overflow-hidden transition-all duration-200 hover:shadow-md border-border/80",
-              isPending && "border-amber-500/40 shadow-xs",
-              isLongWait && "border-rose-500/60 ring-1 ring-rose-500/30"
-            )}
-          >
-            {isPending && (
-              <div className={cn(
-                "absolute top-0 inset-x-0 h-1",
-                isLongWait ? "bg-rose-500" : "bg-amber-500"
-              )} />
-            )}
-            <CardHeader className="pt-4 space-y-1.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <CardTitle className="text-xl font-bold flex items-center gap-2">
-                  <span>โต๊ะ {order.tableNumber ?? "—"}</span>
-                </CardTitle>
-                <Badge
-                  variant={isPending ? "outline" : "secondary"}
-                  className={cn(
-                    "text-xs font-semibold",
-                    isPending && "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                  )}
-                >
-                  {labels[order.status] || order.status}
-                </Badge>
+          <article key={order.id} data-order={order.id} data-tone={tone}
+            className={cn("flex flex-col overflow-hidden rounded-2xl border border-t-8 bg-card", TONE_STYLES[tone].border)}>
+            <header className="flex items-start justify-between gap-3 p-4 pb-2">
+              <div className="min-w-0">
+                <h2 className="text-3xl font-bold">โต๊ะ {order.tableNumber ?? "—"}</h2>
+                <p className="break-words text-xs text-muted-foreground">{order.orderNumber}{round > 1 ? ` · ครั้งที่ ${round}` : ""} · บิล {order.billNumber}</p>
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                <span>{order.orderNumber} · {new Date(order.createdAt).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" })} น.</span>
-                <span className={cn(
-                  "font-medium",
-                  isLongWait ? "text-rose-600 dark:text-rose-400 font-bold" : "text-muted-foreground"
-                )}>
-                  <Clock aria-hidden="true" className="mr-1 inline-block size-3.5" /> {elapsedMin < 1 ? "เมื่อสักครู่" : `รอแล้ว ${elapsedMin} นาที`}
+              <span className={cn("shrink-0 text-2xl font-bold tabular-nums", TONE_STYLES[tone].text)}>{elapsedMin} นาที</span>
+            </header>
+            {order.customerNote && <p className="mx-4 mb-2 break-words rounded-lg bg-amber-100 p-2.5 text-base font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">หมายเหตุ: {order.customerNote}</p>}
+            <ul>
+              {order.items.map((item) => <li key={item.id} className="flex items-center gap-3 border-t px-4 py-2.5">
+                <span className={cn("text-xl font-bold tabular-nums", item.status === "ready" && "opacity-40")}>{item.quantity}×</span>
+                <span className={cn("min-w-0 flex-1 break-words text-xl", item.status === "ready" && "opacity-40")}>
+                  <span className={item.status === "ready" ? "line-through" : undefined}>{item.menuName}</span>
+                  {item.specialInstruction && <span className="block text-base font-medium text-amber-600 dark:text-amber-400">{item.specialInstruction}</span>}
+                  {item.status === "preparing" && <span className="block text-sm font-medium text-amber-600 dark:text-amber-400">{COOKING_LABELS.preparing}</span>}
                 </span>
-              </div>
-              <p className="break-words text-xs font-semibold text-muted-foreground/80">บิล {order.billNumber}</p>
-              {order.customerNote && (
-                <div className="rounded-lg border border-amber-300/70 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 text-xs text-amber-900 dark:text-amber-200">
-                  <span className="font-bold text-amber-700 dark:text-amber-300"><MessageSquare aria-hidden="true" className="mr-1 inline-block size-3.5" />หมายเหตุจากลูกค้า: </span>
-                  <span className="font-medium">{order.customerNote}</span>
-                </div>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {order.items.map((item) => <div key={item.id} className="space-y-2 border-b pb-3 last:border-0">
-                <div className="flex items-start gap-2"><span className="shrink-0 font-bold">{item.quantity} ×</span><p className="min-w-0 break-words font-medium">{item.menuName}</p></div>
-                {item.specialInstruction && (
-                  <p className="break-words text-xs font-medium text-amber-800 dark:text-amber-200 bg-amber-500/10 px-2 py-1 rounded-md">
-                    <StickyNote aria-hidden="true" className="mr-1 inline-block size-3" /> {item.specialInstruction}
-                  </p>
-                )}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className={item.status === "ready" ? "text-sm text-emerald-700 dark:text-emerald-300 font-medium" : "text-sm text-muted-foreground"}>{COOKING_LABELS[item.status]}</span>
-                  {item.status !== "ready" && <div className="flex flex-wrap gap-2">
-                    {item.status === "pending" && <Button variant="outline" className="active:scale-95 transition-transform" disabled={busy.includes(order.id)} onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่มทำ</Button>}
-                    <Button className="active:scale-95 transition-transform" disabled={busy.includes(order.id)} onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>ทำเสร็จ</Button>
-                  </div>}
-                </div>
-              </div>)}
-            </CardContent>
-            <CardFooter className="mt-auto flex-wrap justify-between gap-3">
-              {order.status !== "served" ? <Button className="w-full active:scale-[0.99] transition-transform font-semibold" disabled={busy.includes(order.id)} onClick={() => update(order.id, { finishAll: true })}>{busy.includes(order.id) ? "กำลังบันทึก…" : "ทำเสร็จทั้งหมด"}</Button> : <p className="text-sm text-emerald-700 dark:text-emerald-300 font-medium">พร้อมให้หน้าร้านนำไปเสิร์ฟ</p>}
-            </CardFooter>
-          </Card>
+                {item.status === "pending" && <Button variant="outline" className="min-h-16 min-w-16 text-base" disabled={working}
+                  onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่ม</Button>}
+                {item.status !== "ready" && <Button className="min-h-16 min-w-16 bg-emerald-600 text-base text-white hover:bg-emerald-700" disabled={working}
+                  onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>เสร็จ</Button>}
+              </li>)}
+            </ul>
+            <footer className="mt-auto p-4">
+              {order.status !== "served"
+                ? <Button className="min-h-16 w-full bg-emerald-600 text-lg font-semibold text-white hover:bg-emerald-700" disabled={working} onClick={() => update(order.id, { finishAll: true })}>{working ? "กำลังบันทึก…" : "ทำเสร็จทั้งใบ"}</Button>
+                : <p className="text-base font-medium text-emerald-700 dark:text-emerald-300">พร้อมให้หน้าร้านนำไปเสิร์ฟ</p>}
+            </footer>
+          </article>
         );
       })}
     </div>}
   </section>;
 }
-

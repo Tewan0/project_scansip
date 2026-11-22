@@ -244,6 +244,20 @@ test("theme initialization honors saved choice, system preference, and blocked s
   }
 });
 
+test("kitchen defaults to dark without a saved theme", () => {
+  const { themeInitScript } = loadTs("lib/theme.ts");
+  for (const [saved, pathname, systemDark, expected] of [
+    [null, "/kitchen", false, true], ["light", "/kitchen", false, false], [null, "/frontdesk", false, false], [null, "/frontdesk", true, true],
+  ]) {
+    const result = { style: {}, classList: { toggle: (_name, value) => { result.dark = value; } } };
+    vm.runInNewContext(themeInitScript, {
+      localStorage: { getItem: () => saved },
+      window: { matchMedia: () => ({ matches: systemDark }), location: { pathname } }, document: { documentElement: result },
+    });
+    assert.equal(result.dark, expected, `${saved} ${pathname}`);
+  }
+});
+
 for (const storageBlocked of [false, true]) {
   test("theme toggle persists and follows system/cross-tab changes; blocked storage=" + storageBlocked, () => {
     const saved = new Map();
@@ -263,6 +277,7 @@ for (const storageBlocked of [false, true]) {
         useState: (initial) => [initial, () => {}],
       },
       "@/components/ui/button": { Button: () => null },
+      "next/navigation": { usePathname: () => "/dashboard" },
       "@/lib/theme": loadTs("lib/theme.ts"),
     }, {
       Event, window: browser, document: { documentElement: root },

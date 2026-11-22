@@ -238,21 +238,27 @@ test("kitchen waiting time advances on the polling clock even when a refresh fai
   let now = Date.parse("2026-10-25T10:00:00Z"), tick, cleared = false, fail = false;
   class Clock extends Date { static now() { return now; } }
   const pending = { ...order, status: "pending", tableNumber: 1, billNumber: "B01",
-    createdAt: new Date(now - 14 * 60000 - 59000).toISOString() };
+    createdAt: new Date(now - 9 * 60000 - 59000).toISOString() };
+
   const page = panel("components/order-board.tsx", "OrderBoard", { mode: "kitchen" }, async () => {
     if (fail) throw Error("offline");
     return Response.json({ success: true, data: [pending] });
   }, { Date: Clock, setInterval(fn) { tick = fn; return 11; }, clearInterval(id) { assert.equal(id, 11); cleared = true; } });
   try {
+    const ticket = tree => nodes(tree).find(node => node.props["data-tone"]);
     let tree = await page.ready();
-    assert.match(text(tree), /รอแล้ว 14 นาที/);
-    assert.equal(nodes(tree).some(node => node.type === "Card" && node.props.className.includes("ring-rose-500")), false);
+    assert.match(text(ticket(tree)), /9 นาที/);
+    assert.equal(ticket(tree).props["data-tone"], "warn");
     now += 2000; fail = true; tick();
     await new Promise(resolve => setTimeout(resolve, 0));
     tree = page.render();
-    assert.match(text(tree), /รอแล้ว 15 นาที/);
+    assert.match(text(ticket(tree)), /10 นาที/);
     assert.match(text(tree), /เชื่อมต่อไม่สำเร็จ/);
-    assert.ok(nodes(tree).some(node => node.type === "Card" && node.props.className.includes("ring-rose-500")));
+    now += 60000; tick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    tree = page.render();
+    assert.match(text(ticket(tree)), /11 นาที/);
+    assert.equal(ticket(tree).props["data-tone"], "late");
   } finally { page.dispose(); }
   assert.equal(cleared, true);
 });
