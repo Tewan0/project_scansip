@@ -17,7 +17,7 @@ test("table kind follows spec order", () => {
   assert.equal(tableKind(occupied, bill({ unservedCount: 1, unpaidCents: 4000 })), "ready");
   assert.equal(tableKind(occupied, bill({ unpaidCents: 4000 })), "unpaid");
   assert.equal(tableKind(occupied, bill()), "done");
-  assert.deepEqual(TABLE_KIND_LABELS, {
+  assert.deepEqual({ ...TABLE_KIND_LABELS }, {
     free: "ว่าง", open: "เปิดแล้ว ยังไม่สั่ง", cooking: "สั่งแล้ว รอครัว",
     ready: "พร้อมเสิร์ฟ", unpaid: "รอจ่ายเงิน", done: "ปิดโต๊ะได้",
   });
@@ -35,6 +35,6 @@ test("default table prefers ready, then requests, then unpaid", () => {
 
 test("kitchen wait tone thresholds", () => {
   const { waitTone, KITCHEN_WAIT_MINUTES } = lib();
-  assert.deepEqual(KITCHEN_WAIT_MINUTES, { warn: 5, late: 10 });
+  assert.deepEqual({ ...KITCHEN_WAIT_MINUTES }, { warn: 5, late: 10 });
   assert.deepEqual([0, 4, 5, 10, 11].map(waitTone), ["new", "new", "warn", "warn", "late"]);
 });
