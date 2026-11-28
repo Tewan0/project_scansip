@@ -487,6 +487,23 @@ test("floor plan pauses hidden/offline polls, refreshes on resume and removes li
   assert.equal(listeners.size, 0);
 });
 
+test("customer panel pauses hidden/offline polls, refreshes on resume and removes listeners", async () => {
+  let tick, calls = 0; const listeners = new Map();
+  const events = { addEventListener: (name, fn) => listeners.set(name, fn), removeEventListener: name => listeners.delete(name) };
+  const document = { ...events, visibilityState: "visible" }, navigator = { onLine: true };
+  const page = panel("components/customer-session-panel.tsx", "CustomerSessionPanel", props,
+    async () => { calls++; return Response.json({ success: true, data: { orders: [order], requests: [] } }); },
+    { document, navigator, window: events, setInterval(fn) { tick = fn; return 1; } });
+  try {
+    await page.ready(); assert.equal(calls, 1);
+    document.visibilityState = "hidden"; tick(); assert.equal(calls, 1);
+    document.visibilityState = "visible"; navigator.onLine = false; tick(); assert.equal(calls, 1);
+    navigator.onLine = true; listeners.get("online")(); await flushReads(); assert.equal(calls, 2);
+    listeners.get("visibilitychange")(); await flushReads(); assert.equal(calls, 3);
+  } finally { page.dispose(); }
+  assert.equal(listeners.size, 0);
+});
+
 test("floor plan refresh after opening a table bypasses old polls and keeps action failures visible", async () => {
   let tick, fail = false; const reads = [];
   const occupied = { ...floorTable, status: "occupied", currentSessionToken: "round-new", sessionStartedAt: new Date().toISOString() };
