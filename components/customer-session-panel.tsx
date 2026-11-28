@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { generatePromptPayPayload } from "@/lib/promptpay";
+import { startVisiblePolling } from "@/lib/visible-polling";
 import { CustomerOrder, CustomerRequest, REQUEST_LABELS, ORDER_LABELS, customerItemStatus, sessionTotals } from "@/lib/customer-session-view";
 
 export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, enabled, refreshKey, onSessionExpired, promptPayNumber }: {
@@ -49,8 +50,8 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
     mounted.current = true;
     if (!enabled) return () => { mounted.current = false; ++generation.value; };
     const initial = setTimeout(() => void load(), 0);
-    const timer = setInterval(() => { if (!submitting.current) void load(); }, 5000);
-    return () => { mounted.current = false; ++generation.value; clearTimeout(initial); clearInterval(timer); };
+    const stopPolling = startVisiblePolling(() => { if (!submitting.current) void load(); }, 5000);
+    return () => { mounted.current = false; ++generation.value; clearTimeout(initial); stopPolling(); };
   }, [enabled, refreshKey, load]);
 
   async function send(kind: CustomerRequest["kind"]) {
