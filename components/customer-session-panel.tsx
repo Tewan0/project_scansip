@@ -120,7 +120,7 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
         );
       })}
     </div>
-    {hasOrders && <p className="text-xs text-muted-foreground">ขอเช็กบิลแล้ว พนักงานจะตรวจยอดและรับชำระเงินให้</p>}
+    {hasOrders && <p className="text-xs text-muted-foreground">ทานเสร็จแล้วกดขอเช็กบิล พนักงานจะตรวจยอดและรับชำระเงินให้</p>}
     {message && <p role="status" className="rounded-lg bg-muted p-3 text-sm">{message}</p>}
     {requests.length > 0 && <div className="space-y-1 text-xs" aria-label="สถานะคำขอ">
       {(["assistance", "bill"] as const).map((kind) => {

@@ -544,6 +544,16 @@ test("bill request stays secondary until the table has ordered, and both request
   }
 });
 
+test("bill hint does not claim the bill was requested before the customer asks", async () => {
+  const page = panel("components/customer-session-panel.tsx", "CustomerSessionPanel", props,
+    async () => Response.json({ success: true, data: { orders: [order], requests: [] } }));
+  try {
+    const tree = await page.ready();
+    assert.doesNotMatch(text(tree), /ขอเช็กบิลแล้ว/);
+    assert.match(text(tree), /กดขอเช็กบิล/);
+  } finally { page.dispose(); }
+});
+
 test("AI menu helper sits in the page instead of floating over menu buttons", async () => {
   const page = panel("components/customer-chatbot.tsx", "CustomerChatbot", { ...props, onAdd: () => true }, async () => Response.json({ success: true }));
   try {
