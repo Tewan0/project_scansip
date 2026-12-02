@@ -480,3 +480,47 @@ test("store daily question limit can be set by environment, and bad values keep 
     assert.equal((await f.ask()).status, 429);
   }
 });
+const budgetReply = (answer, menuIds, budget, quantities) =>
+  ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ answer, menuIds, budget, quantities }) }] } }] });
+const askBudget = (f, content = "งบ 50 บาท ขอชา 2 แก้ว") => f.ask({ messages: [{ role: "user", content }] });
+
+test("a set over the stated budget is re-asked once and the corrected set is shown", async () => {
+  let count = 0;
+  const f = setup({ provider: async () => Response.json(++count === 1
+    ? budgetReply("ชา 2 แก้ว รวม 50 บาทค่ะ", ["tea-a"], 50, [2])
+    : budgetReply("ชา 1 แก้วค่ะ", ["tea-a"], 50, [1])) });
+  const result = (await (await askBudget(f)).json()).data;
+  assert.equal(f.calls.length, 2);
+  assert.equal(result.answer, "ชา 1 แก้วค่ะ ยอดรวม 35 บาทค่ะ");
+  assert.deepEqual(result.recommendations, [{ id: "tea-a", name: "ชา", price: "35.00" }]);
+  const retry = JSON.parse(f.calls[1].body).contents.at(-1).parts[0].text;
+  assert.match(retry, /รวม 70 บาท เกินงบ 50 บาท/);
+});
+
+test("a set still over budget after the retry is replaced by a safe reply without cards", async () => {
+  const f = setup({ provider: async () => Response.json(budgetReply("ชา 2 แก้ว", ["tea-a"], 50, [2])) });
+  const result = (await (await askBudget(f)).json()).data;
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual(result.recommendations, []);
+  assert.match(result.answer, /ยังจัดชุดให้พอดีงบไม่ได้/);
+});
+
+test("budget checks ignore numbers the customer never wrote and sets within budget", async () => {
+  const invented = setup({ provider: async () => Response.json(budgetReply("ชาค่ะ", ["tea-a"], 20, [1])) });
+  assert.equal((await (await invented.ask()).json()).data.recommendations.length, 1);
+  assert.equal(invented.calls.length, 1);
+  const within = setup({ provider: async () => Response.json(budgetReply("ชาค่ะ", ["tea-a"], 50, [1])) });
+  assert.equal((await (await askBudget(within)).json()).data.recommendations.length, 1);
+  assert.equal(within.calls.length, 1);
+});
+
+test("budget answers carry a total computed from database prices and quantities", async () => {
+  const f = setup({ provider: async () => Response.json(budgetReply("ชา 2 แก้วค่ะ", ["tea-a"], 80, [2])) });
+  const thai = (await (await askBudget(f, "งบ 80 บาท ขอชา 2 แก้ว")).json()).data;
+  assert.equal(thai.answer, "ชา 2 แก้วค่ะ ยอดรวม 70 บาท (ชา ×2)ค่ะ");
+  const g = setup({ provider: async () => Response.json(budgetReply("Two teas.", ["tea-a"], 80, [2])) });
+  const english = (await (await askBudget(g, "Budget 80 baht, two teas please")).json()).data;
+  assert.equal(english.answer, "Two teas. Total: 70 baht (ชา ×2).");
+  const plain = setup();
+  assert.equal((await (await plain.ask()).json()).data.answer, "ลองชาในรายการนี้ได้ครับ");
+});
