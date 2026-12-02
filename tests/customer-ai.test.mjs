@@ -34,7 +34,7 @@ test("AI uses actual in-store available menus and filters forged recommendations
   assert.match(response.headers.get("cache-control"), /no-store/);
   const sent = JSON.parse(f.calls[0].body); assert.equal(sent.generationConfig.maxOutputTokens, 512);
   assert.deepEqual(sent.generationConfig.thinkingConfig, { thinkingLevel: "MINIMAL" });
-  assert.equal(f.calls[0].url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent");
+  assert.equal(f.calls[0].url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
   assert.equal(f.calls[0].headers["x-goog-api-key"], "test-key-never-used-on-network");
   assert.equal(sent.generationConfig.responseFormat.text.mimeType, "APPLICATION_JSON");
   assert.ok(sent.systemInstruction.parts[0].text.includes("ScanSip"));
@@ -259,7 +259,7 @@ test("chat diagnostics distinguish provider HTTP failures and exclude private da
   assert.match(requestId, /^[a-f0-9-]{36}$/);
   const providerLog = f.logs.find(([event]) => event === "[customer-ai]")[1];
   assert.equal(providerLog.code, "AI_PROVIDER_HTTP"); assert.equal(providerLog.httpStatus, 401);
-  assert.equal(providerLog.model, "gemini-3.1-flash-lite"); assert.equal(providerLog.requestId, requestId);
+  assert.equal(providerLog.model, "gemini-3.5-flash-lite"); assert.equal(providerLog.requestId, requestId);
   const serialized = JSON.stringify(f.logs) + await response.text();
   for (const secret of ["test-key-never-used-on-network", "round-a", "แนะนำชา", "secret-provider-body", "secret other shop"]) {
     assert.equal(serialized.includes(secret), false, secret);
@@ -306,16 +306,16 @@ test("503 switches to a different model once, releases the error body and charge
   assert.equal(f.calls[0].signal, f.calls[1].signal);
   assert.equal(f.calls[0].signal, f.waits[0].signal);
   assert.equal(f.calls[0].body, f.calls[1].body);
-  assert.match(f.calls[0].url, /gemini-3\.1-flash-lite:generateContent$/);
-  assert.match(f.calls[1].url, /gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(f.calls[0].url, /gemini-3\.5-flash-lite:generateContent$/);
+  assert.match(f.calls[1].url, /gemini-3\.1-flash-lite:generateContent$/);
   assert.equal(f.state.chatRateLimits.length, 2);
   assert.ok(f.state.chatRateLimits.every(row => row.count === 1));
   const retries = f.logs.filter(([, entry]) => entry.event === "fallback");
   assert.equal(retries.length, 1); assert.equal(retries[0][1].attempt, 2);
-  assert.equal(retries[0][1].fromModel, "gemini-3.1-flash-lite");
-  assert.equal(retries[0][1].toModel, "gemini-3.5-flash-lite");
+  assert.equal(retries[0][1].fromModel, "gemini-3.5-flash-lite");
+  assert.equal(retries[0][1].toModel, "gemini-3.1-flash-lite");
   const success = f.logs.find(([, entry]) => entry.event === "success")[1];
-  assert.equal(success.model, "gemini-3.5-flash-lite"); assert.equal(success.attempt, 2);
+  assert.equal(success.model, "gemini-3.1-flash-lite"); assert.equal(success.attempt, 2);
   for (const secret of ["test-key-never-used-on-network", "round-a", "แนะนำชา"]) {
     assert.equal(JSON.stringify(f.logs).includes(secret), false);
   }
@@ -327,7 +327,7 @@ test("repeated 503 stops after the second attempt and preserves safe diagnostics
   assert.equal(response.status, 503); assert.equal(f.calls.length, 2); assert.equal(f.waits.length, 1);
   const failure = f.logs.find(([, entry]) => entry.code === "AI_PROVIDER_HTTP")[1];
   assert.equal(failure.httpStatus, 503); assert.equal(failure.attempt, 2);
-  assert.equal(failure.model, "gemini-3.5-flash-lite");
+  assert.equal(failure.model, "gemini-3.1-flash-lite");
   assert.equal(failure.requestId, response.headers.get("x-chat-request-id"));
   assert.equal((JSON.stringify(f.logs) + await response.text()).includes("upstream-secret"), false);
 });
@@ -421,7 +421,7 @@ test("the newer primary model defaults to a distinct backup without a fallback l
 });
 
 test("blank or duplicate fallback settings disable the second request", async () => {
-  for (const fallbackModel of ["", "   ", "gemini-3.1-flash-lite"]) {
+  for (const fallbackModel of ["", "   ", "gemini-3.5-flash-lite"]) {
     const f = setup({ fallbackModel, provider: async () => new Response(null, { status: 503 }) });
     assert.equal((await f.ask()).status, 503); assert.equal(f.calls.length, 1); assert.equal(f.waits.length, 0);
   }
@@ -451,7 +451,7 @@ test("fallback responses retain menu filtering and rejection of malformed provid
   const f = setup({ provider: async () => ++count === 1 ? new Response(null, { status: 503 })
     : Response.json(geminiReply("answer", [123])) });
   assert.equal((await f.ask()).status, 503); assert.equal(f.calls.length, 2);
-  assert.equal(f.logs.find(([, e]) => e.code === "AI_INVALID_RESPONSE")[1].model, "gemini-3.5-flash-lite");
+  assert.equal(f.logs.find(([, e]) => e.code === "AI_INVALID_RESPONSE")[1].model, "gemini-3.1-flash-lite");
 });
 
 test("AI gets each menu's category and recommendations keep the AI's ranking", async () => {

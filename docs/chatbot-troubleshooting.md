@@ -21,7 +21,7 @@
 ## ทดสอบหลัง deploy
 
 1. Push โค้ดแล้วรอ deployment ใหม่เป็น Ready ตรวจว่าลิงก์ที่เปิดใช้ deployment/branch ที่ต้องการ
-2. ใน Vercel Settings > Environment Variables ตรวจว่ามี GEMINI_AI_API_KEY ใน environment ที่กำลังทดสอบ หากมี GEMINI_MODEL จะมีผลเหนือค่า default ในโค้ด ปัจจุบัน default คือ gemini-3.1-flash-lite การลบตัวแปรออกจากไฟล์ตัวอย่างไม่ได้ลบค่าที่ตั้งบน Vercel
+2. ใน Vercel Settings > Environment Variables ตรวจว่ามี GEMINI_AI_API_KEY ใน environment ที่กำลังทดสอบ หากมี GEMINI_MODEL จะมีผลเหนือค่า default ในโค้ด ปัจจุบัน default คือ gemini-3.5-flash-lite การลบตัวแปรออกจากไฟล์ตัวอย่างไม่ได้ลบค่าที่ตั้งบน Vercel
 3. หลังเปลี่ยน Environment Variables ให้ redeploy แล้วเปิดหน้าใหม่บนมือถือ สแกน QR ของโต๊ะที่เปิดอยู่และส่งคำถามหนึ่งครั้ง
 4. หากยังไม่สำเร็จ เปิด Vercel Logs กรอง /api/customer/chat ตามเวลาเกิดเหตุ แล้วดู [customer-chat] และ [customer-ai] ที่มี requestId เดียวกัน
 
@@ -64,8 +64,8 @@ elapsedMs เป็นเวลาสะสมตั้งแต่เริ่�
 
 ## การตั้งค่าโมเดลสำรอง
 
-- ค่าเริ่มต้น: gemini-3.1-flash-lite → gemini-3.5-flash-lite ใช้ API Key เดิม ไม่ต้องเพิ่มตัวแปรบน Vercel เพื่อเปิด fallback
-- เปลี่ยนได้ด้วย GEMINI_MODEL และ GEMINI_FALLBACK_MODEL (server-only) ถ้าตั้งโมเดลหลักเป็น gemini-3.5-flash-lite และไม่ตั้งตัวสำรอง ระบบจะเลือก gemini-3.1-flash-lite เป็นตัวสำรอง
+- ค่าเริ่มต้น (เปลี่ยนเมื่อ 2 ธันวาคม 2026 เพราะ 3.1 ตอบ 503 high demand ซ้ำๆ ขณะที่ 3.5 ตอบใน 2–3 วินาที): gemini-3.5-flash-lite → gemini-3.1-flash-lite ใช้ API Key เดิม ไม่ต้องเพิ่มตัวแปรบน Vercel เพื่อเปิด fallback
+- เปลี่ยนได้ด้วย GEMINI_MODEL และ GEMINI_FALLBACK_MODEL (server-only) ถ้าตั้งโมเดลหลักเป็นค่าอื่นและไม่ตั้งตัวสำรอง ระบบจะเลือก gemini-3.5-flash-lite เป็นตัวสำรอง
 - หากตั้ง GEMINI_FALLBACK_MODEL เป็นค่าว่าง หรือชื่อเดียวกับโมเดลหลัก จะปิด fallback ไม่มีการวนกลับไปเรียกโมเดลเดิม
 - ตัวแปรบน Vercel ต้องตั้งใน environment ของ deployment ที่ทดสอบ และ redeploy หลังเปลี่ยนค่า
 - Google ระบุว่าทั้งสองโมเดลมี Free Tier ณ วันที่ตรวจ แต่สิทธิ์และโควตาขึ้นกับโปรเจกต์ Google ของผู้ใช้ หากโปรเจกต์ใช้ Paid Tier จะคิดตามอัตราของโมเดลนั้น ระบบนี้ไม่ได้เปลี่ยนแผนบริการให้ผู้ใช้
