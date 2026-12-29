@@ -12,3 +12,18 @@ export function imageUploadProblem(file: { size: number; type: string }): string
   return !IMAGE_MIME_TYPES.includes(file.type) || !file.size || file.size > UPLOAD_FILE_BYTES
     ? IMAGE_UPLOAD_ERROR : null;
 }
+
+const SAFE_BLOB_PREVIEW_URL = /^blob:(?:https?:\/\/[a-z0-9.:\[\]-]+\/[0-9a-f-]+|nodedata:[0-9a-f-]+)$/i;
+
+// Restrict <img> preview sources to validated https: URLs or browser-generated blob: object URLs.
+export function safeImagePreviewSrc(value: string | null | undefined): string | null {
+  if (typeof value !== "string" || !value || /[<>"'\s]/.test(value)) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "https:") return encodeURI(parsed.href);
+    if (parsed.protocol === "blob:" && SAFE_BLOB_PREVIEW_URL.test(parsed.href)) return encodeURI(parsed.href);
+    return null;
+  } catch {
+    return null;
+  }
+}

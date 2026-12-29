@@ -3,7 +3,7 @@
 
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR } from "@/lib/menu-fields";
 
-import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
+import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 
 import { useState, useEffect, useRef } from "react";
 import {
@@ -144,7 +144,7 @@ export default function MenuManagementPage() {
       }
       setCreateError("");
       setNewItemImageFile(file);
-      setNewItemImagePreview(URL.createObjectURL(file));
+      setNewItemImagePreview(safeImagePreviewSrc(URL.createObjectURL(file)));
     }
   };
 
@@ -242,6 +242,8 @@ export default function MenuManagementPage() {
       setFeedback({ type: "error", text: "เปลี่ยนสถานะเมนูไม่สำเร็จ กรุณาลองใหม่" });
     }
   };
+
+  const newItemPreviewSrc = safeImagePreviewSrc(newItemImagePreview);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
@@ -500,9 +502,9 @@ export default function MenuManagementPage() {
               <div className="space-y-1.5">
                 <Label className="text-xs">รูปภาพเมนู</Label>
                 <div className="flex items-center gap-3">
-                  {newItemImagePreview ? (
+                  {newItemPreviewSrc ? (
                     <div className="relative size-20 rounded-lg overflow-hidden border border-border bg-muted shrink-0">
-                      <img src={newItemImagePreview} alt="Preview" className="w-full h-full object-cover" />
+                      <img src={newItemPreviewSrc} alt="Preview" className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => {

@@ -80,6 +80,16 @@ for (const file of ["app/owner/onboarding/page.tsx", "app/dashboard/settings/pag
   });
 }
 
+test("safeImagePreviewSrc allows only validated https and blob object URLs", () => {
+  const { safeImagePreviewSrc } = fixture().load("lib/image-upload.ts");
+  assert.equal(safeImagePreviewSrc("https://example.supabase.co/storage/v1/object/public/menu-photos/a.png"), "https://example.supabase.co/storage/v1/object/public/menu-photos/a.png");
+  assert.equal(safeImagePreviewSrc("blob:https://scansip.example/123e4567-e89b-12d3-a456-426614174000"), "blob:https://scansip.example/123e4567-e89b-12d3-a456-426614174000");
+  assert.equal(safeImagePreviewSrc("blob:http://localhost:3000/123e4567-e89b-12d3-a456-426614174000"), "blob:http://localhost:3000/123e4567-e89b-12d3-a456-426614174000");
+  for (const bad of ["javascript:alert(1)", "data:text/html,<script>alert(1)</script>", "data:image/svg+xml,<svg/>", "http://evil.example/a.png", "blob:https://evil.example/a\"onerror=alert(1)", "", null, undefined]) {
+    assert.equal(safeImagePreviewSrc(bad), null, String(bad));
+  }
+});
+
 test("configured Server Action transport covers the shared multipart limit and stays below Vercel", () => {
   const f = fixture();
   const policy = f.load("lib/image-upload.ts");

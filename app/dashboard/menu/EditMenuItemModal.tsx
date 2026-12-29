@@ -3,7 +3,7 @@
 
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR } from "@/lib/menu-fields";
 
-import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
+import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 
 import { useState, useEffect, useRef } from "react";
 import {
@@ -76,7 +76,7 @@ export default function EditMenuItemModal({
     }
 
     setNewImageFile(file);
-    setImagePreview(URL.createObjectURL(file));
+    setImagePreview(safeImagePreviewSrc(URL.createObjectURL(file)));
     setRemoveImage(false);
     setErrorMessage(null);
   };
@@ -157,6 +157,8 @@ export default function EditMenuItemModal({
 
   const hasImageChanged = newImageFile !== null || removeImage;
 
+  const previewSrc = safeImagePreviewSrc(imagePreview);
+
   return (
     <Dialog open={isOpen} onOpenChange={open => { if (!open && !submitting.current) onClose(); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg p-0 gap-0 overflow-hidden flex flex-col">
@@ -221,10 +223,10 @@ export default function EditMenuItemModal({
             </label>
 
             <div className="flex items-center gap-stack-md">
-              {imagePreview ? (
+              {previewSrc ? (
                 <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-border-subtle bg-surface-container shrink-0 group">
                   <img
-                    src={imagePreview}
+                    src={previewSrc}
                     alt="Menu item preview"
                     className="w-full h-full object-cover"
                   />
