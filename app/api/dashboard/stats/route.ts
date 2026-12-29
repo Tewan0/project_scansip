@@ -26,9 +26,9 @@ export async function GET() {
       db.$count(orders, eq(orders.storeId, store.id)),
     ]);
 
-    // คำนวณยอดขายวันนี้
-    let todaySales = 0;
-    let yesterdaySales = 0;
+    // คำนวณยอดขายวันนี้เป็นจำนวนเต็มสตางค์เพื่อเลี่ยงความคลาดเคลื่อนของทศนิยม
+    let todaySalesCents = 0;
+    let yesterdaySalesCents = 0;
     let todayOrdersCount = 0;
     let completedOrdersCount = 0;
 
@@ -38,7 +38,7 @@ export async function GET() {
     // คำนวณยอดขายย้อนหลัง 7 วัน สำหรับกราฟ
     // วันย้อนหลัง 7 วัน: [day-6, day-5, day-4, day-3, day-2, day-1, today]
     const daysTh = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
-    const last7DaysData: { dateStr: string; dayLabel: string; sales: number }[] = [];
+    const last7DaysData: { dateStr: string; dayLabel: string; salesCents: number }[] = [];
 
     for (let i = 6; i >= 0; i--) {
       const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
@@ -49,16 +49,16 @@ export async function GET() {
       last7DaysData.push({
         dateStr,
         dayLabel: daysTh[d.getUTCDay()],
-        sales: 0,
+        salesCents: 0,
       });
     }
 
     for (const o of allOrders) {
       const orderDate = new Date(new Date(o.createdAt).getTime() + 7 * 60 * 60 * 1000);
-      const amount = Number(o.totalAmount) || 0;
+      const amountCents = Math.round((Number(o.totalAmount) || 0) * 100);
 
-      // กรองเฉพาะออเดอร์ที่ไม่ถูกยกเลิก สำหรับคิดยอดขาย
-      const isCountable = o.status !== "cancelled";
+      // กรองเฉพาะออเดอร์ที่ไม่ถูกยกเลิกและไม่คืนเงิน สำหรับคิดยอดขาย
+      const isCountable = o.status !== "cancelled" && o.paymentStatus !== "refunded";
 
       if (orderDate >= startOfToday && orderDate.getTime() < startOfToday.getTime() + 24 * 60 * 60 * 1000) {
         todayOrdersCount++;
@@ -66,7 +66,7 @@ export async function GET() {
           completedOrdersCount++;
         }
         if (isCountable) {
-          todaySales += amount;
+          todaySalesCents += amountCents;
           // นับเมนูขายดีวันนี้
           if (o.items && Array.isArray(o.items)) {
             for (const it of o.items) {
@@ -76,7 +76,7 @@ export async function GET() {
         }
       } else if (orderDate >= startOfYesterday && orderDate < startOfToday) {
         if (isCountable) {
-          yesterdaySales += amount;
+          yesterdaySalesCents += amountCents;
         }
       }
 
@@ -89,10 +89,13 @@ export async function GET() {
 
         const dayEntry = last7DaysData.find((d) => d.dateStr === oDateStr);
         if (dayEntry) {
-          dayEntry.sales += amount;
+          dayEntry.salesCents += amountCents;
         }
       }
     }
+
+    const todaySales = Number((todaySalesCents / 100).toFixed(2));
+    const yesterdaySales = Number((yesterdaySalesCents / 100).toFixed(2));
 
     // เรียงหา top menu
     let topMenuName = "ยังไม่มีข้อมูล";
@@ -105,11 +108,17 @@ export async function GET() {
 
     // คำนวณ % การเติบโตเทียบกับเมื่อวาน
     let growthPercent: number | null = 0;
-    if (yesterdaySales > 0) {
-      growthPercent = ((todaySales - yesterdaySales) / yesterdaySales) * 100;
-    } else if (todaySales > 0) {
+    if (yesterdaySalesCents > 0) {
+      growthPercent = ((todaySalesCents - yesterdaySalesCents) / yesterdaySalesCents) * 100;
+    } else if (todaySalesCents > 0) {
       growthPercent = null;
     }
+
+    const chartData = last7DaysData.map(({ dateStr, dayLabel, salesCents }) => ({
+      dateStr,
+      dayLabel,
+      sales: Number((salesCents / 100).toFixed(2)),
+    }));
 
     // ออเดอร์ล่าสุด 5 รายการ
     const recentOrders = latestOrders.map((o) => {
@@ -163,9 +172,9 @@ export async function GET() {
           name: topMenuName,
           count: topMenuCount,
         },
-        chartData: last7DaysData,
+        chartData,
         recentOrders,
       },
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error); }
 }

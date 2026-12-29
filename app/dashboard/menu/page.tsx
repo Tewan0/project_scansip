@@ -40,7 +40,7 @@ import { useConfirmation } from "@/hooks/use-confirmation";
 export interface Category {
   id: string;
   name: string;
-  sortOrder: number;
+  sortOrder: number | null;
 }
 
 export interface MenuItem {
@@ -61,6 +61,8 @@ export default function MenuManagementPage() {
   const [items, setItems] = useState<MenuItem[]>([]);
   const [categoriesList, setCategoriesList] = useState<Category[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ทุกหมวดหมู่");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -87,9 +89,11 @@ export default function MenuManagementPage() {
     let cancelled = false;
     const fetchData = async () => {
       try {
+        setIsLoading(true);
+        setLoadError("");
         const [menuRes, catRes] = await Promise.all([
-          fetch("/api/menu"),
-          fetch("/api/categories"),
+          fetch("/api/menu", { cache: "no-store" }),
+          fetch("/api/categories", { cache: "no-store" }),
         ]);
 
         const [menuData, catData] = await Promise.all([
@@ -98,22 +102,26 @@ export default function MenuManagementPage() {
         ]);
 
         if (cancelled) return;
-        if (menuData.success) setItems(menuData.data || []);
-        if (catData.success) {
-          setCategoriesList(catData.data || []);
-          if (catData.data?.length > 0) {
-            setNewItemCategoryId(current => current || catData.data[0].id);
-          }
+        if (!menuRes.ok || !catRes.ok || !menuData.success || !catData.success) {
+          throw new Error(menuData.error || catData.error || "โหลดรายการเมนูไม่สำเร็จ กรุณาลองอีกครั้ง");
+        }
+        setItems(menuData.data || []);
+        setCategoriesList(catData.data || []);
+        if (catData.data?.length > 0) {
+          setNewItemCategoryId(current => current || catData.data[0].id);
         }
       } catch (err) {
         console.error("Failed to load menu data:", err);
+        if (!cancelled) {
+          setLoadError(err instanceof Error ? err.message : "โหลดรายการเมนูไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง");
+        }
       } finally {
         if (!cancelled) setIsLoading(false);
       }
     };
     void fetchData();
     return () => { cancelled = true; };
-  }, []);
+  }, [loadAttempt]);
 
   const filteredItems = items.filter((item) => {
     const matchesSearch = item.name
@@ -321,6 +329,16 @@ export default function MenuManagementPage() {
             </Card>
           ))}
         </div>
+      ) : loadError ? (
+        <Card className="border-destructive/30">
+          <CardContent className="py-12 text-center space-y-3">
+            <p role="alert" className="text-sm text-destructive">{loadError}</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setLoadAttempt((value) => value + 1)}>
+              <RotateCw data-icon="inline-start" />
+              <span>ลองโหลดอีกครั้ง</span>
+            </Button>
+          </CardContent>
+        </Card>
       ) : filteredItems.length === 0 ? (
         <Card className="border-border">
           <CardContent className="py-16 text-center text-muted-foreground">
@@ -629,9 +647,12 @@ export default function MenuManagementPage() {
         item={editingItem}
         categories={categoriesList}
         onSuccess={(updated) => {
+          const category = updated.category !== undefined
+            ? updated.category
+            : categoriesList.find((cat) => cat.id === updated.categoryId) ?? null;
           setFeedback({ type: "success", text: "บันทึกการแก้ไขเมนูแล้ว" });
           setItems((prev) =>
-            prev.map((it) => (it.id === updated.id ? updated : it))
+            prev.map((it) => (it.id === updated.id ? { ...updated, category } : it))
           );
         }}
       />}

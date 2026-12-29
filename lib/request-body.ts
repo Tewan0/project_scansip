@@ -10,6 +10,13 @@ export const ORDER_BODY_BYTES = 80 * 1024;
 export const MENU_BODY_BYTES = 64 * 1024;
 export const SERVICE_REQUEST_BODY_BYTES = 8 * 1024;
 export const UPLOAD_DELETE_BODY_BYTES = 8 * 1024;
+export const STORE_BODY_BYTES = 16 * 1024;
+export const STAFF_BODY_BYTES = 8 * 1024;
+export const CATEGORY_BODY_BYTES = 8 * 1024;
+export const TABLE_BODY_BYTES = 8 * 1024;
+export const ORDER_PATCH_BODY_BYTES = 8 * 1024;
+export const PAYMENT_BODY_BYTES = 512 * 1024;
+export const INVITATION_BODY_BYTES = 4 * 1024;
 
 export function checkBodyHeaders(req: Request, contentType: string, maxBytes: number) {
   if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== contentType) {

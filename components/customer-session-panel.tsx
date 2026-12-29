@@ -2,7 +2,7 @@
 "use client";
 import { CustomerOrdersSkeleton } from "@/components/loading-skeletons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, ReceiptText, QrCode, ChevronDown } from "lucide-react";
+import { BellRing, ReceiptText, QrCode, ChevronDown, RotateCw } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -13,10 +13,11 @@ import { CustomerOrder, CustomerRequest, REQUEST_LABELS, ORDER_LABELS, customerI
 
 export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, enabled, refreshKey, onSessionExpired, promptPayNumber }: {
   storeSlug: string; tableNumber: string; sessionToken: string; enabled: boolean; refreshKey: number;
-  onSessionExpired: () => void; promptPayNumber: string | null;
+  onSessionExpired: () => void; promptPayNumber?: string | null;
 }) {
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
+  const [sessionPromptPay, setSessionPromptPay] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -34,9 +35,11 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
       });
       const result = await response.json();
       if (!mounted.current || current !== version.current.value) return;
-      if (result.sessionExpired) { setOrders([]); setRequests([]); onSessionExpired(); return; }
+      if (result.sessionExpired) { setOrders([]); setRequests([]); setSessionPromptPay(null); onSessionExpired(); return; }
       if (!response.ok || !result.success) throw new Error(result.error || "โหลดประวัติไม่สำเร็จ");
-      setOrders(result.data.orders); setRequests(result.data.requests); setError("");
+      setOrders(result.data.orders); setRequests(result.data.requests);
+      if ("promptPayNumber" in result.data) setSessionPromptPay(result.data.promptPayNumber ?? null);
+      setError("");
     } catch (error) {
       if (mounted.current && current === version.current.value) setError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ ข้อมูลที่แสดงอาจยังไม่เป็นปัจจุบัน");
     } finally {
@@ -73,8 +76,9 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
   }
   const totals = sessionTotals(orders);
   const hasOrders = orders.length > 0;
-  const promptPayPayload = promptPayNumber && totals.unpaid > 0
-    ? generatePromptPayPayload(promptPayNumber, totals.unpaid)
+  const effectivePromptPay = sessionPromptPay ?? promptPayNumber ?? null;
+  const promptPayPayload = effectivePromptPay && totals.unpaid > 0
+    ? generatePromptPayPayload(effectivePromptPay, totals.unpaid)
     : null;
   return <section aria-label="ออเดอร์และบริการของโต๊ะ" className={cn("mb-4 rounded-xl border bg-card transition-all", hasOrders ? "p-4 space-y-3" : "p-3 space-y-2.5")}>
     <div className="flex items-center justify-between gap-2">
@@ -90,11 +94,13 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
       </div>
       <Button
         type="button"
-        className="hidden"
+        variant="outline"
+        size="sm"
+        className="min-h-11 shrink-0 gap-1.5 px-3 text-xs"
         disabled={!enabled || sending}
         onClick={() => void load()}
       >
-        อัปเดตสถานะ
+        <RotateCw className="size-3.5" aria-hidden="true" />อัปเดตสถานะ
       </Button>
     </div>
     {hasOrders && <p className="text-xs text-muted-foreground">รวมรายการจากทุกคนที่ใช้ QR รอบนี้ · อัปเดตทุก 5 วินาที</p>}
@@ -149,7 +155,7 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
     {orders.length > 0 && <div className="space-y-1 border-t pt-3 text-sm">
       <p className="flex justify-between gap-2"><span>ยอดรวมรอบโต๊ะ (ไม่รวมยกเลิก)</span><strong>฿{totals.total.toFixed(2)}</strong></p>
       <p className="flex justify-between gap-2"><span>ยอดที่ยังไม่ชำระ</span><strong>฿{totals.unpaid.toFixed(2)}</strong></p>
-      {promptPayNumber && totals.unpaid > 0 && !error && !loading && (
+      {effectivePromptPay && totals.unpaid > 0 && !error && !loading && (
         <details className="group pt-2">
           <summary className="flex min-h-12 cursor-pointer select-none items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 font-medium text-foreground shadow-2xs transition-all duration-200 hover:bg-primary/10 hover:border-primary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring list-none [&::-webkit-details-marker]:hidden">
             <span className="flex items-center gap-3 min-w-0">
@@ -174,7 +180,7 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
           </summary>
           <div className="mt-2 space-y-3 rounded-xl border border-border/80 bg-muted/20 p-4 text-center animate-in fade-in-50 slide-in-from-top-1 duration-200">
             <div className="space-y-1">
-              <p className="text-xs text-muted-foreground">ตรวจยอดกับพนักงานก่อนโอน · {promptPayNumber}</p>
+              <p className="text-xs text-muted-foreground">ตรวจยอดกับพนักงานก่อนโอน · {effectivePromptPay}</p>
               <p className="text-sm font-semibold">
                 ยอดที่ต้องชำระ: <span className="text-primary font-bold">฿{totals.unpaid.toFixed(2)}</span>
               </p>

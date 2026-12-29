@@ -4,14 +4,17 @@ import { tables } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, customerQrExpiresAt, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
+import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 const headers = { "Cache-Control": "private, no-store" };
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const storeSlug = searchParams.get("store"), token = searchParams.get("token");
+    const storeSlug = searchParams.get("store");
+    const authToken = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? null;
+    const token = authToken || searchParams.get("token");
     const tableNumber = Number(searchParams.get("table"));
-    if (!storeSlug || storeSlug.length > 200 || !token || token.length > 200 || !Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 50) {
+    if (!storeSlug || storeSlug.length > 200 || !token || token.length > 200 || !Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > MAX_LEGACY_TABLE_NUMBER) {
       return NextResponse.json({ success: false, valid: false, error: "กรุณาสแกน QR Code ประจำโต๊ะ" }, { status: 400, headers });
     }
     const store = await getStoreBySlugOrId(storeSlug);

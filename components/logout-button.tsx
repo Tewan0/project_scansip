@@ -43,7 +43,7 @@ export function LogoutButton({
   variant,
   size,
   className,
-  children,
+  children = "ออกจากระบบ",
   onClick,
   disabled,
   ...props

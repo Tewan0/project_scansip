@@ -6,6 +6,7 @@ import { stores, tables } from "@/db/schema";
 import { AccessError, apiError } from "@/lib/auth";
 import { getStoreById, getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
+import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 export function assertCustomerQr(table: typeof tables.$inferSelect | undefined, token: unknown): asserts table is typeof tables.$inferSelect {
   const problem = customerQrProblem(table, token);
@@ -15,7 +16,7 @@ export function assertCustomerQr(table: typeof tables.$inferSelect | undefined, 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type SessionFields = { tableNumber: unknown; sessionToken: unknown };
 type SessionInput = SessionFields & { storeSlug: unknown };
-type SessionWork<T> = (tx: Transaction, table: typeof tables.$inferSelect) => Promise<T>;
+type SessionWork<T> = (tx: Transaction, table: typeof tables.$inferSelect, store: typeof stores.$inferSelect) => Promise<T>;
 
 export async function withCustomerSession<T>(input: SessionInput,
   work: SessionWork<T>, write = false) {
@@ -32,7 +33,7 @@ async function withStoreSession<T>(input: SessionFields & { identifier: unknown 
   write: boolean, findStore: typeof getStoreById) {
   const { identifier, tableNumber, sessionToken } = input;
   if (typeof identifier !== "string" || !identifier || identifier.length > 200 ||
-    typeof tableNumber !== "number" || !Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 50 ||
+    typeof tableNumber !== "number" || !Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > MAX_LEGACY_TABLE_NUMBER ||
     typeof sessionToken !== "string" || !sessionToken || sessionToken.length > 200) {
     throw new AccessError("กรุณาสแกน QR ของโต๊ะที่กำลังใช้งาน", 403);
   }
@@ -43,7 +44,7 @@ async function withStoreSession<T>(input: SessionFields & { identifier: unknown 
     if (write) await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("update");
     const [table] = await tx.select().from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber))).for(write ? "update" : "share");
     assertCustomerQr(table, sessionToken);
-    return work(tx, table);
+    return work(tx, table, store);
   });
 }
 

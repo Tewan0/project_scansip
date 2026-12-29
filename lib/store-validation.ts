@@ -30,7 +30,7 @@ export function validateStoreSettings(input: unknown) {
     else {
       if (typeof body.promptPayNumber !== "string" || body.promptPayNumber.length > 30) throw new AccessError("หมายเลขพร้อมเพย์ไม่ถูกต้อง", 400);
       const number = body.promptPayNumber.replace(/[\s-]/g, "");
-      if (number && !/^(0\d{9}|\d{13})$/.test(number)) throw new AccessError("พร้อมเพย์ต้องเป็นเบอร์โทร 10 หลักขึ้นต้นด้วย 0 หรือเลขประจำตัว 13 หลัก", 400);
+      if (number && !/^(0\d{9}|\d{13}|\d{15})$/.test(number)) throw new AccessError("พร้อมเพย์ต้องเป็นเบอร์โทร 10 หลักขึ้นต้นด้วย 0, เลขประจำตัว 13 หลัก หรือ e-Wallet 15 หลัก", 400);
       values.promptPayNumber = number || null;
     }
   }

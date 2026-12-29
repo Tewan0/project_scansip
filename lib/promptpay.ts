@@ -15,7 +15,8 @@ export function crc16Ccitt(data: string): string {
 
 /**
  * Generates an EMVCo-compliant Thai PromptPay QR payload string.
- * Supports 10-digit Thai mobile numbers (0xxxxxxxxx) and 13-digit National/Tax IDs.
+ * Supports 10-digit Thai mobile numbers (0xxxxxxxxx), 13-digit National/Tax IDs,
+ * and 15-digit PromptPay e-Wallet IDs.
  */
 export function generatePromptPayPayload(target: string, amount?: number): string | null {
   if (typeof target !== "string") return null;
@@ -26,6 +27,8 @@ export function generatePromptPayPayload(target: string, amount?: number): strin
     targetSubField = formatTlv("01", `0066${digits.slice(1)}`);
   } else if (/^\d{13}$/.test(digits)) {
     targetSubField = formatTlv("02", digits);
+  } else if (/^\d{15}$/.test(digits)) {
+    targetSubField = formatTlv("03", digits);
   } else {
     return null;
   }

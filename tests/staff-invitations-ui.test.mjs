@@ -53,3 +53,30 @@ test("declining uses DELETE and returns to the invitation list", async () => {
   button(page, "ปฏิเสธ").props.onClick(); await tick();
   assert.deepEqual(page.destinations, ["/workspace"]);
 });
+
+test("workspace invitation screen renders a visible, labelled logout button", () => {
+  const slots = []; let cursor = 0;
+  const react = {
+    useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial; return [slots[i], v => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }]; },
+    useRef(value) { return react.useState(() => ({ current: value }))[0]; },
+    useEffect() {},
+  };
+  const f = fixture("new-user", {
+    react, "next/link": { default: "Link" },
+    "@/components/ui/button": { Button: "Button" },
+    "@/components/theme-toggle": { ThemeToggle: "ThemeToggle" },
+    "@/components/ui/dialog": Object.fromEntries(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"].map(n => [n, n])),
+  });
+  const { StaffInvitations } = f.load("components/staff-invitations.tsx");
+  const { LogoutButton } = f.load("components/logout-button.tsx");
+  cursor = 0;
+  const tree = StaffInvitations({ email: "staff@example.com", invitations: [] });
+  const logoutNode = nodes(tree).find(n => n.type === LogoutButton);
+  assert.ok(logoutNode, "StaffInvitations must render LogoutButton");
+  const renderedLogout = LogoutButton(logoutNode.props);
+  const trigger = nodes(renderedLogout).find(n => n.type === "Button" || n.type === "button");
+  assert.ok(trigger, "LogoutButton must render an interactive trigger");
+  assert.match(text(trigger), /ออกจากระบบ/);
+  assert.match(trigger.props.className ?? "", /min-h-11/);
+  assert.doesNotMatch(trigger.props.className ?? "", /\bhidden\b/);
+});

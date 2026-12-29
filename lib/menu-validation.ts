@@ -4,6 +4,9 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories } from "@/db/schema";
 import { AccessError } from "@/lib/auth";
+import { MAX_PAYMENT_CENTS } from "@/lib/payments";
+
+const MAX_MENU_PRICE = MAX_PAYMENT_CENTS / 100;
 
 export async function validateCategory(categoryId: unknown, storeId: string) {
   if (categoryId === null || categoryId === "" || categoryId === undefined) return null;
@@ -16,7 +19,7 @@ export async function validateCategory(categoryId: unknown, storeId: string) {
 export function validatePrice(value: unknown) {
   if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") throw new AccessError("ราคาไม่ถูกต้อง", 400);
   const price = Number(value);
-  if (!Number.isFinite(price) || price < 0 || price > 99999999.99) throw new AccessError("ราคาไม่ถูกต้อง", 400);
+  if (!Number.isFinite(price) || price < 0 || price > MAX_MENU_PRICE) throw new AccessError("ราคาไม่ถูกต้อง", 400);
   return price.toFixed(2);
 }
 

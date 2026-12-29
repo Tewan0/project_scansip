@@ -10,6 +10,9 @@ type Limit = { windowMs: number; max: number };
 export const ORDER_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 6 }, { windowMs: 3_600_000, max: 60 }];
 export const OWNER_UPLOAD_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 10 }, { windowMs: 86_400_000, max: 100 }];
 export const ONBOARDING_UPLOAD_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 3 }, { windowMs: 86_400_000, max: 10 }];
+export const STAFF_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30 }, { windowMs: 86_400_000, max: 300 }];
+export const CATEGORY_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30 }, { windowMs: 86_400_000, max: 300 }];
+export const INVITATION_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 20 }, { windowMs: 86_400_000, max: 100 }];
 
 export class WriteRateLimitError extends AccessError {
   constructor(public retryAfter: number) {

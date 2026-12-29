@@ -6,7 +6,7 @@ import { headers } from "next/headers";
 import { db } from "@/db";
 import { stores, staff, categories } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { requireUser, getAccessForUser, AccessError } from "@/lib/auth";
+import { requireUser, getAccessForUser, AccessError, safeErrorMeta, pgErrorCode } from "@/lib/auth";
 import { DEFAULT_STORE_CATEGORIES } from "@/utils/store";
 import { validateImageUrl } from "@/utils/supabase/storage";
 import { lockAccount } from "@/lib/account-lock";
@@ -21,21 +21,43 @@ export interface CreateStoreInput {
   logoUrl?: string | null;
 }
 
+function resolveOAuthOrigin(headersList: { get(name: string): string | null }): string | null {
+  const configured = process.env.APP_ORIGIN?.trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.protocol === "https:" || parsed.protocol === "http:") return parsed.origin;
+    } catch {
+      return null;
+    }
+    return null;
+  }
+  // Never trust arbitrary X-Forwarded-Host / X-Forwarded-Proto headers for OAuth redirects.
+  const rawHost = headersList.get("host")?.trim();
+  if (!rawHost || /[/\\@?#,\s]/.test(rawHost)) return null;
+  const host = rawHost === "0.0.0.0" || rawHost.startsWith("0.0.0.0:")
+    ? "localhost" + rawHost.slice("0.0.0.0".length)
+    : rawHost;
+  try {
+    const probe = new URL("https://" + host);
+    const localHost = probe.hostname === "localhost" || probe.hostname === "127.0.0.1" || probe.hostname === "[::1]";
+    const proto = process.env.NODE_ENV === "development" || localHost ? "http" : "https";
+    return new URL(`${proto}://${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Initiates Google OAuth; the callback resolves the role from current store records.
  */
 export async function signInWithGoogleOwner() {
   const supabase = await createClient();
   const headersList = await headers();
-  const rawHost =
-    headersList.get("x-forwarded-host") ||
-    headersList.get("host") ||
-    "localhost:3000";
-  const host = rawHost.replace("0.0.0.0", "localhost");
-  const proto =
-    headersList.get("x-forwarded-proto") ||
-    (process.env.NODE_ENV === "development" ? "http" : "https");
-  const origin = `${proto}://${host}`;
+  const origin = resolveOAuthOrigin(headersList);
+  if (!origin) {
+    return { success: false, error: "ไม่สามารถยืนยันที่อยู่เว็บไซต์สำหรับเข้าสู่ระบบได้" };
+  }
 
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "google",
@@ -49,8 +71,8 @@ export async function signInWithGoogleOwner() {
   });
 
   if (error) {
-    console.error("Google OAuth initiation error:", error);
-    return { success: false, error: error.message };
+    console.error("Google OAuth initiation error:", safeErrorMeta(error));
+    return { success: false, error: "ไม่สามารถเริ่มเข้าสู่ระบบด้วย Google ได้ กรุณาลองใหม่" };
   }
 
   if (data?.url) {
@@ -85,7 +107,7 @@ export async function checkSlugAvailability(slug: string) {
 
     return { available: existing.length === 0, slug: cleanSlug };
   } catch (error) {
-    console.error("checkSlugAvailability error:", error);
+    console.error("checkSlugAvailability error:", safeErrorMeta(error));
     return { available: false, error: error instanceof AccessError ? error.message : "ไม่สามารถตรวจสอบ URL ได้ กรุณาลองใหม่", slug: typeof slug === "string" ? slug : "" };
   }
 }
@@ -188,7 +210,10 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
       redirectUrl: "/dashboard",
     };
   } catch (error: unknown) {
-    console.error("createStoreOnboarding error:", error);
+    console.error("createStoreOnboarding error:", safeErrorMeta(error));
+    if (pgErrorCode(error) === "23505") {
+      return { success: false, error: "URL ร้านนี้มีผู้ใช้งานแล้ว หรือบัญชีนี้มีร้านค้าอยู่แล้ว กรุณาตรวจสอบใหม่" };
+    }
     const message = error instanceof AccessError ? error.message : "ไม่สามารถสร้างร้านได้ กรุณาลองใหม่อีกครั้ง";
     return { success: false, error: message };
   }

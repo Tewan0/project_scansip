@@ -2,13 +2,15 @@ import { NextResponse } from "next/server";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/db";
 import { orders, orderItems, tables, stores, menuItems } from "@/db/schema";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
 import { getStoreById, getStoreBySlugOrId } from "@/utils/store";
 import { billIdentity } from "@/lib/bills-server";
 import { assertCustomerQr } from "@/lib/customer-session";
 import { readLimitedJson, ORDER_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, ORDER_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
+import { MAX_PAYMENT_CENTS } from "@/lib/payments";
+import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 export async function GET() {
   try {
@@ -29,7 +31,7 @@ export async function GET() {
       id: order.id, orderNumber: order.orderNumber, billNumber: billIdentity(order).number, tableNumber: order.tableNumber, status: order.status,
       customerNote: order.customerNote, createdAt: order.createdAt,
       items: order.items.map(({ id, menuName, quantity, specialInstruction, status }) => ({ id, menuName, quantity, specialInstruction, status })),
-    } : { ...order, sessionToken: undefined }) });
+    } : { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined }) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error); }
 }
 
@@ -40,7 +42,7 @@ export async function POST(req: Request) {
     const { tableNumber, sessionToken, items } = body;
     const requestKey = body.requestId;
     if (requestKey !== undefined && (typeof requestKey !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey))) throw new AccessError("รหัสส่งออเดอร์ไม่ถูกต้อง", 400);
-    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > 50 ||
+    if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > MAX_LEGACY_TABLE_NUMBER ||
       typeof sessionToken !== "string" || !sessionToken || typeof (body.storeSlug || body.storeId) !== "string") {
       throw new AccessError("กรุณาสแกน QR Code ของรอบโต๊ะปัจจุบันก่อนสั่งอาหาร", 403);
     }
@@ -80,7 +82,20 @@ export async function POST(req: Request) {
         return { menuItemId: product.id, menuName: product.name, unitPrice: product.price, quantity: item.quantity as number, specialInstruction: item.specialInstruction?.trim() || null };
       });
       const cents = lines.reduce((sum, line) => sum + Math.round(Number(line.unitPrice) * 100) * line.quantity, 0);
-      if (cents > 9999999999) throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนด", 400);
+      if (cents > MAX_PAYMENT_CENTS) throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนดที่ระบบรับชำระได้", 400);
+      // Keep cumulative unpaid balance for this table round within MAX_PAYMENT_CENTS
+      // so the bill can always be settled and the table closed.
+      const roundUnpaid = await tx.select({ totalAmount: orders.totalAmount }).from(orders).where(and(
+        eq(orders.storeId, store.id),
+        eq(orders.tableNumber, tableNumber),
+        eq(orders.sessionToken, roundToken),
+        ne(orders.status, "cancelled"),
+        eq(orders.paymentStatus, "unpaid"),
+      ));
+      const existingUnpaidCents = roundUnpaid.reduce((sum, row) => sum + Math.round(Number(row.totalAmount) * 100), 0);
+      if (existingUnpaidCents + cents > MAX_PAYMENT_CENTS) {
+        throw new AccessError("ยอดค้างชำระของรอบโต๊ะเกินเพดานที่ระบบรับชำระได้ กรุณาชำระบิลก่อนสั่งเพิ่ม", 400);
+      }
       await consumeWriteQuota(tx, "orders:table:" + table.id, ORDER_LIMITS);
       const [order] = await tx.insert(orders).values({
         storeId: store.id, tableId: table.id, tableNumber, sessionToken: roundToken, servingRequired: true, orderNumber: "#" + randomUUID().slice(0, 8).toUpperCase(),
@@ -90,9 +105,9 @@ export async function POST(req: Request) {
       const saved = await tx.insert(orderItems).values(lines.map((line) => ({ ...line, orderId: order.id }))).returning();
       return { ...order, cancelledBy: undefined, cancelledByLabel: undefined, cancelledAt: undefined, cancellationReason: undefined, items: saved, sessionToken: undefined, requestKey: undefined, requestHash: undefined };
     });
-    return NextResponse.json({ success: true, data }, { status: 201 });
+    return NextResponse.json({ success: true, data }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403 });
+    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
     return writeErrorResponse(error);
   }
 }

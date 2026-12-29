@@ -1,39 +1,73 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { orders, orderItems } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { billPayments, orders, orderItems, tables } from "@/db/schema";
+import { and, eq, or } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
 import { canAdvanceItem, aggregateCookingStatus, type CookingStatus } from "@/lib/permissions";
-import { needsServing } from "@/lib/payments";
-import { withCustomerSessionByStoreId, customerError } from "@/lib/customer-session";
+import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
+import { billIdentity } from "@/lib/bills-server";
+import { assertCustomerQr, customerError } from "@/lib/customer-session";
+import { customerQrProblem } from "@/lib/customer-qr";
+import { assertSameOrigin } from "@/lib/request-origin";
+import { readLimitedJson, ORDER_PATCH_BODY_BYTES } from "@/lib/request-body";
 type Params = { params: Promise<{ id: string }> };
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export async function GET(req: Request, { params }: Params) {
   try {
     const { id } = await params;
-    const token = new URL(req.url).searchParams.get("token");
-    const access = token ? null : await requireStoreAccess(["owner", "cashier"]);
-    const order = await db.query.orders.findFirst({
-      where: and(eq(orders.id, id), access ? eq(orders.storeId, access.store.id) : undefined), with: { items: true },
-    });
-    if (!order) throw new AccessError("ไม่พบออเดอร์", 404);
-    if (token) {
-      return await withCustomerSessionByStoreId({ storeId: order.storeId, tableNumber: order.tableNumber, sessionToken: token }, async (tx, table) => {
-        if (order.sessionToken !== table.currentSessionToken) throw new AccessError("ไม่พบออเดอร์ในรอบโต๊ะนี้", 404);
-        const current = await tx.query.orders.findFirst({ where: and(eq(orders.id, id), eq(orders.storeId, table.storeId), eq(orders.sessionToken, table.currentSessionToken!)), with: { items: true } });
-        if (!current) throw new AccessError("ไม่พบออเดอร์", 404);
-        return NextResponse.json({ success: true, data: { ...current, cancelledBy: undefined, cancelledByLabel: undefined, cancellationReason: undefined, cancelledAt: undefined, sessionToken: undefined, requestKey: undefined, requestHash: undefined } }, { headers: { "Cache-Control": "private, no-store" } });
+    const url = new URL(req.url);
+    const authToken = req.headers.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim() ?? null;
+    const hasCustomerToken = authToken !== null || url.searchParams.has("token");
+    if (hasCustomerToken) {
+      const token = authToken ?? url.searchParams.get("token") ?? "";
+      if (!token || token.length > 200) throw new AccessError("กรุณาสแกน QR ของโต๊ะที่กำลังใช้งาน", 403);
+      // Authenticate the customer QR token against tables BEFORE touching orders,
+      // eliminating cross-tenant order ID existence oracles.
+      return await db.transaction(async (tx) => {
+        const candidates = await tx.select().from(tables)
+          .where(or(eq(tables.currentQrToken, token), eq(tables.currentSessionToken, token)))
+          .for("share");
+        const table = candidates.find((row) => customerQrProblem(row, token) === null) ?? candidates[0];
+        assertCustomerQr(table, token);
+        const current = await tx.query.orders.findFirst({
+          where: and(eq(orders.id, id), eq(orders.storeId, table.storeId), eq(orders.tableNumber, table.tableNumber)),
+          with: { items: true },
+        });
+        // Non-existent IDs and foreign-store/other-table IDs produce the same 403 response.
+        if (!current) throw new AccessError("กรุณาสแกน QR ของโต๊ะที่กำลังใช้งาน", 403);
+        if (current.sessionToken !== table.currentSessionToken) throw new AccessError("ไม่พบออเดอร์ในรอบโต๊ะนี้", 404);
+        return NextResponse.json({
+          success: true,
+          data: {
+            ...current,
+            cancelledBy: undefined,
+            cancelledByLabel: undefined,
+            cancellationReason: undefined,
+            cancelledAt: undefined,
+            sessionToken: undefined,
+            requestKey: undefined,
+            requestHash: undefined,
+          },
+        }, { headers: PRIVATE_HEADERS });
       });
     }
-    return NextResponse.json({ success: true, data: { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined } }, { headers: { "Cache-Control": "private, no-store" } });
+    const access = await requireStoreAccess(["owner", "cashier"]);
+    const order = await db.query.orders.findFirst({
+      where: and(eq(orders.id, id), eq(orders.storeId, access.store.id)), with: { items: true },
+    });
+    if (!order) throw new AccessError("ไม่พบออเดอร์", 404);
+    return NextResponse.json({ success: true, data: { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined } }, { headers: PRIVATE_HEADERS });
   } catch (error) { return customerError(error); }
 }
 
 export async function PATCH(req: Request, { params }: Params) {
   try {
+    assertSameOrigin(req);
     const { store, role, user } = await requireStoreAccess();
     const { id } = await params;
-    const body = await req.json();
+    const body = await readLimitedJson(req, ORDER_PATCH_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
     if ("delivered" in body && (body.delivered !== true || role === "kitchen" || Object.keys(body).some((key) => key !== "delivered"))) {
       throw new AccessError("เฉพาะหน้าร้านและเจ้าของร้านเท่านั้นที่ยืนยันเสิร์ฟได้", 403);
@@ -65,7 +99,11 @@ export async function PATCH(req: Request, { params }: Params) {
           await tx.update(orderItems).set({ status: next }).where(and(eq(orderItems.id, line.id), eq(orderItems.orderId, order.id)));
           line.status = next;
         }
-        const [updated] = await tx.update(orders).set({ status: aggregateCookingStatus(lines), updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
+        const cookedStatus = aggregateCookingStatus(lines);
+        const nextStatus = cookedStatus === "served" && order.paymentStatus === "paid" && !needsServing({ ...order, status: "served" })
+          ? "completed"
+          : cookedStatus;
+        const [updated] = await tx.update(orders).set({ status: nextStatus, updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
         return { id: updated.id, status: updated.status };
       }
       if (!body.status && !body.paymentStatus) throw new AccessError("ไม่มีรายการที่ต้องการเปลี่ยน", 400);
@@ -86,13 +124,39 @@ export async function PATCH(req: Request, { params }: Params) {
           await tx.update(orderItems).set({ status }).where(eq(orderItems.id, line.id));
         }
       }
+      let paymentId: string | undefined;
+      if (body.paymentStatus === "paid" && order.paymentStatus !== "paid") {
+        // Keep bill_payments ledger reconciled even when settling legacy (servingRequired=false) orders.
+        const amountCents = Math.round(Number(order.totalAmount) * 100);
+        if (!Number.isSafeInteger(amountCents) || amountCents < 0 || amountCents > MAX_PAYMENT_CENTS) {
+          throw new AccessError("ยอดชำระไม่ถูกต้อง", 400);
+        }
+        const [receipt] = await tx.insert(billPayments).values({
+          storeId: store.id,
+          billId: billIdentity(order).id,
+          method: body.method === "transfer" ? "transfer" : "cash",
+          amountCents,
+          receivedCents: amountCents,
+          changeCents: 0,
+          transferRef: null,
+          receivedBy: user.id,
+        }).returning();
+        paymentId = receipt.id;
+      }
+      const effectivePaid = order.paymentStatus === "paid" || body.paymentStatus === "paid";
+      const nextStatus = body.status === "served" && effectivePaid && !needsServing({ ...order, status: "served" })
+        ? "completed"
+        : body.status;
       const [updated] = await tx.update(orders).set({
         ...(body.status === "cancelled" ? { cancelledBy: user.id, cancelledByLabel: user.email || user.id,
           cancelledAt: new Date(), cancellationReason: body.cancellationReason.trim() } : {}),
-        ...(body.status ? { status: body.status } : {}), ...(body.paymentStatus ? { paymentStatus: body.paymentStatus } : {}), updatedAt: new Date(),
+        ...(nextStatus ? { status: nextStatus } : {}),
+        ...(body.paymentStatus ? { paymentStatus: body.paymentStatus } : {}),
+        ...(paymentId ? { paymentId } : {}),
+        updatedAt: new Date(),
       }).where(and(eq(orders.id, order.id), eq(orders.storeId, store.id))).returning();
       return { id: updated.id, status: updated.status };
     });
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true, data }, { headers: PRIVATE_HEADERS });
   } catch (error) { return apiError(error); }
 }

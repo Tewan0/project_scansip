@@ -61,9 +61,35 @@ export async function requirePageAccess(allowed: readonly StaffRole[]) {
   return access;
 }
 
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
+
+export function pgErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === "string") return direct;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === "object" && typeof (cause as { code?: unknown }).code === "string") {
+    return (cause as { code: string }).code;
+  }
+  return undefined;
+}
+
+export function safeErrorMeta(error: unknown) {
+  const code = pgErrorCode(error);
+  const name = error instanceof Error ? error.name : typeof error;
+  return code ? { name, code } : { name };
+}
+
 export function apiError(error: unknown) {
-  if (error instanceof AccessError) return NextResponse.json({ success: false, error: error.message }, { status: error.status });
-  if (error instanceof SyntaxError) return NextResponse.json({ success: false, error: "ข้อมูลคำขอไม่ถูกต้อง" }, { status: 400 });
-  console.error("Request failed:", error);
-  return NextResponse.json({ success: false, error: "ไม่สามารถทำรายการได้ กรุณาลองใหม่" }, { status: 500 });
+  if (error instanceof AccessError) {
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });
+  }
+  if (error instanceof SyntaxError) {
+    return NextResponse.json({ success: false, error: "ข้อมูลคำขอไม่ถูกต้อง" }, { status: 400, headers: PRIVATE_HEADERS });
+  }
+  if (pgErrorCode(error) === "22P02") {
+    return NextResponse.json({ success: false, error: "รหัสอ้างอิงไม่ถูกต้อง" }, { status: 400, headers: PRIVATE_HEADERS });
+  }
+  console.error("Request failed:", safeErrorMeta(error));
+  return NextResponse.json({ success: false, error: "ไม่สามารถทำรายการได้ กรุณาลองใหม่" }, { status: 500, headers: PRIVATE_HEADERS });
 }

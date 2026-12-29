@@ -12,7 +12,7 @@ export type Bill = {
   totalCents: number; paidCents: number; unpaidCents: number; refundedCents: number;
   unfinishedCount: number; unservedCount: number; unpaidOrderIds: string[]; anchorOrderId: string | null;
   orders: BillOrder[];
-  payments: { id: string; method: "cash" | "transfer"; amountCents: number; receivedCents: number; changeCents: number; createdAt: string }[];
+  payments: { id: string; method: "cash" | "transfer"; amountCents: number; receivedCents: number; changeCents: number; transferRef?: string | null; createdAt: string }[];
 };
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending: "รอทำ", preparing: "กำลังทำ", served: "ทำเสร็จแล้ว", completed: "ปิดออเดอร์แล้ว", cancelled: "ยกเลิกแล้ว",

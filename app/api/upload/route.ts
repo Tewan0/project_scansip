@@ -6,9 +6,13 @@ import { writeErrorResponse } from "@/lib/write-rate-limit";
 import { requireUser, getAccessForUser, AccessError, apiError } from "@/lib/auth";
 import { createAdminClient } from "@/utils/supabase/admin";
 import { deleteStorageFile, extractStoragePath } from "@/utils/supabase/storage";
+import { assertSameOrigin } from "@/lib/request-origin";
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export async function POST(req: Request) {
   try {
+    assertSameOrigin(req);
     const user = await requireUser();
     const access = await getAccessForUser(user);
     if (access && access.role !== "owner") throw new AccessError("คุณไม่มีสิทธิ์อัปโหลดรูปภาพ");
@@ -27,11 +31,12 @@ export async function POST(req: Request) {
     if (error) throw error;
     // Deletion happens only after saving the record or an explicit authorized DELETE.
     const { data } = client.storage.from(bucket).getPublicUrl(path);
-    return NextResponse.json({ success: true, url: data.publicUrl, path });
+    return NextResponse.json({ success: true, url: data.publicUrl, path }, { headers: PRIVATE_HEADERS });
   } catch (error) { return writeErrorResponse(error); }
 }
 export async function DELETE(req: Request) {
   try {
+    assertSameOrigin(req);
     const user = await requireUser();
     const access = await getAccessForUser(user);
     if (access && access.role !== "owner") throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพ");
@@ -44,6 +49,6 @@ export async function DELETE(req: Request) {
     if (!access && bucket !== "restaurant-logos") throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพ");
     const path = extractStoragePath(body.url, bucket);
     if (!path?.startsWith(user.id + "/")) throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพนี้");
-    return NextResponse.json({ success: await deleteStorageFile(body.url, bucket, user.id) });
+    return NextResponse.json({ success: await deleteStorageFile(body.url, bucket, user.id) }, { headers: PRIVATE_HEADERS });
   } catch (error) { return apiError(error); }
 }

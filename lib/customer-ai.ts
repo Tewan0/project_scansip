@@ -23,46 +23,63 @@ export function validateMessages(input: unknown): ChatMessage[] {
 
 type Recommendation = { id: string; name: string; price: string; quantity: number };
 
-function setTotal(recommendations: Recommendation[]) {
-  return recommendations.reduce((sum, item) => sum + Number(item.price) * item.quantity, 0);
+function setTotalCents(recommendations: Recommendation[]) {
+  return recommendations.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
 }
 
-// The model reports the budget; trust it only when that number appears in the customer's own messages.
-function statedBudget(value: unknown, messages: ChatMessage[]) {
+function formatBahtAmount(cents: number) {
+  return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+}
+
+const BUDGET_CUE = /(?:งบ|ไม่เกิน|ต่ำกว่า|ราคา|บาท|มีเงิน|ตั้งไว้|฿|\b(?:budget|under|below|within|max|up to|less than|no more than|baht|thb|spend)\b)/i;
+const COUNT_UNIT = /^\s*(?:คน|แก้ว|จาน|ชิ้น|อัน|อย่าง|รายการ|โต๊ะ|ถ้วย|ขวด|กล่อง|ชุด|people|persons|guests?|cups?|glasses|dishes|items?|pieces?|tables?)(?![\u0E00-\u0E7Fa-zA-Z0-9])/i;
+
+// The model reports the budget; trust it only when that number appears as a budget/price in the customer's own messages.
+function statedBudgetCents(value: unknown, messages: ChatMessage[]) {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return 0;
-  const numbers = messages.filter((message) => message.role === "user")
-    .flatMap((message) => message.content.match(/\d[\d,]*/g) ?? []).map((text) => Number(text.replace(/,/g, "")));
-  return numbers.includes(value) ? value : 0;
+  const targetCents = Math.round(value * 100);
+  const candidates: number[] = [];
+  for (const message of messages) {
+    if (message.role !== "user" || !BUDGET_CUE.test(message.content)) continue;
+    for (const match of message.content.matchAll(/\d[\d,]*(?:\.\d{1,2})?/g)) {
+      const after = message.content.slice((match.index ?? 0) + match[0].length);
+      if (COUNT_UNIT.test(after)) continue;
+      const parsed = Number(match[0].replace(/,/g, ""));
+      if (Number.isFinite(parsed) && parsed > 0) candidates.push(Math.round(parsed * 100));
+    }
+  }
+  return candidates.includes(targetCents) ? targetCents : 0;
 }
 
 export async function answerMenuQuestion(messages: ChatMessage[], menu: ChatMenu[], requestId?: string) {
   const startedAt = Date.now();
   const first = await requestMenuAnswer(messages, menu, requestId, 20000);
-  const budget = statedBudget(first.budget, messages);
+  const budgetCents = statedBudgetCents(first.budget, messages);
   const english = !/[฀-๿]/.test(messages.at(-1)?.content ?? "");
   // The model does not write totals: add the real one from database prices so it is always right.
   const finish = ({ answer, recommendations }: typeof first) => {
-    const total = setTotal(recommendations);
+    const totalText = formatBahtAmount(setTotalCents(recommendations));
     const counts = recommendations.filter((item) => item.quantity > 1).map((item) => `${item.name} ×${item.quantity}`).join(", ");
-    const note = english ? ` Total: ${total} baht${counts ? ` (${counts})` : ""}.` : ` ยอดรวม ${total} บาท${counts ? ` (${counts})` : ""}ค่ะ`;
-    return { answer: budget && recommendations.length ? answer + note : answer,
+    const note = english ? ` Total: ${totalText} baht${counts ? ` (${counts})` : ""}.` : ` ยอดรวม ${totalText} บาท${counts ? ` (${counts})` : ""}ค่ะ`;
+    return { answer: budgetCents && recommendations.length ? answer + note : answer,
       recommendations: recommendations.map(({ id, name, price }) => ({ id, name, price })) };
   };
-  if (!budget || setTotal(first.recommendations) <= budget) return finish(first);
+  if (!budgetCents || setTotalCents(first.recommendations) <= budgetCents) return finish(first);
   // Flash-lite models often add prices wrongly. Prices come from the database, so check here
   // and ask once for a cheaper set; never show a set that breaks the customer's budget.
-  const firstTotal = setTotal(first.recommendations);
+  const firstTotalText = formatBahtAmount(setTotalCents(first.recommendations));
+  const budgetText = formatBahtAmount(budgetCents);
   console.info("[customer-ai]", { requestId, event: "budget_retry", elapsedMs: Date.now() - startedAt });
   const remainingMs = Math.min(12000, 22000 - (Date.now() - startedAt));
   if (remainingMs >= 5000) {
     try {
       const second = await requestMenuAnswer([...messages,
         { role: "assistant", content: first.answer },
-        { role: "user", content: `ชุดที่แนะนำรวม ${firstTotal} บาท เกินงบ ${budget} บาท กรุณาเสนอชุดใหม่ที่ราคารวมไม่เกิน ${budget} บาท โดยไม่ต้องพูดถึงชุดเดิม` },
+        { role: "user", content: `ชุดที่แนะนำรวม ${firstTotalText} บาท เกินงบ ${budgetText} บาท กรุณาเสนอชุดใหม่ที่ราคารวมไม่เกิน ${budgetText} บาท โดยไม่ต้องพูดถึงชุดเดิม` },
       ], menu, requestId, remainingMs);
-      if (second.recommendations.length && setTotal(second.recommendations) <= budget) return finish(second);
+      if (second.recommendations.length && setTotalCents(second.recommendations) <= budgetCents) return finish(second);
     } catch {
-      // Fall through to the safe reply below; the first failure was already logged.
+      // Fall through to the safe reply below; the second failure was already logged by requestMenuAnswer.
     }
   }
   return { recommendations: [], answer: english

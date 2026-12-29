@@ -89,13 +89,11 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
   const [storeInfo, setStoreInfo] = useState<{
     id?: string;
     name: string;
-    promptPayNumber: string | null;
     openingTime: string;
     closingTime: string;
     logoUrl?: string | null;
   }>({
     name: "กำลังโหลดชื่อร้าน...",
-    promptPayNumber: null,
     openingTime: "08:00",
     closingTime: "18:00",
     logoUrl: null,
@@ -136,9 +134,11 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
     try {
       setSessionValidation((prev) => ({ ...prev, isChecking: true }));
       const res = await fetch(
-        `/api/tables/validate?store=${encodeURIComponent(storeSlug)}&table=${encodeURIComponent(
-          tableNumber
-        )}&token=${encodeURIComponent(sessionToken)}`
+        `/api/tables/validate?store=${encodeURIComponent(storeSlug)}&table=${encodeURIComponent(tableNumber)}`,
+        {
+          cache: "no-store",
+          headers: sessionToken ? { Authorization: `Bearer ${sessionToken}` } : undefined,
+        }
       );
       const json = await res.json();
       if (res.ok && json.success && json.valid) {
@@ -188,7 +188,6 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
         setStoreInfo({
           id: storeJson.data.id,
           name: storeJson.data.name,
-          promptPayNumber: storeJson.data.promptPayNumber,
           openingTime: storeJson.data.openingTime,
           closingTime: storeJson.data.closingTime,
           logoUrl: storeJson.data.logoUrl || null,
@@ -434,7 +433,7 @@ function CustomerOrdering({ storeSlug, tableNumber, sessionToken, cartKey }: {
         </div>}
         <CustomerSessionPanel storeSlug={storeSlug} tableNumber={tableNumber} sessionToken={sessionToken}
           enabled={!sessionValidation.isChecking && sessionValidation.isValid} refreshKey={historyRevision}
-          onSessionExpired={validateSession} promptPayNumber={storeInfo.promptPayNumber} />
+          onSessionExpired={validateSession} />
 
         {/* Search Bar */}
         <div className="relative mb-3">

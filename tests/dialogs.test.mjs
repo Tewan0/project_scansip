@@ -177,3 +177,13 @@ test("edit description preserves legacy long text, blocks save, and allows short
   await nodes(tree).find(node => node.type === "form").props.onSubmit({ preventDefault() {} });
   assert.equal(sent, 1); r.dispose();
 });
+
+test("logout button falls back to a visible Thai label when children are omitted", () => {
+  const r = runtime();
+  const LogoutButton = r.load("components/logout-button.tsx").LogoutButton;
+  const tree = r.render(() => LogoutButton({}));
+  const btn = nodes(tree).find(node => node.type === "button");
+  assert.ok(btn);
+  assert.equal(text(btn), "ออกจากระบบ");
+  r.dispose();
+});

@@ -77,7 +77,7 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
             <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{bill.number}</span>
             <span className="text-sm text-muted-foreground">{bill.orders.length ? `สั่ง ${bill.orders.length} ครั้ง` : "ไม่มีรายการสั่ง"}</span>
             <span className="ml-auto font-semibold tabular-nums">฿{formatBaht(bill.totalCents)}</span>
-            {bill.unpaidCents > 0
+            {bill.unpaidOrderIds.length > 0
               ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">ค้าง ฿{formatBaht(bill.unpaidCents)}</span>
               : <span className="text-xs text-emerald-700 dark:text-emerald-300">ชำระครบ</span>}
             <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -85,7 +85,7 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
           <div className="space-y-3 border-t bg-muted/20 px-4 py-3 text-sm">
             <p className="font-mono text-xs text-muted-foreground sm:hidden">บิล {bill.number}</p>
             {bill.payments?.map((payment) => <p key={payment.id} className="text-muted-foreground">
-              รับ{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.method === "cash" ? ` · รับมา ฿${formatBaht(payment.receivedCents)} ทอน ฿${formatBaht(payment.changeCents)}` : ""}
+              รับ{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.method === "cash" ? ` · รับมา ฿${formatBaht(payment.receivedCents)} ทอน ฿${formatBaht(payment.changeCents)}` : payment.transferRef ? ` · อ้างอิง ${payment.transferRef}` : ""}
             </p>)}
             {bill.refundedCents > 0 && <p className="text-muted-foreground">คืนเงินแล้ว ฿{formatBaht(bill.refundedCents)}</p>}
             {/* Old rounds can still hold unpaid orders (e.g. legacy orders without a round); collect them here. */}
@@ -97,6 +97,7 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
               </p>)}
               {order.customerNote && <p className="break-words text-xs text-muted-foreground">ข้อความถึงครัว: {order.customerNote}</p>}
               {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผล: {order.cancellationReason} · โดย {order.cancelledByLabel || "ไม่ทราบบัญชี"}</p>}
+              {order.servingRequired && !order.deliveredAt && order.status === "served" && <Button className="min-h-11" disabled={busy || stale} onClick={() => void deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
               {!["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid" && <Button variant="outline" className="min-h-11 text-destructive" disabled={busy}
                 onClick={() => startCancel({ id: order.id, number: order.orderNumber, billNumber: bill.number })}>ยกเลิกครั้งที่ {index + 1}</Button>}
             </div>)}
@@ -124,12 +125,12 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
           </div>
           {bill.unservedCount > 0 && <p className="text-sm font-medium">ยังไม่เสิร์ฟครบ {bill.unservedCount} ออเดอร์ · ดูรายการสั่งด้านล่าง</p>}
           {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ" : "ไม่มียอดค้างรับเงิน"}</p>}
-          {bill.payments?.length > 0 && <details className="rounded-lg border p-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary><ul className="space-y-2 text-sm">{bill.payments.map((payment) => <li key={payment.id} className="border-t pt-2"><p>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} · ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}</p>{payment.method === "cash" && <p>รับ ฿{formatBaht(payment.receivedCents)} · ทอน ฿{formatBaht(payment.changeCents)}</p>}</li>)}</ul></details>}
+          {bill.payments?.length > 0 && <details className="rounded-lg border p-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary><ul className="space-y-2 text-sm">{bill.payments.map((payment) => <li key={payment.id} className="border-t pt-2"><p>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} · ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.transferRef ? ` · อ้างอิง ${payment.transferRef}` : ""}</p>{payment.method === "cash" && <p>รับ ฿{formatBaht(payment.receivedCents)} · ทอน ฿{formatBaht(payment.changeCents)}</p>}</li>)}</ul></details>}
           {bill.orders.length > 0 && <details className="rounded-lg border p-3">
             <summary className="min-h-11 cursor-pointer font-medium">ดูรายการสั่ง {bill.orders.length} ครั้ง</summary>
             <div className="space-y-4 pt-2">{bill.orders.map((order, index) => <div key={order.id} className="space-y-2 border-t pt-3">
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">สั่งครั้งที่ {index + 1} · {order.orderNumber}</h3><Badge variant="secondary">{order.deliveredAt ? "เสิร์ฟแล้ว" : ORDER_STATUS_LABELS[order.status]}</Badge></div>
-              {bill.current && order.servingRequired && !order.deliveredAt && order.status === "served" && <Button className="min-h-11" disabled={busy || stale} onClick={() => void deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
+              {order.servingRequired && !order.deliveredAt && order.status === "served" && <Button className="min-h-11" disabled={busy || stale} onClick={() => void deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
               <p className="text-xs text-muted-foreground">{time(order.createdAt)} · {order.status === "cancelled" ? "ยกเลิก / ไม่นับยอด" : order.paymentStatus === "paid" ? "รับเงินแล้ว" : order.paymentStatus === "refunded" ? "คืนเงินแล้ว" : "ยังไม่รับเงิน"} · ฿{order.totalAmount}</p>
               {order.items.map((item) => <div key={item.id} className="text-sm"><p className="break-words">{item.quantity} × {item.menuName} <span className="text-xs text-muted-foreground">({order.status === "cancelled" ? "ยกเลิก" : COOKING_LABELS[item.status]})</span></p>{item.specialInstruction && <p className="break-words text-xs text-muted-foreground">{item.specialInstruction}</p>}</div>)}
               {order.status === "cancelled" && <div className="rounded-md border p-2 text-xs text-muted-foreground">

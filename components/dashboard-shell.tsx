@@ -86,18 +86,29 @@ export default function DashboardLayout({
   const [storeLogoUrl, setStoreLogoUrl] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/store")
-      .then((res) => res.json())
-      .then((json) => {
+    let cancelled = false;
+    fetch("/api/store", { cache: "no-store" })
+      .then(async (res) => {
+        if (cancelled) return;
+        if (res.status === 404) {
+          router.push("/onboarding");
+          return;
+        }
+        if (!res.ok) return;
+        const json = await res.json();
+        if (cancelled) return;
         if (json.success && json.data?.name) {
           setStoreName(json.data.name);
           setStoreLogoUrl(json.data.logoUrl || null);
-        } else if (!json.data) {
+        } else if (json.success && !json.data) {
           // If logged-in user doesn't have a store yet, redirect to onboarding
           router.push("/onboarding");
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        console.error("Failed to load store summary:", err);
+      });
+    return () => { cancelled = true; };
   }, [router]);
 
   // Determine current page title

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { AlertCircle, ArrowRight, Loader2, Store, Users } from "lucide-react";
+import { AlertCircle, ArrowRight, Loader2, LogOut, Store, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -42,7 +42,13 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
     <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <div className="mb-8 flex items-center justify-between gap-4">
         <Link href="/" className="font-display inline-flex min-h-11 items-center text-xl font-bold">ScanSip</Link>
-        <div className="flex items-center gap-2"><ThemeToggle /><LogoutButton /></div>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <LogoutButton variant="outline" className="min-h-11 gap-1.5 px-3">
+            <LogOut className="size-4" aria-hidden="true" />
+            <span>ออกจากระบบ</span>
+          </LogoutButton>
+        </div>
       </div>
       <h1 className="font-display text-2xl font-bold">เลือกเข้าใช้งานร้าน</h1>
       <p className="mt-2 break-all text-sm text-muted-foreground">บัญชี {email}</p>

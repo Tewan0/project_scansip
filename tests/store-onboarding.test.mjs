@@ -121,3 +121,30 @@ test("database failures are not returned to onboarding or slug availability call
   assert.equal(availability.available, false);
   assert.doesNotMatch(availability.error, /SQL|secret/);
 });
+
+test("POST /api/store forwards validated logoUrl and rejects foreign image URLs", async () => {
+  const prevUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+  try {
+    const validLogo = "https://example.supabase.co/storage/v1/object/public/restaurant-logos/new-user/logo.png";
+    const f = setup();
+    const { POST } = f.load("app/api/store/route.ts");
+    const ok = await POST(new Request("http://localhost/api/store", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "API Cafe", slug: "api-cafe", logoUrl: validLogo }),
+    }));
+    assert.equal(ok.status, 201);
+    assert.equal((await ok.json()).data.logoUrl, validLogo);
+
+    const f2 = setup();
+    const bad = await f2.load("app/api/store/route.ts").POST(new Request("http://localhost/api/store", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "API Cafe 2", slug: "api-cafe-2", logoUrl: "https://evil.example/logo.png" }),
+    }));
+    assert.equal(bad.status, 400);
+    assert.equal(f2.writes.length, 0);
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = prevUrl;
+  }
+});

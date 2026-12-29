@@ -45,9 +45,12 @@ export function buildBills(rows: OrderRow[], tables: TableRow[]): Bill[] {
       servingRequired: order.servingRequired === true, deliveredAt: order.deliveredAt?.toISOString() ?? null, items: [] });
     if (order.status === "cancelled") continue;
     const cents = Math.round(Number(order.totalAmount) * 100);
+    if (order.paymentStatus === "refunded") {
+      bill.refundedCents += cents;
+      continue;
+    }
     bill.totalCents += cents;
     if (order.paymentStatus === "paid") bill.paidCents += cents;
-    if (order.paymentStatus === "refunded") bill.refundedCents += cents;
     if (order.paymentStatus === "unpaid") { bill.unpaidCents += cents; bill.unpaidOrderIds.push(order.id); }
     if (["pending", "preparing"].includes(order.status)) bill.unfinishedCount++;
     if (needsServing(order)) bill.unservedCount++;

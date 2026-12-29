@@ -2,15 +2,32 @@ import { NextResponse } from "next/server";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { billPayments, orders, stores, tables } from "@/db/schema";
-import { requireStoreAccess, AccessError, apiError } from "@/lib/auth";
+import { requireStoreAccess, AccessError, apiError, pgErrorCode } from "@/lib/auth";
 import { billIdentity } from "@/lib/bills-server";
 import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
+import { assertSameOrigin } from "@/lib/request-origin";
+import { readLimitedJson, PAYMENT_BODY_BYTES } from "@/lib/request-body";
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
+
+function parseTransferRef(raw: unknown, method: string): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (method !== "transfer") throw new AccessError("เลขอ้างอิงการโอนใช้ได้เฉพาะช่องทางโอน/พร้อมเพย์", 400);
+  if (typeof raw !== "string") throw new AccessError("เลขอ้างอิงการโอนไม่ถูกต้อง", 400);
+  const cleaned = raw.trim().toUpperCase();
+  if (!cleaned) return null;
+  if (cleaned.length > 80 || !/^[A-Z0-9._:/#-]+$/.test(cleaned)) {
+    throw new AccessError("เลขอ้างอิงการโอนต้องเป็นตัวอักษรหรือตัวเลขไม่เกิน 80 ตัวอักษร", 400);
+  }
+  return cleaned;
+}
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
+    assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner", "cashier"]);
     const { id } = await params;
-    const body = await req.json();
+    const body = await readLimitedJson(req, PAYMENT_BODY_BYTES);
     if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.anchorOrderId) ||
       !Number.isSafeInteger(body.expectedTotalCents) || body.expectedTotalCents < 0 ||
       !Array.isArray(body.expectedOrderIds) || !body.expectedOrderIds.length || body.expectedOrderIds.length > 10000 ||
@@ -21,10 +38,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       body.receivedCents < 0 || body.receivedCents > MAX_PAYMENT_CENTS) {
       throw new AccessError("กรุณาเลือกเงินสดหรือโอน และระบุยอดรับเงินให้ถูกต้อง", 400);
     }
+    const transferRef = parseTransferRef(body.transferRef, body.method);
     const data = await db.transaction(async (tx) => {
       // Serializes with order placement and close/reopen; the client must review a
       // new snapshot when a new order, cancellation or payment changes the bill.
       await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("update");
+      if (transferRef) {
+        const duplicate = await tx.query.billPayments.findFirst({
+          where: and(eq(billPayments.storeId, store.id), eq(billPayments.transferRef, transferRef)),
+        });
+        if (duplicate) {
+          throw new AccessError("เลขอ้างอิงการโอนนี้ถูกใช้ปิดบิลอื่นในร้านแล้ว กรุณาตรวจสอบสลิปอีกครั้ง", 409);
+        }
+      }
       const anchor = await tx.query.orders.findFirst({ where: and(eq(orders.id, body.anchorOrderId), eq(orders.storeId, store.id)) });
       if (!anchor || billIdentity(anchor).id !== id) throw new AccessError("ไม่พบบิลในร้านนี้", 404);
       if (anchor.tableNumber !== null) await tx.select({ id: tables.id }).from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, anchor.tableNumber))).for("update");
@@ -40,12 +66,20 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         throw new AccessError("เงินสดต้องไม่น้อยกว่ายอดบิล และยอดโอนต้องตรงกับยอดบิล", 400);
       }
       const changeCents = body.receivedCents - amount;
-      const [receipt] = await tx.insert(billPayments).values({ storeId: store.id, billId: id, method: body.method,
-        amountCents: amount, receivedCents: body.receivedCents, changeCents, receivedBy: user.id }).returning();
+      const [receipt] = await tx.insert(billPayments).values({
+        storeId: store.id, billId: id, method: body.method,
+        amountCents: amount, receivedCents: body.receivedCents, changeCents,
+        transferRef, receivedBy: user.id,
+      }).returning();
       for (const order of unpaid) await tx.update(orders).set({ paymentStatus: "paid", paymentId: receipt.id,
         ...(order.status === "served" && !needsServing(order) ? { status: "completed" as const } : {}), updatedAt: new Date() }).where(and(eq(orders.id, order.id), eq(orders.storeId, store.id)));
-      return { billId: id, paidOrderCount: unpaid.length, paidCents: amount, method: body.method, receivedCents: body.receivedCents, changeCents };
+      return { billId: id, paidOrderCount: unpaid.length, paidCents: amount, method: body.method, receivedCents: body.receivedCents, changeCents, transferRef };
     });
-    return NextResponse.json({ success: true, data });
-  } catch (error) { return apiError(error); }
+    return NextResponse.json({ success: true, data }, { headers: PRIVATE_HEADERS });
+  } catch (error) {
+    if (pgErrorCode(error) === "23505") {
+      return NextResponse.json({ success: false, error: "เลขอ้างอิงการโอนนี้ถูกใช้ปิดบิลอื่นในร้านแล้ว กรุณาตรวจสอบสลิปอีกครั้ง" }, { status: 409, headers: PRIVATE_HEADERS });
+    }
+    return apiError(error);
+  }
 }

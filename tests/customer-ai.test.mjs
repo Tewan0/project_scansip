@@ -524,3 +524,34 @@ test("budget answers carry a total computed from database prices and quantities"
   const plain = setup();
   assert.equal((await (await plain.ask()).json()).data.answer, "ลองชาในรายการนี้ได้ครับ");
 });
+
+test("budget totals use exact satang arithmetic and ignore non-budget numbers like guest counts", async () => {
+  const f = setup({ provider: async () => Response.json(budgetReply("แนะนำ 2 เมนูนี้ค่ะ", ["m1", "m2"], 100, [1, 1])) });
+  f.state.menuItems.push(
+    { id: "m1", storeId: "shop-a", name: "เมนูหนึ่ง", description: null, price: "45.10", isAvailable: true },
+    { id: "m2", storeId: "shop-a", name: "เมนูสอง", description: null, price: "45.20", isAvailable: true },
+  );
+  const res = (await (await askBudget(f, "งบ 100 บาท")).json()).data;
+  assert.equal(res.answer, "แนะนำ 2 เมนูนี้ค่ะ ยอดรวม 90.30 บาทค่ะ");
+  assert.equal(res.recommendations.length, 2);
+
+  // Exact decimal budget (45.10 + 45.20 = 90.30) must pass without float overshoot retry.
+  const exact = setup({ provider: async () => Response.json(budgetReply("พอดีงบค่ะ", ["m1", "m2"], 90.3, [1, 1])) });
+  exact.state.menuItems.push(
+    { id: "m1", storeId: "shop-a", name: "เมนูหนึ่ง", description: null, price: "45.10", isAvailable: true },
+    { id: "m2", storeId: "shop-a", name: "เมนูสอง", description: null, price: "45.20", isAvailable: true },
+  );
+  const exactRes = (await (await askBudget(exact, "งบ 90.30 บาท")).json()).data;
+  assert.equal(exact.calls.length, 1);
+  assert.equal(exactRes.answer, "พอดีงบค่ะ ยอดรวม 90.30 บาทค่ะ");
+  assert.equal(exactRes.recommendations.length, 2);
+
+  // Guest/quantity numbers must not be treated as a baht budget.
+  for (const prompt of ["มา 2 คน แนะนำเมนูหน่อย", "งบ 100 บาท มา 2 คน ขอชา 2 แก้ว"]) {
+    const g = setup({ provider: async () => Response.json(budgetReply("แนะนำชาค่ะ", ["tea-a"], 2, [2])) });
+    const data = (await (await askBudget(g, prompt)).json()).data;
+    assert.equal(g.calls.length, 1, prompt);
+    assert.equal(data.recommendations.length, 1, prompt);
+    assert.equal(data.answer, "แนะนำชาค่ะ");
+  }
+});

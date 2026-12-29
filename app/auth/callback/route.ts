@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { getAccessForUser, AccessError } from "@/lib/auth";
+import { getAccessForUser, AccessError, safeErrorMeta } from "@/lib/auth";
 import { homeForRole } from "@/lib/permissions";
 
 export async function GET(request: NextRequest) {
@@ -21,9 +21,14 @@ export async function GET(request: NextRequest) {
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookies: {
       getAll: () => request.cookies.getAll(),
-      setAll(cookies, headers) { cookies.forEach(({ name, value, options }) => {
-        request.cookies.set(name, value); response.cookies.set(name, value, options);
-      }); Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value)); },
+      setAll(cookies, headers) {
+        cookies.forEach(({ name, value, options }) => {
+          request.cookies.set(name, value);
+          response.cookies.set(name, value, options);
+        });
+        response.headers.set("Cache-Control", "private, no-store");
+        Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
+      },
     },
   });
   const { data, error } = await supabase.auth.exchangeCodeForSession(code);
@@ -32,7 +37,7 @@ export async function GET(request: NextRequest) {
     const access = await getAccessForUser(data.user);
     return finish(access ? homeForRole(access.role) : "/workspace");
   } catch (error) {
-    if (!(error instanceof AccessError)) console.error("Login routing failed:", error);
+    if (!(error instanceof AccessError)) console.error("Login routing failed:", safeErrorMeta(error));
     return finish("/access-denied");
   }
 }

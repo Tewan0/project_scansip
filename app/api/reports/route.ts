@@ -25,7 +25,7 @@ export async function GET(req: Request) {
       "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
     ];
 
-    const mapBuckets = new Map<string, { dayLabel: string; dateStr: string; amount: number }>();
+    const mapBuckets = new Map<string, { dayLabel: string; dateStr: string; amountCents: number }>();
     let startDate: Date;
     let endDate: Date;
 
@@ -40,7 +40,7 @@ export async function GET(req: Request) {
         const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
         const dd = String(d.getUTCDate()).padStart(2, "0");
         const key = `${yyyy}-${mm}-${dd}`;
-        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amount: 0 });
+        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amountCents: 0 });
       }
     } else if (range === "month") {
       // เดือนนี้: ตั้งแต่วันที่ 1 ถึงวันนี้
@@ -54,7 +54,7 @@ export async function GET(req: Request) {
         const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
         const dd = String(d.getUTCDate()).padStart(2, "0");
         const key = `${yyyy}-${mm}-${dd}`;
-        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amount: 0 });
+        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amountCents: 0 });
       }
     } else if (range === "month-1" || range === "month-2" || range === "month-3") {
       // ย้อนหลัง 1, 2, 3 เดือน (เต็มเดือนนั้นๆ)
@@ -72,7 +72,7 @@ export async function GET(req: Request) {
         const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
         const dd = String(d.getUTCDate()).padStart(2, "0");
         const key = `${yyyy}-${mm}-${dd}`;
-        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amount: 0 });
+        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amountCents: 0 });
       }
     } else if (range === "3m") {
       // ภาพรวม 3 เดือนล่าสุด: แสดงแท่งรายเดือนของ 3 เดือนล่าสุด
@@ -90,7 +90,7 @@ export async function GET(req: Request) {
         mapBuckets.set(key, {
           dayLabel: monthLabel,
           dateStr: `${thaiFullMonths[d.getUTCMonth()]} ${yyyy}`,
-          amount: 0,
+          amountCents: 0,
         });
       }
     } else {
@@ -103,7 +103,7 @@ export async function GET(req: Request) {
         const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
         const dd = String(d.getUTCDate()).padStart(2, "0");
         const key = `${yyyy}-${mm}-${dd}`;
-        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amount: 0 });
+        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amountCents: 0 });
       }
     }
 
@@ -126,18 +126,18 @@ export async function GET(req: Request) {
       with: { items: true }, orderBy: [desc(orders.createdAt)],
     });
 
-    const itemAgg: Record<string, { name: string; qty: number; revenue: number }> = Object.create(null);
-    let totalRevenue = 0;
+    const itemAgg: Record<string, { name: string; qty: number; revenueCents: number }> = Object.create(null);
+    let totalRevenueCents = 0;
     let totalOrdersCount = 0;
 
     for (const o of allOrders) {
-      if (o.status === "cancelled") continue;
+      if (o.status === "cancelled" || o.paymentStatus === "refunded") continue;
       const orderDate = new Date(new Date(o.createdAt).getTime() + 7 * 60 * 60 * 1000);
       if (orderDate < startDate || orderDate > endDate) continue;
 
       totalOrdersCount++;
-      const amt = Number(o.totalAmount) || 0;
-      totalRevenue += amt;
+      const amtCents = Math.round((Number(o.totalAmount) || 0) * 100);
+      totalRevenueCents += amtCents;
 
       let key: string;
       if (range === "3m") {
@@ -153,34 +153,38 @@ export async function GET(req: Request) {
 
       const entry = mapBuckets.get(key);
       if (entry) {
-        entry.amount += amt;
+        entry.amountCents += amtCents;
       }
 
       if (o.items && Array.isArray(o.items)) {
         for (const it of o.items) {
           const qty = Number(it.quantity) || 1;
-          const unitP = Number(it.unitPrice) || 0;
-          const rev = unitP * qty;
+          const unitCents = Math.round((Number(it.unitPrice) || 0) * 100);
+          const revCents = unitCents * qty;
           if (!itemAgg[it.menuName]) {
-            itemAgg[it.menuName] = { name: it.menuName, qty: 0, revenue: 0 };
+            itemAgg[it.menuName] = { name: it.menuName, qty: 0, revenueCents: 0 };
           }
           itemAgg[it.menuName].qty += qty;
-          itemAgg[it.menuName].revenue += rev;
+          itemAgg[it.menuName].revenueCents += revCents;
         }
       }
     }
 
+    const totalRevenue = Number((totalRevenueCents / 100).toFixed(2));
     const salesArray = Array.from(mapBuckets.values());
-    const maxAmount = Math.max(...salesArray.map((d) => d.amount), 1);
+    const maxAmountCents = Math.max(...salesArray.map((d) => d.amountCents), 100);
 
-    const salesFormatted = salesArray.map((d) => ({
-      day: d.dayLabel,
-      dateStr: d.dateStr,
-      amount: `฿${d.amount.toLocaleString("th-TH")}`,
-      rawAmount: d.amount,
-      heightPct: Math.round((d.amount / maxAmount) * 100),
-      highlight: d.amount === maxAmount && d.amount > 0,
-    }));
+    const salesFormatted = salesArray.map((d) => {
+      const rawAmount = Number((d.amountCents / 100).toFixed(2));
+      return {
+        day: d.dayLabel,
+        dateStr: d.dateStr,
+        amount: `฿${rawAmount.toLocaleString("th-TH")}`,
+        rawAmount,
+        heightPct: Math.round((d.amountCents / maxAmountCents) * 100),
+        highlight: d.amountCents === maxAmountCents && d.amountCents > 0,
+      };
+    });
 
     const topItems = Object.values(itemAgg)
       .sort((a, b) => b.qty - a.qty)
@@ -188,7 +192,7 @@ export async function GET(req: Request) {
       .map((it) => ({
         name: it.name,
         qty: it.qty,
-        revenue: `฿${it.revenue.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        revenue: `฿${(it.revenueCents / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       }));
 
     return NextResponse.json({

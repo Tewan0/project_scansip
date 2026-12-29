@@ -115,10 +115,12 @@ export const billPayments = pgTable("bill_payments", {
   amountCents: integer("amount_cents").notNull(),
   receivedCents: integer("received_cents").notNull(),
   changeCents: integer("change_cents").notNull(),
+  transferRef: text("transfer_ref"),
   receivedBy: uuid("received_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (payment) => [
   index("bill_payments_store_bill_idx").on(payment.storeId, payment.billId),
+  uniqueIndex("bill_payments_store_transfer_ref_unique").on(payment.storeId, payment.transferRef).where(sql`${payment.transferRef} is not null`),
   check("bill_payments_amount_check", sql`${payment.amountCents} >= 0 and ${payment.receivedCents} >= ${payment.amountCents} and ${payment.changeCents} = ${payment.receivedCents} - ${payment.amountCents}`),
   check("bill_payments_method_check", sql`${payment.method} in ('cash', 'transfer') and (${payment.method} = 'cash' or ${payment.changeCents} = 0)`),
 ]).enableRLS();
@@ -214,6 +216,8 @@ export const staff = pgTable("staff", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("staff_store_id_idx").on(table.storeId),
+  uniqueIndex("staff_user_id_unique").on(table.userId).where(sql`${table.userId} is not null`),
+  uniqueIndex("staff_store_email_unique").on(table.storeId, sql`lower(trim(${table.email}))`),
 ]).enableRLS();
 
 // --- Relations ---

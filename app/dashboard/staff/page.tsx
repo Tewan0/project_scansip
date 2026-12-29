@@ -37,7 +37,8 @@ import {
 interface StaffMember {
   id: string;
   storeId: string;
-  userId: string | null;
+  userId?: string | null;
+  accepted?: boolean;
   name: string;
   email: string;
   role: "owner" | "manager" | "cashier" | "kitchen";
@@ -365,7 +366,7 @@ export default function ManageStaffPage() {
                             {staff.name}
                           </p>
                           {getRoleBadge(staff.role)}
-                          {!isOwner && <Badge variant="outline" className="text-[11px] text-muted-foreground">{staff.userId ? "ยืนยันแล้ว" : "รอยืนยันเข้าร้าน"}</Badge>}
+                          {!isOwner && <Badge variant="outline" className="text-[11px] text-muted-foreground">{(staff.accepted ?? Boolean(staff.userId)) ? "ยืนยันแล้ว" : "รอยืนยันเข้าร้าน"}</Badge>}
                         </div>
                         <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5 truncate">
                           <Mail className="size-3 text-muted-foreground shrink-0" />

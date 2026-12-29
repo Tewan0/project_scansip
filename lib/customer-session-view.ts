@@ -14,7 +14,7 @@ export function customerItemStatus(orderStatus: string, itemStatus: CookingStatu
   return COOKING_LABELS[itemStatus] || "รอทำ";
 }
 export function sessionTotals(orders: CustomerOrder[]) {
-  const active = orders.filter((order) => order.status !== "cancelled");
+  const active = orders.filter((order) => order.status !== "cancelled" && order.paymentStatus !== "refunded");
   const cents = (order: CustomerOrder) => Math.round(Number(order.totalAmount) * 100);
   return { total: active.reduce((sum, order) => sum + cents(order), 0) / 100,
     unpaid: active.filter((order) => order.paymentStatus === "unpaid").reduce((sum, order) => sum + cents(order), 0) / 100 };

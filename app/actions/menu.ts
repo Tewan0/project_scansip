@@ -2,7 +2,7 @@
 
 import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { db } from "@/db";
-import { menuItems } from "@/db/schema";
+import { categories, menuItems } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { randomUUID } from "node:crypto";
@@ -37,6 +37,9 @@ export async function updateMenuItem(menuItemId: string, form: FormData) {
     const name = validateName(form.get("name"));
     const price = validatePrice(form.get("unitPrice") ?? form.get("price"));
     const categoryId = await validateCategory(form.get("categoryId") === "none" ? null : form.get("categoryId"), store.id);
+    const category = categoryId
+      ? (await db.query.categories.findFirst({ where: and(eq(categories.id, categoryId), eq(categories.storeId, store.id)) })) ?? null
+      : null;
     let imageUrl = form.get("removeImage") === "true" ? null : item.imageUrl;
     let uploadedPath: string | null = null;
     const file = form.get("image") || form.get("file") || form.get("photo");
@@ -65,7 +68,7 @@ export async function updateMenuItem(menuItemId: string, form: FormData) {
     }
     if (imageUrl !== item.imageUrl) await deleteStorageFile(item.imageUrl, "menu-photos", user.id).catch(console.error);
     revalidatePath("/dashboard/menu");
-    return { success: true as const, data: updated };
+    return { success: true as const, data: { ...updated, category } };
   } catch (error) {
     return { success: false as const, error: error instanceof AccessError ? error.message : "ไม่สามารถแก้ไขเมนูได้",
       status: error instanceof AccessError ? error.status : 500,

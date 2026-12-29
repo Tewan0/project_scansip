@@ -594,3 +594,25 @@ test("bill history can still collect and cancel leftover unpaid orders", async (
     assert.ok(button(tree, "ยกเลิกครั้งที่ 1"), "unpaid leftover orders can be cancelled");
   } finally { page.dispose(); }
 });
+
+test("customer manual refresh button is visible and finger-sized, including after a load error", async () => {
+  let calls = 0;
+  const page = panel("components/customer-session-panel.tsx", "CustomerSessionPanel", props, async () => {
+    calls++;
+    if (calls === 1) return Response.json({ success: false, error: "โหลดไม่สำเร็จ" }, { status: 500 });
+    return Response.json({ success: true, data: { orders: [order], requests: [] } });
+  });
+  try {
+    let tree = await page.ready();
+    const refresh = button(tree, "อัปเดตสถานะ");
+    assert.ok(refresh, "refresh button must be present");
+    assert.doesNotMatch(refresh.props.className ?? "", /\b(hidden|sr-only)\b/);
+    assert.match(refresh.props.className ?? "", /min-h-11/);
+    assert.match(text(tree), /โหลดไม่สำเร็จ/);
+    refresh.props.onClick();
+    await flushReads();
+    tree = page.render();
+    assert.equal(calls, 2);
+    assert.match(text(tree), /#ONE/);
+  } finally { page.dispose(); }
+});

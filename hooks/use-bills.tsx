@@ -14,7 +14,7 @@ const time = (value: string | null) => value ? new Date(value).toLocaleString("t
 // Bill reads (every 8 s) with filters, plus serve / take payment / cancel and their dialogs.
 // `stale` stays true until a read after the last change succeeds, so payment is never taken
 // against an outdated total; each mutation bumps the request version to drop in-flight reads.
-export function useBills({ initialView = "current" }: { initialView?: "current" | "history" } = {}) {
+export function useBills({ initialView = "current", activeOnly = false }: { initialView?: "current" | "history"; activeOnly?: boolean } = {}) {
   const [cancelTarget, setCancelTarget] = useState<{ id: string; number: string; billNumber: string } | null>(null);
   const [cancellationReason, setCancellationReason] = useState("");
   const router = useRouter();
@@ -34,6 +34,7 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
   const [method, setMethod] = useState<PaymentMethod>("cash");
   const [cash, setCash] = useState("");
   const [transferChecked, setTransferChecked] = useState(false);
+  const [transferRef, setTransferRef] = useState("");
   const receivedCents = method === "transfer" ? paymentBill?.unpaidCents ?? 0 : parseBaht(cash);
   const paymentValid = paymentBill && receivedCents !== null && receivedCents >= paymentBill.unpaidCents && (method === "cash" || transferChecked);
   const requestState = useRef({ mounted: false, version: 0, working: false });
@@ -45,7 +46,13 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
     const version = ++state.version;
     pendingRead.current = version;
     try {
-      const search = new URLSearchParams({ view, page: String(page), ...(table ? { table } : {}), ...(date ? { date } : {}) });
+      const search = new URLSearchParams({
+        view,
+        page: String(page),
+        ...(activeOnly && view === "current" ? { scope: "active" } : {}),
+        ...(table ? { table } : {}),
+        ...(date ? { date } : {}),
+      });
       const response = await fetch(`/api/bills?${search}`, { cache: "no-store" });
       const result = await response.json();
       if (!state.mounted || version !== state.version) return;
@@ -59,7 +66,7 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
       if (pendingRead.current === version) pendingRead.current = null;
       if (state.mounted && version === state.version) setLoading(false);
     }
-  }, [view, page, table, date, router]);
+  }, [view, page, table, date, activeOnly, router]);
   useEffect(() => {
     const state = requestState.current; state.mounted = true;
     const initial = setTimeout(() => { setLoading(true); setError(""); setNotice(""); setBills([]); void load(); }, 0);
@@ -74,6 +81,7 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
       const response = await fetch(`/api/bills/${paymentBill.id}/payment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         anchorOrderId: paymentBill.anchorOrderId, expectedOrderIds: paymentBill.unpaidOrderIds, expectedTotalCents: paymentBill.unpaidCents,
         method, receivedCents,
+        ...(method === "transfer" && transferRef.trim() ? { transferRef: transferRef.trim() } : {}),
       }) });
       const result = await response.json();
       if (!state.mounted) return;
@@ -111,7 +119,7 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
     finally { state.working = false; if (state.mounted) setBusy(false); }
   }
 
-  function openPayment(bill: Bill) { setError(""); setMethod("cash"); setCash(""); setTransferChecked(false); setPaymentBill(bill); }
+  function openPayment(bill: Bill) { setError(""); setMethod("cash"); setCash(""); setTransferChecked(false); setTransferRef(""); setPaymentBill(bill); }
   function startCancel(target: CancelTarget) { setError(""); setCancellationReason(""); setCancelTarget(target); }
 
   const dialogs = <>
@@ -144,10 +152,13 @@ export function useBills({ initialView = "current" }: { initialView?: "current" 
           <p>{paymentBill.openedAt ? "เปิดโต๊ะ" : "สั่งครั้งแรก"} {time(paymentBill.openedAt || paymentBill.firstOrderedAt)}</p>
           <p>รับเงินสำหรับ {paymentBill.unpaidOrderIds.length} ออเดอร์ · รวม <strong className="text-xl">฿{formatBaht(paymentBill.unpaidCents)}</strong></p>
           <fieldset disabled={busy} className="space-y-3"><legend className="mb-2 font-medium">ช่องทางรับเงิน</legend>
-            <div className="flex gap-3">{(["cash", "transfer"] as const).map((value) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-lg border px-3"><input type="radio" name="payment-method" value={value} checked={method === value} onChange={() => { setMethod(value); setTransferChecked(false); }} />{value === "cash" ? "เงินสด" : "โอน / พร้อมเพย์"}</label>)}</div>
+            <div className="flex gap-3">{(["cash", "transfer"] as const).map((value) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-lg border px-3"><input type="radio" name="payment-method" value={value} checked={method === value} onChange={() => { setMethod(value); setTransferChecked(false); setTransferRef(""); }} />{value === "cash" ? "เงินสด" : "โอน / พร้อมเพย์"}</label>)}</div>
             {method === "cash" ? <><label className="block">รับเงินสด (บาท)<input aria-label="รับเงินสด (บาท)" inputMode="decimal" value={cash} onChange={(event) => setCash(event.target.value)} placeholder="เช่น 500.00" className="mt-1 min-h-11 w-full rounded-lg border bg-background px-3" /></label>
               <p aria-live="polite">{receivedCents === null ? "กรอกจำนวนเงินไม่เกิน 2 ตำแหน่งทศนิยม" : receivedCents < paymentBill.unpaidCents ? `ยังขาด ฿${formatBaht(paymentBill.unpaidCents - receivedCents)}` : `เงินทอน ฿${formatBaht(receivedCents - paymentBill.unpaidCents)}`}</p></> :
-              <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={transferChecked} onChange={(event) => setTransferChecked(event.target.checked)} />ตรวจสอบเงินเข้าบัญชีร้านตรงตามยอดแล้ว</label>}
+              <div className="space-y-3">
+                <label className="block">เลขอ้างอิงสลิป / ธุรกรรม (ไม่บังคับ — ช่วยกันสลิปซ้ำ)<input aria-label="เลขอ้างอิงการโอน" value={transferRef} maxLength={80} onChange={(event) => setTransferRef(event.target.value)} placeholder="เช่น เลขท้ายสลิปหรือรหัสอ้างอิงธนาคาร" className="mt-1 min-h-11 w-full rounded-lg border bg-background px-3" /></label>
+                <label className="flex min-h-11 items-center gap-2"><input type="checkbox" checked={transferChecked} onChange={(event) => setTransferChecked(event.target.checked)} />ตรวจสอบเงินเข้าบัญชีร้านตรงตามยอดแล้ว</label>
+              </div>}
           </fieldset>
           <p className="text-xs text-muted-foreground">ยอดนี้หักรายการที่รับเงินแล้วและยกเลิกแล้ว หากมีการเปลี่ยนรายการ ระบบจะให้ตรวจยอดใหม่</p>
           {error && <p role="alert" className="text-destructive">{error}</p>}

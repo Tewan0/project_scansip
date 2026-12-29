@@ -1,13 +1,28 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getAccessForUser, AccessError } from "@/lib/auth";
+import { getAccessForUser, AccessError, safeErrorMeta } from "@/lib/auth";
 import { canAccessPath, homeForRole } from "@/lib/permissions";
+import { assertSameOrigin } from "@/lib/request-origin";
+
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
   const pathname = request.nextUrl.pathname;
-  const privateResponse = /^\/(api|auth|owner|dashboard|frontdesk|kitchen|workspace|onboarding)(\/|$)/.test(pathname);
+  const privateResponse = /^\/(api|auth|owner|dashboard|frontdesk|kitchen|workspace|onboarding|r)(\/|$)/.test(pathname);
   if (privateResponse) response.headers.set("Cache-Control", "private, no-store");
+  // Defense-in-depth CSRF check for all mutating API requests before reaching handlers.
+  if (pathname.startsWith("/api/") && !SAFE_METHODS.has(request.method.toUpperCase())) {
+    try {
+      assertSameOrigin(request);
+    } catch (error) {
+      const message = error instanceof AccessError ? error.message : "แหล่งที่มาของคำขอไม่ถูกต้อง";
+      return NextResponse.json({ success: false, error: message }, {
+        status: 403,
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+  }
   // Customer chat authorizes the QR in its route; an owner login cookie is irrelevant.
   // Do not make this request wait for Supabase Auth or a session refresh.
   if (pathname === "/api/customer/chat") return response;
@@ -18,6 +33,7 @@ export async function updateSession(request: NextRequest) {
       setAll(cookies, headers) {
         cookies.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
+        if (privateResponse) response.headers.set("Cache-Control", "private, no-store");
         cookies.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
         Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
       },
@@ -48,7 +64,7 @@ export async function updateSession(request: NextRequest) {
     return response;
   } catch (error) {
     if (error instanceof AccessError) return redirectTo("/access-denied");
-    console.error("Permission lookup failed:", error);
+    console.error("Permission lookup failed:", safeErrorMeta(error));
     const unavailable = new NextResponse("ไม่สามารถตรวจสิทธิ์ได้ กรุณาลองใหม่", { status: 503, headers: { "Cache-Control": "private, no-store" } });
     response.cookies.getAll().forEach((cookie) => unavailable.cookies.set(cookie.name, cookie.value, cookie));
     return unavailable;

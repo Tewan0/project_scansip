@@ -180,3 +180,61 @@ test("failed menu insert retains its image if checking references is unavailable
   assert.deepEqual(f.removed, []);
   assert.doesNotMatch(await response.text(), /private|verification/);
 });
+
+test("updateMenuItem returns the matched category object and clears it when removed", async () => {
+  const f = setup();
+  f.state.menuItems.push({ id: "menu-1", storeId: "shop-a", categoryId: null, name: "Latte", description: null, price: "60.00", imageUrl: null, isAvailable: true });
+  const { updateMenuItem } = f.load("app/actions/menu.ts");
+
+  const withCat = new FormData();
+  withCat.set("name", "Iced Latte"); withCat.set("price", "65"); withCat.set("categoryId", categoryId); withCat.set("isAvailable", "true");
+  const updated = await updateMenuItem("menu-1", withCat);
+  assert.equal(updated.success, true);
+  assert.equal(updated.data.category?.id, categoryId);
+  assert.equal(updated.data.category?.name, "Drinks");
+
+  const withoutCat = new FormData();
+  withoutCat.set("name", "Iced Latte"); withoutCat.set("price", "65"); withoutCat.set("categoryId", "none"); withoutCat.set("isAvailable", "true");
+  const cleared = await updateMenuItem("menu-1", withoutCat);
+  assert.equal(cleared.success, true);
+  assert.equal(cleared.data.category, null);
+});
+
+test("menu management page shows an alert with retry on initial load failure instead of an empty catalog", async () => {
+  const slots = [], effects = []; let cursor = 0, calls = 0;
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [slots[i], v => { slots[i] = typeof v === "function" ? v(slots[i]) : v; }];
+    },
+    useRef(value) { return react.useState(() => ({ current: value }))[0]; },
+    useEffect(fn, deps) {
+      const i = cursor++, old = slots[i];
+      if (!old || deps.some((d, n) => d !== old.deps[n])) { old?.cleanup?.(); slots[i] = { deps }; effects.push(() => { slots[i].cleanup = fn(); }); }
+    },
+  };
+  const ui = names => Object.fromEntries(names.map(name => [name, name]));
+  const f = fixture("owner", {
+    react, "./EditMenuItemModal": { default: "EditMenuItemModal" },
+    "@/hooks/use-confirmation": { useConfirmation: () => ({ confirm: async () => false, confirmationDialog: null }) },
+    "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"]),
+    "@/components/ui/button": ui(["Button"]), "@/components/ui/badge": ui(["Badge"]),
+    "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardDescription", "CardContent", "CardFooter"]),
+    "@/components/ui/input": ui(["Input"]), "@/components/ui/label": ui(["Label"]), "@/components/ui/skeleton": ui(["Skeleton"]),
+  }, {
+    fetch: async () => { calls++; return Response.json({ success: false, error: "โหลดเมนูไม่ได้" }, { status: 500 }); },
+  });
+  const Page = f.load("app/dashboard/menu/page.tsx").default;
+  const render = () => { cursor = 0; return Page(); };
+  render(); effects.splice(0).forEach(fn => fn());
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const tree = render();
+  assert.ok(calls >= 2);
+  const alert = nodes(tree).find(n => n.props?.role === "alert");
+  assert.ok(alert, "must render an error alert");
+  assert.match(text(alert), /โหลดเมนูไม่ได้/);
+  assert.doesNotMatch(text(tree), /ไม่พบรายการอาหารในหมวดนี้/);
+  assert.ok(nodes(tree).find(n => n.type === "Button" && text(n).includes("ลองโหลดอีกครั้ง")));
+  slots.forEach(s => s?.cleanup?.());
+});

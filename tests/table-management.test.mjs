@@ -106,8 +106,16 @@ function fixture({ role = "owner", tableCount = 8 } = {}) {
   dependencies["@/lib/auth"] = loadTs("lib/auth.ts", {
     ...dependencies, "server-only": {}, "@/lib/permissions": loadTs("lib/permissions.ts"),
   });
+  dependencies["@/lib/request-origin"] = loadTs("lib/request-origin.ts", { ...dependencies, "server-only": {} }, { URL });
+  dependencies["@/lib/image-upload"] = loadTs("lib/image-upload.ts");
+  dependencies["@/lib/request-body"] = loadTs("lib/request-body.ts", { ...dependencies, "server-only": {} }, { Request, Response, FormData });
   const route = loadTs("app/api/tables/route.ts", dependencies);
-  return { state, operations, get: route.GET, post: (body) => route.POST({ json: async () => body }) };
+  return {
+    state, operations, get: route.GET,
+    post: (body) => route.POST(new Request("http://localhost/api/tables", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    })),
+  };
 }
 
 test("owner increases table count without touching another store", async () => {

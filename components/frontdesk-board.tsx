@@ -37,7 +37,7 @@ type Entry = { table: TableItem; bill: Bill | null; kind: TableKind; requests: S
 // One screen for the counter iPad: floor grid on the left, the selected table's bill on the right.
 export function FrontdeskBoard() {
   const floor = useFloor();
-  const bills = useBills();
+  const bills = useBills({ activeOnly: true });
   const service = useServiceRequests();
   const { confirm, confirmationDialog } = useConfirmation();
   const [selected, setSelected] = useState<number | null>(null);
@@ -159,7 +159,7 @@ export function FrontdeskBoard() {
         {bill && renderOrders(bill)}
         {bill && bill.payments.length > 0 && <details className="rounded-lg border p-3 text-sm">
           <summary className="min-h-11 cursor-pointer font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary>
-          <ul className="space-y-1 pt-2">{bill.payments.map((payment) => <li key={payment.id}>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {clock(payment.createdAt)}{payment.method === "cash" ? ` · ทอน ฿${formatBaht(payment.changeCents)}` : ""}</li>)}</ul>
+          <ul className="space-y-1 pt-2">{bill.payments.map((payment) => <li key={payment.id}>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {clock(payment.createdAt)}{payment.method === "cash" ? ` · ทอน ฿${formatBaht(payment.changeCents)}` : payment.transferRef ? ` · อ้างอิง ${payment.transferRef}` : ""}</li>)}</ul>
         </details>}
       </div>
       <div className="space-y-2 border-t border-border/60 p-4">

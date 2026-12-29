@@ -7,6 +7,10 @@ import { requireStoreAccess, apiError } from "@/lib/auth";
 import { isValidTableCount, MAX_TABLE_COUNT } from "@/lib/table-settings";
 import { randomBytes } from "node:crypto";
 import { CUSTOMER_QR_LIFETIME_MS, customerQrToken } from "@/lib/customer-qr";
+import { assertSameOrigin } from "@/lib/request-origin";
+import { readLimitedJson, TABLE_BODY_BYTES } from "@/lib/request-body";
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 class TableError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -29,7 +33,7 @@ async function getTableAccess() {
 
 function errorResponse(error: unknown) {
   if (error instanceof TableError) {
-    return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });
   }
   return apiError(error);
 }
@@ -49,9 +53,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
+    assertSameOrigin(req);
     const { store, canManageTables } = await getTableAccess();
-    let body;
-    try { body = await req.json(); } catch { throw new TableError("ข้อมูลคำขอไม่ถูกต้อง", 400); }
+    const body = await readLimitedJson(req, TABLE_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       throw new TableError("ข้อมูลคำขอไม่ถูกต้อง", 400);
     }

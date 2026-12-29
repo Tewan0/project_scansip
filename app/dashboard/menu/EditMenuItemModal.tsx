@@ -139,7 +139,7 @@ export default function EditMenuItemModal({
 
       if (result.success && result.data) {
         setSuccessMessage("บันทึกการแก้ไขเรียบร้อยแล้ว");
-        onSuccess(result.data as MenuItem);
+        onSuccess(result.data);
         onClose();
       } else {
         setErrorMessage(result.error || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");

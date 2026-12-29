@@ -12,6 +12,10 @@ import { createAdminClient } from "@/utils/supabase/admin";
 import { readLimitedForm, readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
+import { assertSameOrigin } from "@/lib/request-origin";
+
+const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
+const MAX_MENU_ITEMS = 500;
 
 export async function GET(req: Request) {
   try {
@@ -19,14 +23,15 @@ export async function GET(req: Request) {
     const store = storeParam ? await getStoreBySlugOrId(storeParam) : (await requireStoreAccess(["owner"])).store;
     if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
     const items = await db.query.menuItems.findMany({
-      where: eq(menuItems.storeId, store.id), with: { category: true }, orderBy: [desc(menuItems.createdAt)],
+      where: eq(menuItems.storeId, store.id), with: { category: true }, orderBy: [desc(menuItems.createdAt)], limit: MAX_MENU_ITEMS,
     });
-    return NextResponse.json({ success: true, data: items });
+    return NextResponse.json({ success: true, data: items }, storeParam ? undefined : { headers: PRIVATE_HEADERS });
   } catch (error) { return apiError(error); }
 }
 
 export async function POST(req: Request) {
   try {
+    assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
     let body: Record<string, unknown>;
     let image: FormDataEntryValue | null = null;
@@ -72,6 +77,6 @@ export async function POST(req: Request) {
       if (uploadedPath && imageUrl) await cleanupFailedMenuUpload(uploadedPath, imageUrl, store.id);
       throw error;
     }
-    return NextResponse.json({ success: true, data: { ...created, category } }, { status: 201 });
+    return NextResponse.json({ success: true, data: { ...created, category } }, { status: 201, headers: PRIVATE_HEADERS });
   } catch (error) { return writeErrorResponse(error); }
 }

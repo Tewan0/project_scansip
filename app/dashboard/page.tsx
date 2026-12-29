@@ -46,6 +46,7 @@ import {
   RefreshCw,
   Armchair,
   ShoppingBag,
+  XCircle,
 } from "lucide-react";
 
 interface RecentOrder {
@@ -442,7 +443,12 @@ export default function DashboardPage() {
                         {order.total}
                       </TableCell>
                       <TableCell className="text-right py-2.5">
-                        {order.statusKey === "preparing" ? (
+                        {order.statusKey === "pending" ? (
+                          <Badge variant="secondary" className="gap-1 text-[10px] text-muted-foreground bg-muted border border-border">
+                            <Clock className="size-2.5" />
+                            {order.status}
+                          </Badge>
+                        ) : order.statusKey === "preparing" ? (
                           <Badge variant="secondary" className="gap-1 text-[10px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
                             <Hourglass className="size-2.5" />
                             {order.status}
@@ -450,6 +456,11 @@ export default function DashboardPage() {
                         ) : order.statusKey === "served" ? (
                           <Badge variant="secondary" className="gap-1 text-[10px] text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800">
                             <CheckCircle2 className="size-2.5" />
+                            {order.status}
+                          </Badge>
+                        ) : order.statusKey === "cancelled" ? (
+                          <Badge variant="secondary" className="gap-1 text-[10px] text-destructive bg-destructive/10 border border-destructive/30">
+                            <XCircle className="size-2.5" />
                             {order.status}
                           </Badge>
                         ) : (
