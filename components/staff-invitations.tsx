@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
+import { publicStoreUrlPrefix } from "@/lib/public-origin";
 
 type Invitation = { id: string; storeId: string; storeName: string; storeSlug: string | null; role: "cashier" | "kitchen" };
 
@@ -61,7 +62,7 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
               <Store className="mt-1 size-5 shrink-0 text-muted-foreground" />
               <div className="min-w-0">
                 <h2 className="font-display break-words text-lg font-semibold">{invitation.storeName}</h2>
-                <p className="mt-1 break-all text-xs text-muted-foreground">project-scansip.vercel.app/r/{invitation.storeSlug || invitation.storeId}</p>
+                <p className="mt-1 break-all text-xs text-muted-foreground">{publicStoreUrlPrefix()}{invitation.storeSlug || invitation.storeId}</p>
                 <p className="mt-2 text-sm">บทบาท: {invitation.role === "cashier" ? "พนักงานหน้าร้าน" : "ครัว"}</p>
               </div>
             </div>

@@ -2,6 +2,8 @@
 "use client";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
+import { publicStoreUrlPrefix } from "@/lib/public-origin";
+import { formatStoreSlug } from "@/lib/slug";
 
 import { useState, useTransition, useEffect, useRef } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -115,15 +117,7 @@ export default function OwnerOnboardingPage() {
     }
   };
 
-  // Helper to format slug from input string
-  const formatSlug = (input: string) => {
-    return input
-      .trim()
-      .toLowerCase()
-      .replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 100);
-  };
+  const formatSlug = formatStoreSlug;
 
   // Auto-generate slug as store name changes if not manually edited
   const handleStoreNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -330,7 +324,7 @@ export default function OwnerOnboardingPage() {
                   }`}
                 >
                   <span className="text-xs text-muted-foreground font-mono select-none shrink-0">
-                    project-scansip.vercel.app/r/
+                    {publicStoreUrlPrefix()}
                   </span>
                   <input
                     type="text"

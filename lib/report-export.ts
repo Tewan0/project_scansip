@@ -1,3 +1,4 @@
+import { centsToBahtNumber } from "@/lib/money";
 import type { ReceiptReport } from "@/lib/receipt-report";
 
 export function csvCell(value: string | number): string {
@@ -11,14 +12,18 @@ export function reportCsv(data: {
   range: string;
   receipts?: ReceiptReport;
   dailySales: { dateStr: string; day: string; rawAmount: number }[];
-  topItems: { name: string; qty: number; revenue: string }[];
+  topItems: { name: string; qty: number; revenueCents?: number; revenue: string }[];
 }): string {
   const monthly = data.range === "3m";
   const rows: (string | number)[][] = [
     monthly ? ["เดือนที่สั่ง", "ยอดขายตามวันที่สั่ง (รวมที่ยังไม่ชำระ)"] : ["วันที่สั่ง", "วัน", "ยอดขายตามวันที่สั่ง (รวมที่ยังไม่ชำระ)"],
     ...data.dailySales.map(d => monthly ? [d.dateStr, d.rawAmount] : [d.dateStr, d.day, d.rawAmount]),
     [], ["เมนูยอดนิยม", "จำนวนขายได้", "รายได้รวม"],
-    ...data.topItems.map(i => [i.name, i.qty, Number(i.revenue.replace(/[฿,]/g, ""))]),
+    ...data.topItems.map(i => [
+      i.name,
+      i.qty,
+      typeof i.revenueCents === "number" ? centsToBahtNumber(i.revenueCents) : Number(i.revenue.replace(/[฿,]/g, "")),
+    ]),
   ];
   if (data.receipts) {
     const amounts = (value: ReceiptReport | ReceiptReport["periods"][number]) =>

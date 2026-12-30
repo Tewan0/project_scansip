@@ -1,11 +1,20 @@
+import "server-only";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
 
-// Connection string for Supabase PostgreSQL
+// Connection string for Supabase PostgreSQL (Transaction Pooler port 6543 in runtime).
 const connectionString = process.env.DATABASE_URL || "";
 
-// In Next.js development (HMR), prevent creating new connection pools on each reload
+// Keep per-instance pools compact so serverless concurrency does not exhaust Supavisor limits.
+function resolvePoolMax() {
+  const raw = process.env.DB_POOL_MAX?.trim();
+  const parsed = raw && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 20) return parsed;
+  return 5;
+}
+
+// Reuse the same pool across module re-evaluations in both development HMR and production runtimes.
 const globalForDb = globalThis as unknown as {
   conn?: postgres.Sql;
   db?: ReturnType<typeof drizzle<typeof schema>>;
@@ -15,18 +24,14 @@ const client =
   globalForDb.conn ??
   postgres(connectionString, {
     prepare: false,
-    max: process.env.NODE_ENV === "production" ? 10 : 5,
+    max: resolvePoolMax(),
     idle_timeout: 20,
     connect_timeout: 10,
   });
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.conn = client;
-}
+globalForDb.conn = client;
 
 export const db = globalForDb.db ?? drizzle(client, { schema });
+globalForDb.db = db;
 
-if (process.env.NODE_ENV !== "production") {
-  globalForDb.db = db;
-}
 export * from "./schema";

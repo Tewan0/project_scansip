@@ -104,7 +104,11 @@ export const tables = pgTable("tables", {
   qrExpiresAt: timestamp("qr_expires_at", { withTimezone: true }),
   sessionStartedAt: timestamp("session_started_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [unique("tables_store_number_unique").on(table.storeId, table.tableNumber)]).enableRLS();
+}, (table) => [
+  unique("tables_store_number_unique").on(table.storeId, table.tableNumber),
+  index("tables_current_qr_token_idx").on(table.currentQrToken).where(sql`${table.currentQrToken} is not null`),
+  index("tables_current_session_token_idx").on(table.currentSessionToken).where(sql`${table.currentSessionToken} is not null`),
+]).enableRLS();
 
 // Each receipt records one atomic payment, including later top-ups in the same round.
 export const billPayments = pgTable("bill_payments", {
@@ -162,6 +166,9 @@ export const orders = pgTable("orders", {
 }, (order) => [
   index("orders_payment_id_idx").on(order.paymentId),
   index("orders_table_id_idx").on(order.tableId),
+  index("orders_store_created_at_idx").on(order.storeId, order.createdAt),
+  index("orders_store_status_idx").on(order.storeId, order.status),
+  index("orders_store_session_token_idx").on(order.storeId, order.sessionToken).where(sql`${order.sessionToken} is not null`),
   uniqueIndex("orders_request_key_unique").on(order.storeId, order.tableNumber, order.sessionToken, order.requestKey),
 ]).enableRLS();
 

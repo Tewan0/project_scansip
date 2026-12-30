@@ -4,12 +4,12 @@ import { categories } from "@/db/schema";
 import { asc, eq } from "drizzle-orm";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { validateName } from "@/lib/menu-validation";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, CATEGORY_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, CATEGORY_WRITE_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
 
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_CATEGORIES = 200;
 
 export async function GET(req: Request) {

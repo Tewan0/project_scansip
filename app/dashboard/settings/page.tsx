@@ -1,6 +1,8 @@
 "use client";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
+import { publicStoreUrlPrefix } from "@/lib/public-origin";
+import { formatStoreSlug } from "@/lib/slug";
 
 import { useState, useEffect, useRef } from "react";
 
@@ -66,14 +68,7 @@ export default function SettingsPage() {
   const [loadAttempt, setLoadAttempt] = useState(0);
   const busy = useRef(false);
 
-  const formatSlug = (input: string) => {
-    return input
-      .trim()
-      .toLowerCase()
-      .replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 100);
-  };
+  const formatSlug = formatStoreSlug;
 
   useEffect(() => {
     const fetchStore = async () => {
@@ -408,7 +403,7 @@ export default function SettingsPage() {
               </div>
               <div className="flex items-center gap-2">
                 <div className="flex flex-wrap items-center gap-y-2 w-full min-w-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
-                  <span className="text-muted-foreground select-none">project-scansip.vercel.app/r/</span>
+                  <span className="text-muted-foreground select-none">{publicStoreUrlPrefix()}</span>
                   <input
                     id="store-slug"
                     type="text"

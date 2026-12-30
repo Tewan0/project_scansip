@@ -1,5 +1,7 @@
 import "server-only";
-import { AccessError } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
+import { UUID_RE } from "@/lib/http";
+import { formatStoreSlug } from "@/lib/slug";
 
 export function validateStoreSettings(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new AccessError("ข้อมูลตั้งค่าร้านไม่ถูกต้อง", 400);
@@ -11,10 +13,10 @@ export function validateStoreSettings(input: unknown) {
   }
   if (body.slug !== undefined) {
     if (typeof body.slug !== "string" || body.slug.length > 100) throw new AccessError("URL ร้านต้องยาวไม่เกิน 100 ตัวอักษร", 400);
-    const slug = body.slug.trim().toLowerCase().replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "");
+    const slug = formatStoreSlug(body.slug);
     if (!slug) throw new AccessError("กรุณาระบุ URL ร้าน", 400);
     // Reserve the internal store ID namespace, including normalized uppercase input.
-    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(slug)) {
+    if (UUID_RE.test(slug)) {
       throw new AccessError("URL ร้านไม่สามารถใช้รูปแบบรหัส UUID ได้ กรุณาใช้ชื่อร้านหรือคำอื่น", 400);
     }
     values.slug = slug;
@@ -54,8 +56,7 @@ export function validateStoreOnboarding(input: unknown) {
   const name = fields.name!;
   let rawSlug = body.slug;
   if (rawSlug === undefined || (typeof rawSlug === "string" && !rawSlug.trim())) {
-    rawSlug = name.toLowerCase().replace(/[^\u0E00-\u0E7Fa-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "")
-      || "store-" + Math.random().toString(36).substring(2, 7);
+    rawSlug = formatStoreSlug(name) || "store-" + Math.random().toString(36).substring(2, 7);
   }
   // Validate after generation as well, so every stored slug fits customer routes.
   const slug = validateStoreSettings({ slug: rawSlug }).slug!;

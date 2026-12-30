@@ -1,8 +1,9 @@
 import "server-only";
-import { createAdminClient } from "./admin";
-import { AccessError } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
+import { removeStoragePaths, type StorageBucket } from "@/utils/supabase/storage-io";
+export { uploadStorageFile, removeStoragePaths, listAllStorageEntries, type StorageBucket, type StorageListEntry } from "@/utils/supabase/storage-io";
 
-export function extractStoragePath(url: string | null | undefined, bucket = "restaurant-logos") {
+export function extractStoragePath(url: string | null | undefined, bucket: StorageBucket = "restaurant-logos") {
   if (!url) return null;
   try {
     const parsed = new URL(url);
@@ -15,7 +16,7 @@ export function extractStoragePath(url: string | null | undefined, bucket = "res
   } catch { return null; }
 }
 
-export function validateImageUrl(value: unknown, bucket: string, ownerId: string, existing?: string | null) {
+export function validateImageUrl(value: unknown, bucket: StorageBucket, ownerId: string, existing?: string | null) {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value !== "string") throw new AccessError("รูปภาพไม่ถูกต้อง", 400);
   if (value === existing) return value;
@@ -24,11 +25,15 @@ export function validateImageUrl(value: unknown, bucket: string, ownerId: string
   return value;
 }
 
-export async function deleteStorageFile(url: string | null | undefined, bucket: string, ownerId: string) {
+export async function deleteStorageFile(url: string | null | undefined, bucket: StorageBucket, ownerId: string) {
   const path = extractStoragePath(url, bucket);
   // Legacy shared folders are retained: never delete a path supplied by another store.
   if (!path?.startsWith(ownerId + "/")) return false;
-  const { error } = await createAdminClient().storage.from(bucket).remove([path]);
-  if (error) console.error("Storage cleanup failed:", error.message);
-  return !error;
+  try {
+    await removeStoragePaths(bucket, [path]);
+    return true;
+  } catch (error) {
+    console.error("Storage cleanup failed:", error instanceof Error ? error.message : String(error));
+    return false;
+  }
 }

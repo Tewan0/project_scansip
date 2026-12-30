@@ -1,10 +1,41 @@
+import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { getAccessForUser, AccessError, safeErrorMeta } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
+import { getAccessForUser, safeErrorMeta } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { canAccessPath, homeForRole } from "@/lib/permissions";
 import { assertSameOrigin } from "@/lib/request-origin";
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+// Known API routes handle their own auth/cookie refresh (via requireUser/cookies())
+// or authenticate via QR Bearer token / CRON_SECRET rather than browser session cookies.
+const SELF_AUTH_API_EXACT = new Set([
+  "/api/customer/chat",
+  "/api/customer/session",
+  "/api/customer/requests",
+  "/api/tables/validate",
+  "/api/tables",
+  "/api/bills",
+  "/api/orders",
+  "/api/service-requests",
+  "/api/dashboard/stats",
+  "/api/reports",
+  "/api/menu",
+  "/api/categories",
+  "/api/staff",
+  "/api/staff/invitations",
+  "/api/store",
+  "/api/upload",
+  "/api/internal/reconcile-storage",
+]);
+const SELF_AUTH_API_PATTERN =
+  /^\/api\/(?:bills\/[^/]+\/payment|orders\/[^/]+|menu\/[^/]+|service-requests\/[^/]+|staff\/[^/]+)$/;
+
+function isSelfAuthApi(pathname: string) {
+  return SELF_AUTH_API_EXACT.has(pathname) || SELF_AUTH_API_PATTERN.test(pathname);
+}
 
 export async function updateSession(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -19,14 +50,28 @@ export async function updateSession(request: NextRequest) {
       const message = error instanceof AccessError ? error.message : "แหล่งที่มาของคำขอไม่ถูกต้อง";
       return NextResponse.json({ success: false, error: message }, {
         status: 403,
-        headers: { "Cache-Control": "private, no-store" },
+        headers: PRIVATE_HEADERS,
       });
     }
   }
-  // Customer chat authorizes the QR in its route; an owner login cookie is irrelevant.
-  // Do not make this request wait for Supabase Auth or a session refresh.
-  if (pathname === "/api/customer/chat") return response;
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) return response;
+  // Skip redundant Supabase Auth calls on known self-authenticating API routes
+  // (customer QR endpoints, internal cron, and staff REST routes that refresh cookies in their handlers).
+  if (isSelfAuthApi(pathname)) return response;
+
+  const login = pathname === "/owner/login";
+  const protectedPath = ["/owner", "/dashboard", "/frontdesk", "/kitchen", "/workspace", "/onboarding"]
+    .some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+    if (protectedPath) {
+      return new NextResponse("ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน", {
+        status: 503,
+        headers: PRIVATE_HEADERS,
+      });
+    }
+    return response;
+  }
+
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
     cookies: {
       getAll: () => request.cookies.getAll(),
@@ -40,9 +85,7 @@ export async function updateSession(request: NextRequest) {
     },
   });
   const { data: { user } } = await supabase.auth.getUser();
-  const login = pathname === "/owner/login";
-  const protectedPath = ["/owner", "/dashboard", "/frontdesk", "/kitchen", "/workspace", "/onboarding"]
-    .some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
+
   function redirectTo(target: string) {
     const url = request.nextUrl.clone(); url.pathname = target; url.search = "";
     const redirected = NextResponse.redirect(url);
@@ -65,7 +108,7 @@ export async function updateSession(request: NextRequest) {
   } catch (error) {
     if (error instanceof AccessError) return redirectTo("/access-denied");
     console.error("Permission lookup failed:", safeErrorMeta(error));
-    const unavailable = new NextResponse("ไม่สามารถตรวจสิทธิ์ได้ กรุณาลองใหม่", { status: 503, headers: { "Cache-Control": "private, no-store" } });
+    const unavailable = new NextResponse("ไม่สามารถตรวจสิทธิ์ได้ กรุณาลองใหม่", { status: 503, headers: PRIVATE_HEADERS });
     response.cookies.getAll().forEach((cookie) => unavailable.cookies.set(cookie.name, cookie.value, cookie));
     return unavailable;
   }

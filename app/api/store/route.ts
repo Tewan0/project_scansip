@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { stores } from "@/db/schema";
-import { eq } from "drizzle-orm";
-import { requireStoreAccess, requireUser, getAccessForUser, AccessError, apiError, safeErrorMeta, pgErrorCode } from "@/lib/auth";
-import { createStoreOnboarding } from "@/app/actions/owner-auth";
+import { AccessError } from "@/lib/access-error";
+import { requireStoreAccess, requireUser, apiError, safeErrorMeta, pgErrorCode } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { validateStoreSettings } from "@/lib/store-validation";
+import { createStoreForUser } from "@/lib/services/store";
 import { deleteStorageFile, validateImageUrl } from "@/utils/supabase/storage";
+import { getStoreBySlugOrId } from "@/utils/store";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STORE_BODY_BYTES } from "@/lib/request-body";
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 function ownerStoreView(store: typeof stores.$inferSelect) {
   return {
@@ -33,7 +34,6 @@ export async function GET(req: Request) {
     const storeParam = searchParams.get("store");
 
     if (storeParam) {
-      const { getStoreBySlugOrId } = await import("@/utils/store");
       const foundStore = await getStoreBySlugOrId(storeParam);
       if (!foundStore) {
         return NextResponse.json({ success: false, error: "Store not found" }, { status: 404, headers: PRIVATE_HEADERS });
@@ -64,14 +64,12 @@ export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
     const user = await requireUser();
-    const access = await getAccessForUser(user);
-    if (access && access.role !== "owner") throw new AccessError("บัญชีพนักงานไม่สามารถสร้างร้านได้");
-    if (access) return NextResponse.json({ success: true, data: ownerStoreView(access.store) }, { headers: PRIVATE_HEADERS });
     const body = await readLimitedJson(req, STORE_BODY_BYTES);
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
-    const result = await createStoreOnboarding({ name: body.name, slug: body.slug || "", promptpayNumber: body.promptPayNumber, openingTime: body.openingTime, closingTime: body.closingTime, logoUrl: body.logoUrl });
-    if (!result.success || !result.store) throw new AccessError(result.error || "สร้างร้านไม่สำเร็จ", 400);
-    return NextResponse.json({ success: true, data: ownerStoreView(result.store) }, { status: 201, headers: PRIVATE_HEADERS });
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
+    }
+    const created = await createStoreForUser(user, body);
+    return NextResponse.json({ success: true, data: ownerStoreView(created) }, { status: 201, headers: PRIVATE_HEADERS });
   } catch (error) { return apiError(error); }
 }
 

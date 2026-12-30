@@ -1,3 +1,5 @@
+import { bangkokDateKey, bangkokMonthKey } from "@/lib/bangkok-time";
+
 export type ReceiptPeriod = {
   dateStr: string;
   cashCents: number;
@@ -17,8 +19,7 @@ export function summarizeReceipts(payments: Payment[], periods: Period[], monthl
   }]));
   const totals = { cashCents: 0, transferCents: 0, totalCents: 0, paymentCount: 0 };
   for (const payment of payments) {
-    const thaiDate = new Date(payment.createdAt.getTime() + 7 * 60 * 60 * 1000).toISOString();
-    const bucket = buckets.get(thaiDate.slice(0, monthly ? 7 : 10));
+    const bucket = buckets.get(monthly ? bangkokMonthKey(payment.createdAt) : bangkokDateKey(payment.createdAt));
     if (!bucket) continue;
     // One payment may cover multiple orders. Count the receipt once, using the
     // amount retained by the shop (cash tender minus change), never receivedCents.

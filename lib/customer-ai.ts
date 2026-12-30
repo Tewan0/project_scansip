@@ -1,6 +1,7 @@
 import "server-only";
 import { setTimeout as delay } from "node:timers/promises";
-import { AccessError } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
+import { bahtToCents } from "@/lib/money";
 
 type AiErrorCode = "AI_TIMEOUT" | "AI_NETWORK" | "AI_RATE_LIMIT" | "AI_PROVIDER_HTTP" | "AI_INVALID_RESPONSE";
 export class CustomerAiError extends AccessError {
@@ -24,7 +25,7 @@ export function validateMessages(input: unknown): ChatMessage[] {
 type Recommendation = { id: string; name: string; price: string; quantity: number };
 
 function setTotalCents(recommendations: Recommendation[]) {
-  return recommendations.reduce((sum, item) => sum + Math.round(Number(item.price) * 100) * item.quantity, 0);
+  return recommendations.reduce((sum, item) => sum + bahtToCents(item.price) * item.quantity, 0);
 }
 
 function formatBahtAmount(cents: number) {

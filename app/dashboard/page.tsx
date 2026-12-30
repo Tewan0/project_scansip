@@ -53,10 +53,11 @@ interface RecentOrder {
   id: string;
   tableNumber: number | null;
   time: string;
+  totalCents?: number;
   total: string;
   status: string;
   statusKey: string;
-  statusClass: string;
+  needsServing?: boolean;
   createdAt: string;
 }
 

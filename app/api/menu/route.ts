@@ -1,20 +1,21 @@
-import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { menuItems, categories } from "@/db/schema";
-import { and, desc, eq } from "drizzle-orm";
 import { getStoreBySlugOrId } from "@/utils/store";
-import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
+import { requireStoreAccess, apiError } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
+import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { validateCategory, validateDescription, validateName, validatePrice } from "@/lib/menu-validation";
 import { validateImageUrl } from "@/utils/supabase/storage";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { uploadStorageFile } from "@/utils/supabase/storage-io";
 import { readLimitedForm, readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
 import { assertSameOrigin } from "@/lib/request-origin";
 
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_MENU_ITEMS = 500;
 
 export async function GET(req: Request) {
@@ -58,11 +59,12 @@ export async function POST(req: Request) {
       await reserveUploadQuota(user.id);
       const validated = await validateImageUpload(image);
       const path = `${user.id}/${randomUUID()}.${validated.extension}`;
-      const storage = createAdminClient().storage.from("menu-photos");
-      const { error } = await storage.upload(path, validated.bytes, { contentType: validated.file.type, upsert: false });
-      if (error) throw new AccessError("อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง", 503);
+      try {
+        imageUrl = await uploadStorageFile("menu-photos", path, validated.bytes, validated.file.type);
+      } catch {
+        throw new AccessError("อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง", 503);
+      }
       uploadedPath = path;
-      imageUrl = storage.getPublicUrl(path).data.publicUrl;
     }
     let created;
     try {

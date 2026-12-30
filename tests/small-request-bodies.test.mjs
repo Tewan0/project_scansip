@@ -5,7 +5,7 @@ import { fixture } from "./helpers.mjs";
 const limit = 8 * 1024;
 function setup(endpoint, role = "owner") {
   const removed = [];
-  const f = fixture(role, { "./admin": { createAdminClient: () => ({ storage: { from: bucket => ({
+  const f = fixture(role, { "@/utils/supabase/admin": { createAdminClient: () => ({ storage: { from: bucket => ({
     async remove(paths) { removed.push({ bucket, paths: Array.from(paths) }); return { error: null }; },
   }) } }) } }, { process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://storage.example" } } });
   f.state.tables.push({ id: "table-a", storeId: "shop-a", tableNumber: 1, status: "occupied", currentSessionToken: "round-a", sessionStartedAt: new Date() });

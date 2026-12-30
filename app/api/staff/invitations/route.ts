@@ -1,18 +1,17 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { AccessError, requireUser } from "@/lib/auth";
+import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { acceptStaffInvitation, declineStaffInvitation } from "@/lib/staff-invitations";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, INVITATION_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, INVITATION_WRITE_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
 
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
-
 async function readInput(req: Request) {
   assertSameOrigin(req);
   const body = await readLimitedJson(req, INVITATION_BODY_BYTES);
   if (!body || typeof body !== "object" || Array.isArray(body) ||
-    typeof body.invitationId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.invitationId)) {
+    typeof body.invitationId !== "string" || !UUID_RE.test(body.invitationId)) {
     throw new AccessError("ข้อมูลคำเชิญไม่ถูกต้อง", 400);
   }
   return body;

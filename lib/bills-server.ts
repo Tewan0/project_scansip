@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import type { Bill } from "@/lib/billing";
+import { bahtToCents } from "@/lib/money";
 import { needsServing } from "@/lib/payments";
 
 type OrderRow = {
@@ -44,7 +45,7 @@ export function buildBills(rows: OrderRow[], tables: TableRow[]): Bill[] {
       totalAmount: order.totalAmount, customerNote: order.customerNote, createdAt: order.createdAt.toISOString(),
       servingRequired: order.servingRequired === true, deliveredAt: order.deliveredAt?.toISOString() ?? null, items: [] });
     if (order.status === "cancelled") continue;
-    const cents = Math.round(Number(order.totalAmount) * 100);
+    const cents = bahtToCents(order.totalAmount);
     if (order.paymentStatus === "refunded") {
       bill.refundedCents += cents;
       continue;

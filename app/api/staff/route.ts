@@ -3,11 +3,11 @@ import { db } from "@/db";
 import { staff, stores } from "@/db/schema";
 import { eq, desc, and, sql } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STAFF_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, STAFF_WRITE_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
 
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 const MAX_STAFF_ROWS = 200;
 
 function staffView(row: typeof staff.$inferSelect) {

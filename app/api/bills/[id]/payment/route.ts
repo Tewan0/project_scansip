@@ -5,10 +5,10 @@ import { billPayments, orders, stores, tables } from "@/db/schema";
 import { requireStoreAccess, AccessError, apiError, pgErrorCode } from "@/lib/auth";
 import { billIdentity } from "@/lib/bills-server";
 import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
+import { bahtToCents } from "@/lib/money";
+import { PRIVATE_HEADERS, LOOSE_UUID_RE } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, PAYMENT_BODY_BYTES } from "@/lib/request-body";
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 function parseTransferRef(raw: unknown, method: string): string | null {
   if (raw === undefined || raw === null || raw === "") return null;
@@ -28,7 +28,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     const { store, user } = await requireStoreAccess(["owner", "cashier"]);
     const { id } = await params;
     const body = await readLimitedJson(req, PAYMENT_BODY_BYTES);
-    if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !/^[0-9a-f-]{36}$/i.test(body.anchorOrderId) ||
+    if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !LOOSE_UUID_RE.test(body.anchorOrderId) ||
       !Number.isSafeInteger(body.expectedTotalCents) || body.expectedTotalCents < 0 ||
       !Array.isArray(body.expectedOrderIds) || !body.expectedOrderIds.length || body.expectedOrderIds.length > 10000 ||
       body.expectedOrderIds.some((value: unknown) => typeof value !== "string") || new Set(body.expectedOrderIds).size !== body.expectedOrderIds.length) {
@@ -57,7 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       const round = anchor.sessionToken ? and(eq(orders.sessionToken, anchor.sessionToken), anchor.tableNumber === null ? isNull(orders.tableNumber) : eq(orders.tableNumber, anchor.tableNumber)) : eq(orders.id, anchor.id);
       const tickets = await tx.select().from(orders).where(and(eq(orders.storeId, store.id), round)).orderBy(asc(orders.id)).for("update");
       const unpaid = tickets.filter((order) => order.status !== "cancelled" && order.paymentStatus === "unpaid");
-      const amount = unpaid.reduce((sum, order) => sum + Math.round(Number(order.totalAmount) * 100), 0);
+      const amount = unpaid.reduce((sum, order) => sum + bahtToCents(order.totalAmount), 0);
       const expected = new Set<string>(body.expectedOrderIds);
       if (!unpaid.length || unpaid.length !== expected.size || unpaid.some((order) => !expected.has(order.id)) || amount !== body.expectedTotalCents) {
         throw new AccessError("รายการหรือยอดบิลเปลี่ยนแล้ว กรุณาตรวจยอดล่าสุดและยืนยันรับเงินอีกครั้ง", 409);

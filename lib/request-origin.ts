@@ -1,5 +1,5 @@
 import "server-only";
-import { AccessError } from "@/lib/auth";
+import { AccessError } from "@/lib/access-error";
 
 // Derive the expected browser-facing origin from the Host header (falling back
 // to request.url when Host is absent in unit tests). Never trust arbitrary

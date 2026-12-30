@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR } from "@/lib/menu-fields";
+import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 
@@ -21,7 +21,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { updateMenuItem } from "@/app/actions/menu";
-import type { Category, MenuItem } from "./page";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 
 interface EditMenuItemModalProps {

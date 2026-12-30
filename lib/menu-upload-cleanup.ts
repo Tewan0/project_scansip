@@ -2,7 +2,7 @@ import "server-only";
 import { db } from "@/db";
 import { menuItems } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
-import { createAdminClient } from "@/utils/supabase/admin";
+import { removeStoragePaths } from "@/utils/supabase/storage-io";
 
 // Only clean a new upload after a successful read confirms no menu references it.
 // A failed/ambiguous commit or verification outage must never delete a live image.
@@ -12,11 +12,9 @@ export async function cleanupFailedMenuUpload(path: string, imageUrl: string, st
       where: and(eq(menuItems.storeId, storeId), eq(menuItems.imageUrl, imageUrl)),
     });
     if (referenced) return;
-    const { error } = await createAdminClient().storage.from("menu-photos").remove([path]);
-    if (error) console.error("Failed menu upload cleanup failed:", error);
+    await removeStoragePaths("menu-photos", [path]);
   } catch (error) {
     // Keep the original save error and retain the file when verification is uncertain.
     console.error("Failed menu upload retained:", error);
   }
 }
-

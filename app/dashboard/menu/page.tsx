@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 "use client";
 
-import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR } from "@/lib/menu-fields";
+import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 
@@ -36,23 +36,6 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { useConfirmation } from "@/hooks/use-confirmation";
-
-export interface Category {
-  id: string;
-  name: string;
-  sortOrder: number | null;
-}
-
-export interface MenuItem {
-  id: string;
-  name: string;
-  description: string | null;
-  price: string | number;
-  imageUrl: string | null;
-  isAvailable: boolean;
-  categoryId: string | null;
-  category?: Category | null;
-}
 
 export default function MenuManagementPage() {
   const { confirm, confirmationDialog } = useConfirmation();

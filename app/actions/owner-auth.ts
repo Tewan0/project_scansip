@@ -4,13 +4,12 @@ import { createClient } from "@/utils/supabase/server";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { db } from "@/db";
-import { stores, staff, categories } from "@/db/schema";
+import { stores } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { requireUser, getAccessForUser, AccessError, safeErrorMeta, pgErrorCode } from "@/lib/auth";
-import { DEFAULT_STORE_CATEGORIES } from "@/utils/store";
-import { validateImageUrl } from "@/utils/supabase/storage";
-import { lockAccount } from "@/lib/account-lock";
-import { validateStoreOnboarding, validateStoreSettings } from "@/lib/store-validation";
+import { AccessError } from "@/lib/access-error";
+import { safeErrorMeta } from "@/lib/auth";
+import { validateStoreSettings } from "@/lib/store-validation";
+import { AlreadyOwnsStoreError, createStoreForUser } from "@/lib/services/store";
 
 export interface CreateStoreInput {
   name: string;
@@ -83,16 +82,6 @@ export async function signInWithGoogleOwner() {
 }
 
 /**
- * Queries current owner store details via Drizzle ORM based on auth.uid()
- */
-export async function getCurrentOwnerStore() {
-  const user = await requireUser();
-  const access = await getAccessForUser(user);
-  if (access && access.role !== "owner") throw new AccessError("เฉพาะเจ้าของร้านเท่านั้น");
-  return { user, store: access?.store ?? null, staffRole: access ? "เจ้าของร้าน" : null };
-}
-
-/**
  * Checks if a store URL slug is available
  */
 export async function checkSlugAvailability(slug: string) {
@@ -108,13 +97,17 @@ export async function checkSlugAvailability(slug: string) {
     return { available: existing.length === 0, slug: cleanSlug };
   } catch (error) {
     console.error("checkSlugAvailability error:", safeErrorMeta(error));
-    return { available: false, error: error instanceof AccessError ? error.message : "ไม่สามารถตรวจสอบ URL ได้ กรุณาลองใหม่", slug: typeof slug === "string" ? slug : "" };
+    return {
+      available: false,
+      error: error instanceof AccessError ? error.message : "ไม่สามารถตรวจสอบ URL ได้ กรุณาลองใหม่",
+      slug: typeof slug === "string" ? slug : "",
+    };
   }
 }
 
 /**
- * Server action handling store creation form at /owner/onboarding
- * Validates input, inserts store & owner staff record using pure Drizzle ORM
+ * Server action handling store creation form at /owner/onboarding.
+ * Delegates domain validation and transaction ownership to lib/services/store.ts.
  */
 export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
   try {
@@ -131,78 +124,8 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
       };
     }
 
-    const access = await getAccessForUser(user);
-    if (access && access.role !== "owner") throw new AccessError("บัญชีพนักงานไม่สามารถสร้างร้านได้");
-
     const input = data instanceof FormData ? Object.fromEntries(data.entries()) : data;
-    const { name, slug, promptPayNumber, openingTime, closingTime, logoUrl: rawLogoUrl } = validateStoreOnboarding(input);
-    const logoUrl = validateImageUrl(rawLogoUrl, "restaurant-logos", user.id);
-
-    // Check if user already owns a store
-    const existingUserStores = await db
-      .select({ id: stores.id })
-      .from(stores)
-      .where(eq(stores.ownerId, user.id))
-      .limit(1);
-
-    if (existingUserStores.length > 0) {
-      return {
-        success: false,
-        error: "คุณได้สร้างร้านค้าไปแล้ว กำลังนำทางสู่แดชบอร์ด...",
-        redirectUrl: "/dashboard",
-      };
-    }
-
-    // Validate uniqueness of slug
-    const existingSlug = await db
-      .select({ id: stores.id })
-      .from(stores)
-      .where(eq(stores.slug, slug))
-      .limit(1);
-
-    if (existingSlug.length > 0) {
-      return {
-        success: false,
-        error: `URL Slug "${slug}" มีร้านอื่นใช้งานแล้ว โปรดเลือกชื่อ URL ใหม่`,
-      };
-    }
-
-    const newStore = await db.transaction(async (tx) => {
-    // Serialize store creation with accepting a staff invitation for this account.
-    await lockAccount(tx, user.id);
-    if (await getAccessForUser(user, tx)) throw new AccessError("บัญชีนี้มีร้านหรือสิทธิ์พนักงานแล้ว กรุณาโหลดหน้าใหม่", 409);
-    const [newStore] = await tx
-      .insert(stores)
-      .values({
-        ownerId: user.id,
-        name,
-        slug,
-        logoUrl: logoUrl?.trim() || null,
-        promptPayNumber,
-        openingTime,
-        closingTime,
-        currency: "THB",
-      })
-      .returning();
-
-    // Automatically insert initial staff record setting role = 'owner'
-    const ownerEmail = user.email || `${user.id.slice(0, 8)}@owner.scansip.com`;
-    const ownerName =
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      (user.email ? user.email.split("@")[0] : "เจ้าของร้าน");
-
-    await tx.insert(staff).values({
-      storeId: newStore.id,
-      userId: user.id,
-      email: ownerEmail,
-      name: ownerName,
-      role: "owner",
-    });
-
-    await tx.insert(categories).values(DEFAULT_STORE_CATEGORIES.map((c) => ({ ...c, storeId: newStore.id })));
-    return newStore;
-    });
+    const newStore = await createStoreForUser(user, input);
 
     return {
       success: true,
@@ -210,10 +133,14 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
       redirectUrl: "/dashboard",
     };
   } catch (error: unknown) {
-    console.error("createStoreOnboarding error:", safeErrorMeta(error));
-    if (pgErrorCode(error) === "23505") {
-      return { success: false, error: "URL ร้านนี้มีผู้ใช้งานแล้ว หรือบัญชีนี้มีร้านค้าอยู่แล้ว กรุณาตรวจสอบใหม่" };
+    if (error instanceof AlreadyOwnsStoreError) {
+      return {
+        success: false,
+        error: error.message,
+        redirectUrl: "/dashboard",
+      };
     }
+    console.error("createStoreOnboarding error:", safeErrorMeta(error));
     const message = error instanceof AccessError ? error.message : "ไม่สามารถสร้างร้านได้ กรุณาลองใหม่อีกครั้ง";
     return { success: false, error: message };
   }

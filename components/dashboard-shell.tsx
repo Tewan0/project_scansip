@@ -50,20 +50,27 @@ const navItems = [
   { name: "ตั้งค่าร้านค้า", href: "/dashboard/settings", icon: Settings },
 ];
 
+export interface DashboardShellProps {
+  children: React.ReactNode;
+  initialStore?: { name: string; logoUrl: string | null };
+  initialUser?: { name: string; email: string; avatarUrl?: string };
+}
+
 export default function DashboardLayout({
   children,
-}: {
-  children: React.ReactNode;
-}) {
+  initialStore,
+  initialUser,
+}: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [currentUser, setCurrentUser] = useState<{
     name: string;
     email: string;
     avatarUrl?: string;
-  } | null>(null);
+  } | null>(initialUser ?? null);
 
   useEffect(() => {
+    if (initialUser) return;
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
       if (data?.user) {
@@ -80,12 +87,13 @@ export default function DashboardLayout({
         });
       }
     });
-  }, []);
+  }, [initialUser]);
 
-  const [storeName, setStoreName] = useState<string>("แดชบอร์ดเจ้าของร้าน");
-  const [storeLogoUrl, setStoreLogoUrl] = useState<string | null>(null);
+  const [storeName, setStoreName] = useState<string>(initialStore?.name || "แดชบอร์ดเจ้าของร้าน");
+  const [storeLogoUrl, setStoreLogoUrl] = useState<string | null>(initialStore?.logoUrl ?? null);
 
   useEffect(() => {
+    if (initialStore) return;
     let cancelled = false;
     fetch("/api/store", { cache: "no-store" })
       .then(async (res) => {
@@ -109,7 +117,7 @@ export default function DashboardLayout({
         console.error("Failed to load store summary:", err);
       });
     return () => { cancelled = true; };
-  }, [router]);
+  }, [initialStore, router]);
 
   // Determine current page title
   const currentItem = navItems.find((item) => {

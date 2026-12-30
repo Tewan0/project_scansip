@@ -5,14 +5,14 @@ import { and, eq, or } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
 import { canAdvanceItem, aggregateCookingStatus, type CookingStatus } from "@/lib/permissions";
 import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
+import { bahtToCents } from "@/lib/money";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { billIdentity } from "@/lib/bills-server";
 import { assertCustomerQr, customerError } from "@/lib/customer-session";
 import { customerQrProblem } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, ORDER_PATCH_BODY_BYTES } from "@/lib/request-body";
 type Params = { params: Promise<{ id: string }> };
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export async function GET(req: Request, { params }: Params) {
   try {
@@ -127,7 +127,7 @@ export async function PATCH(req: Request, { params }: Params) {
       let paymentId: string | undefined;
       if (body.paymentStatus === "paid" && order.paymentStatus !== "paid") {
         // Keep bill_payments ledger reconciled even when settling legacy (servingRequired=false) orders.
-        const amountCents = Math.round(Number(order.totalAmount) * 100);
+        const amountCents = bahtToCents(order.totalAmount);
         if (!Number.isSafeInteger(amountCents) || amountCents < 0 || amountCents > MAX_PAYMENT_CENTS) {
           throw new AccessError("ยอดชำระไม่ถูกต้อง", 400);
         }

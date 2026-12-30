@@ -1,14 +1,14 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { AccessError } from "@/lib/access-error";
+import { requireUser, getAccessForUser, apiError } from "@/lib/auth";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
 import { checkBodyHeaders, readLimitedForm, readLimitedJson, UPLOAD_BODY_BYTES, UPLOAD_DELETE_BODY_BYTES } from "@/lib/request-body";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
-import { requireUser, getAccessForUser, AccessError, apiError } from "@/lib/auth";
-import { createAdminClient } from "@/utils/supabase/admin";
 import { deleteStorageFile, extractStoragePath } from "@/utils/supabase/storage";
+import { uploadStorageFile, type StorageBucket } from "@/utils/supabase/storage-io";
 import { assertSameOrigin } from "@/lib/request-origin";
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export async function POST(req: Request) {
   try {
@@ -26,14 +26,12 @@ export async function POST(req: Request) {
     if ((access && access.role !== "owner") || (!access && bucket !== "restaurant-logos")) throw new AccessError("คุณไม่มีสิทธิ์อัปโหลดรูปภาพ");
     const { file, bytes, extension } = await validateImageUpload(form.get("file"));
     const path = `${user.id}/${randomUUID()}.${extension}`;
-    const client = createAdminClient();
-    const { error } = await client.storage.from(bucket).upload(path, bytes, { contentType: file.type, upsert: false });
-    if (error) throw error;
+    const url = await uploadStorageFile(bucket as StorageBucket, path, bytes, file.type);
     // Deletion happens only after saving the record or an explicit authorized DELETE.
-    const { data } = client.storage.from(bucket).getPublicUrl(path);
-    return NextResponse.json({ success: true, url: data.publicUrl, path }, { headers: PRIVATE_HEADERS });
+    return NextResponse.json({ success: true, url, path }, { headers: PRIVATE_HEADERS });
   } catch (error) { return writeErrorResponse(error); }
 }
+
 export async function DELETE(req: Request) {
   try {
     assertSameOrigin(req);

@@ -3,14 +3,14 @@ import { db } from "@/db";
 import { orders, stores, tables, serviceRequests } from "@/db/schema";
 import { and, asc, eq, gt, inArray, isNull, ne, or } from "drizzle-orm";
 import { needsServing } from "@/lib/payments";
+import { bahtToCents } from "@/lib/money";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { requireStoreAccess, apiError } from "@/lib/auth";
 import { isValidTableCount, MAX_TABLE_COUNT } from "@/lib/table-settings";
 import { randomBytes } from "node:crypto";
 import { CUSTOMER_QR_LIFETIME_MS, customerQrToken } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, TABLE_BODY_BYTES } from "@/lib/request-body";
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 class TableError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -150,7 +150,7 @@ export async function POST(req: Request) {
         const unpaid = outstanding.filter((order) => order.paymentStatus === "unpaid");
         const unfinished = outstanding.filter((order) => ["pending", "preparing"].includes(order.status));
         const unserved = outstanding.filter((order) => order.status === "served" && needsServing(order));
-        const amount = unpaid.reduce((sum, order) => sum + Math.round(Number(order.totalAmount) * 100), 0) / 100;
+        const amount = unpaid.reduce((sum, order) => sum + bahtToCents(order.totalAmount), 0) / 100;
         const reasons = [unpaid.length ? `ยังไม่ได้บันทึกรับเงิน ${unpaid.length} ออเดอร์ รวม ฿${amount.toFixed(2)} กรุณาไปที่ “ตรวจออเดอร์ / รับเงิน”` : "",
           unfinished.length ? `มีอาหารที่ยังทำไม่เสร็จ ${unfinished.length} ออเดอร์ กรุณาให้ครัวอัปเดตสถานะ` : "",
           unserved.length ? `ยังไม่ยืนยันเสิร์ฟ ${unserved.length} ออเดอร์ กรุณากด “เสิร์ฟแล้ว” ในหน้าบิล` : ""].filter(Boolean);

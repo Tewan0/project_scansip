@@ -1,4 +1,5 @@
 import type { CookingStatus } from "@/lib/permissions";
+export { formatBaht } from "@/lib/money";
 
 export type BillOrder = {
   cancelledBy: string | null; cancelledByLabel: string | null; cancelledAt: string | null; cancellationReason: string | null;
@@ -17,4 +18,3 @@ export type Bill = {
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   pending: "รอทำ", preparing: "กำลังทำ", served: "ทำเสร็จแล้ว", completed: "ปิดออเดอร์แล้ว", cancelled: "ยกเลิกแล้ว",
 };
-export const formatBaht = (cents: number) => (cents / 100).toFixed(2);

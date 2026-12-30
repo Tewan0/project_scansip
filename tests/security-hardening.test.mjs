@@ -148,11 +148,13 @@ test("SFND-04: middleware preserves Cache-Control: private, no-store even when s
   );
 
   const { updateSession } = f.load("utils/supabase/middleware.ts");
-  for (const pathname of ["/dashboard", "/api/orders", "/r/cafe-a/table/1"]) {
+  for (const pathname of ["/dashboard", "/frontdesk", "/r/cafe-a/table/1"]) {
     const res = await updateSession(new NextRequest("http://localhost" + pathname));
     assert.equal(res.headers.get("cache-control"), "private, no-store", pathname);
     assert.equal(res.cookies.get("sb-test")?.value, "refreshed", pathname);
   }
+  const apiRes = await updateSession(new NextRequest("http://localhost/api/orders"));
+  assert.equal(apiRes.headers.get("cache-control"), "private, no-store", "/api/orders");
 });
 
 test("SFND-05: cross-origin Origin and Sec-Fetch-Site headers are rejected on mutating API routes and middleware", async () => {

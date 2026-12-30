@@ -7,10 +7,9 @@ import { db } from "@/db";
 import { staff, stores } from "@/db/schema";
 import { createClient } from "@/utils/supabase/server";
 import { homeForRole, type StaffRole } from "@/lib/permissions";
-
-export class AccessError extends Error {
-  constructor(message: string, public status = 403) { super(message); }
-}
+import { AccessError } from "@/lib/access-error";
+import { PRIVATE_HEADERS } from "@/lib/http";
+export { AccessError };
 
 export type StoreAccess = { user: User; store: typeof stores.$inferSelect; role: StaffRole };
 
@@ -60,8 +59,6 @@ export async function requirePageAccess(allowed: readonly StaffRole[]) {
   if (!allowed.includes(access.role)) redirect(homeForRole(access.role));
   return access;
 }
-
-const PRIVATE_HEADERS = { "Cache-Control": "private, no-store" };
 
 export function pgErrorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;

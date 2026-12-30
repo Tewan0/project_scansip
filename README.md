@@ -35,25 +35,27 @@ ScanSip is a full-stack web app that runs a restaurant's whole table cycle: the 
 | Layer | Tools |
 | --- | --- |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
-| Backend | Next.js Route Handlers (REST API) and Server Actions |
-| Database | PostgreSQL on Supabase, Drizzle ORM, 14 versioned SQL migrations |
-| Auth & storage | Supabase Auth (Google OAuth), Supabase Storage |
+| Backend | Next.js Route Handlers (REST API), Server Actions, and `lib/services/` domain layer |
+| Database | PostgreSQL on Supabase, Drizzle ORM, 16 journaled SQL migrations (`0000`–`0015`) |
+| Auth & storage | Supabase Auth (Google OAuth), Supabase Storage (via `utils/supabase/storage-io.ts` + daily orphan cron) |
 | AI | Google Gemini API with structured outputs |
-| Testing | Node.js test runner, 435 automated tests |
-| CI | GitHub Actions: type check, lint (zero warnings) and tests on every push |
-| Hosting | Vercel |
+| Testing | Node.js test runner, 44 test suites (465 automated tests) |
+| CI | GitHub Actions: type check, lint (zero warnings), tests, production build, and CodeQL |
+| Hosting | Vercel (with daily cron in `vercel.json`) |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    C[Customer phone<br/>QR page] -->|REST| API
-    K[Kitchen screen] -->|REST| API
-    F[Front desk] -->|REST| API
-    O[Owner dashboard] -->|Server Actions| API
-    API[Next.js API<br/>auth + role checks] -->|Drizzle ORM| DB[(PostgreSQL<br/>Supabase)]
-    API --> ST[Supabase Storage<br/>menu images]
-    API --> AI[Gemini API]
+    C["Customer phone (QR page)"] -->|REST| Proxy["proxy.ts (CSRF + page auth)"]
+    K["Kitchen screen"] -->|REST| Proxy
+    F["Front desk"] -->|REST| Proxy
+    O["Owner dashboard"] -->|REST & Server Actions| Proxy
+    Proxy --> Routes["Route Handlers & Server Actions"]
+    Routes --> Svc["lib/services & domain libs"]
+    Svc -->|Drizzle ORM| DB[("PostgreSQL (Supabase)")]
+    Svc -->|Storage adapter| ST["Supabase Storage (menu images)"]
+    Svc --> AI["Gemini API"]
 ```
 
 Every read and write goes through the server. Row Level Security is on for all tables and direct Data API access is revoked, so the browser can never query the database by itself. Each API route checks the signed-in user's role and store before touching data.
@@ -80,7 +82,7 @@ git clone https://github.com/Tewan0/project_scansip.git
 cd project_scansip
 npm ci
 cp .env.example .env.local   # fill in your Supabase and Gemini keys
-npm run db:push              # create the schema in an empty database
+npm run db:migrate           # apply versioned SQL migrations (or db:push for throwaway dev DB)
 npm run dev
 ```
 
@@ -93,6 +95,9 @@ Open http://localhost:3000.
 | `DATABASE_URL` | PostgreSQL connection string used by Drizzle |
 | `GEMINI_AI_API_KEY` | Optional. Without it the AI assistant reports it is unavailable and ordering still works |
 | `CHAT_DAILY_STORE_LIMIT` | Optional. AI questions per store per day (default 100) |
+| `APP_ORIGIN`, `NEXT_PUBLIC_APP_ORIGIN` | Optional. Canonical OAuth origin and public display origin for store links |
+| `DB_POOL_MAX` | Optional. Per-instance PostgreSQL pool size in serverless environments (1–20, default 5) |
+| `CRON_SECRET` | Optional. Bearer secret for `/api/internal/reconcile-storage` daily orphan cleanup |
 
 ## Scripts
 
@@ -103,6 +108,7 @@ Open http://localhost:3000.
 | `npm run lint` | Run ESLint |
 | `npm run build` | Production build |
 | `npm run db:generate` | Generate a migration from `db/schema.ts` |
+| `npm run db:migrate` | Apply journaled SQL migrations (`drizzle/meta/_journal.json`) |
 | `npm run db:studio` | Open Drizzle Studio |
 
 ## Project structure
@@ -124,3 +130,4 @@ docs/         design notes and guides (Thai)
 - [QR expiry](docs/customer-qr-expiry.md)
 - [Order and upload limits](docs/write-abuse-protection.md)
 - [Security maintenance](docs/security-maintenance.md)
+- [ADR-001: Domain services & migrations](docs/adr/0001-domain-services-and-migrations.md)

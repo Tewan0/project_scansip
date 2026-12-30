@@ -10,6 +10,8 @@ import { assertCustomerQr } from "@/lib/customer-session";
 import { readLimitedJson, ORDER_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, ORDER_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
 import { MAX_PAYMENT_CENTS } from "@/lib/payments";
+import { bahtToCents } from "@/lib/money";
+import { PRIVATE_HEADERS, UUID_V4_RE, LOOSE_UUID_RE } from "@/lib/http";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 export async function GET() {
@@ -41,13 +43,13 @@ export async function POST(req: Request) {
     if (!body || typeof body !== "object") throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
     const { tableNumber, sessionToken, items } = body;
     const requestKey = body.requestId;
-    if (requestKey !== undefined && (typeof requestKey !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestKey))) throw new AccessError("รหัสส่งออเดอร์ไม่ถูกต้อง", 400);
+    if (requestKey !== undefined && (typeof requestKey !== "string" || !UUID_V4_RE.test(requestKey))) throw new AccessError("รหัสส่งออเดอร์ไม่ถูกต้อง", 400);
     if (!Number.isInteger(tableNumber) || tableNumber < 1 || tableNumber > MAX_LEGACY_TABLE_NUMBER ||
       typeof sessionToken !== "string" || !sessionToken || typeof (body.storeSlug || body.storeId) !== "string") {
       throw new AccessError("กรุณาสแกน QR Code ของรอบโต๊ะปัจจุบันก่อนสั่งอาหาร", 403);
     }
     if (!Array.isArray(items) || !items.length || items.length > 50 || items.some((item) =>
-      !item || typeof item.menuItemId !== "string" || !/^[0-9a-f-]{36}$/i.test(item.menuItemId) ||
+      !item || typeof item.menuItemId !== "string" || !LOOSE_UUID_RE.test(item.menuItemId) ||
       !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99 ||
       (item.specialInstruction != null && (typeof item.specialInstruction !== "string" || item.specialInstruction.length > 300))
     )) throw new AccessError("รายการอาหารหรือจำนวนไม่ถูกต้อง", 400);
@@ -81,7 +83,7 @@ export async function POST(req: Request) {
         if (!product || !product.isAvailable) throw new AccessError("บางเมนูไม่มีในร้านหรือหมดแล้ว กรุณาเลือกใหม่", 400);
         return { menuItemId: product.id, menuName: product.name, unitPrice: product.price, quantity: item.quantity as number, specialInstruction: item.specialInstruction?.trim() || null };
       });
-      const cents = lines.reduce((sum, line) => sum + Math.round(Number(line.unitPrice) * 100) * line.quantity, 0);
+      const cents = lines.reduce((sum, line) => sum + bahtToCents(line.unitPrice) * line.quantity, 0);
       if (cents > MAX_PAYMENT_CENTS) throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนดที่ระบบรับชำระได้", 400);
       // Keep cumulative unpaid balance for this table round within MAX_PAYMENT_CENTS
       // so the bill can always be settled and the table closed.
@@ -92,7 +94,7 @@ export async function POST(req: Request) {
         ne(orders.status, "cancelled"),
         eq(orders.paymentStatus, "unpaid"),
       ));
-      const existingUnpaidCents = roundUnpaid.reduce((sum, row) => sum + Math.round(Number(row.totalAmount) * 100), 0);
+      const existingUnpaidCents = roundUnpaid.reduce((sum, row) => sum + bahtToCents(row.totalAmount), 0);
       if (existingUnpaidCents + cents > MAX_PAYMENT_CENTS) {
         throw new AccessError("ยอดค้างชำระของรอบโต๊ะเกินเพดานที่ระบบรับชำระได้ กรุณาชำระบิลก่อนสั่งเพิ่ม", 400);
       }
@@ -105,9 +107,9 @@ export async function POST(req: Request) {
       const saved = await tx.insert(orderItems).values(lines.map((line) => ({ ...line, orderId: order.id }))).returning();
       return { ...order, cancelledBy: undefined, cancelledByLabel: undefined, cancelledAt: undefined, cancellationReason: undefined, items: saved, sessionToken: undefined, requestKey: undefined, requestHash: undefined };
     });
-    return NextResponse.json({ success: true, data }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ success: true, data }, { status: 201, headers: PRIVATE_HEADERS });
   } catch (error) {
-    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
+    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403, headers: PRIVATE_HEADERS });
     return writeErrorResponse(error);
   }
 }
