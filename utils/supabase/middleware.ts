@@ -3,6 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { AccessError } from "@/lib/access-error";
 import { getAccessForUser, safeErrorMeta } from "@/lib/auth";
+import { getSupabasePublicEnv } from "@/lib/env";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { canAccessPath, homeForRole } from "@/lib/permissions";
 import { assertSameOrigin } from "@/lib/request-origin";
@@ -28,6 +29,7 @@ const SELF_AUTH_API_EXACT = new Set([
   "/api/staff/invitations",
   "/api/store",
   "/api/upload",
+  "/api/health",
   "/api/internal/reconcile-storage",
 ]);
 const SELF_AUTH_API_PATTERN =
@@ -62,7 +64,8 @@ export async function updateSession(request: NextRequest) {
   const protectedPath = ["/owner", "/dashboard", "/frontdesk", "/kitchen", "/workspace", "/onboarding"]
     .some((prefix) => pathname === prefix || pathname.startsWith(prefix + "/"));
 
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+  const supabaseEnv = getSupabasePublicEnv();
+  if (!supabaseEnv) {
     if (protectedPath) {
       return new NextResponse("ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน", {
         status: 503,
@@ -72,7 +75,7 @@ export async function updateSession(request: NextRequest) {
     return response;
   }
 
-  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+  const supabase = createServerClient(supabaseEnv.url, supabaseEnv.anonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(cookies, headers) {

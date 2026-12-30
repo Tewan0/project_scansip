@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { getAccessForUser, AccessError, safeErrorMeta } from "@/lib/auth";
+import { getSupabasePublicEnv } from "@/lib/env";
+import { PRIVATE_HEADERS } from "@/lib/http";
 import { homeForRole } from "@/lib/permissions";
 
 export async function GET(request: NextRequest) {
@@ -18,7 +20,14 @@ export async function GET(request: NextRequest) {
     return result;
   }
   if (!code) return finish("/owner/login?error=ไม่สามารถเข้าสู่ระบบได้");
-  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+  const supabaseEnv = getSupabasePublicEnv();
+  if (!supabaseEnv) {
+    return new NextResponse("ระบบยืนยันตัวตนยังไม่พร้อมใช้งาน", {
+      status: 503,
+      headers: PRIVATE_HEADERS,
+    });
+  }
+  const supabase = createServerClient(supabaseEnv.url, supabaseEnv.anonKey, {
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(cookies, headers) {

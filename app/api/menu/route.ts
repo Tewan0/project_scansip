@@ -6,6 +6,7 @@ import { menuItems, categories } from "@/db/schema";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { AccessError } from "@/lib/access-error";
 import { requireStoreAccess, apiError } from "@/lib/auth";
+import { createRequestContext } from "@/lib/observability";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { validateCategory, validateDescription, validateName, validatePrice } from "@/lib/menu-validation";
@@ -19,6 +20,7 @@ import { assertSameOrigin } from "@/lib/request-origin";
 const MAX_MENU_ITEMS = 500;
 
 export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/menu");
   try {
     const storeParam = new URL(req.url).searchParams.get("store");
     const store = storeParam ? await getStoreBySlugOrId(storeParam) : (await requireStoreAccess(["owner"])).store;
@@ -27,10 +29,11 @@ export async function GET(req: Request) {
       where: eq(menuItems.storeId, store.id), with: { category: true }, orderBy: [desc(menuItems.createdAt)], limit: MAX_MENU_ITEMS,
     });
     return NextResponse.json({ success: true, data: items }, storeParam ? undefined : { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }
 
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/menu");
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
@@ -80,5 +83,5 @@ export async function POST(req: Request) {
       throw error;
     }
     return NextResponse.json({ success: true, data: { ...created, category } }, { status: 201, headers: PRIVATE_HEADERS });
-  } catch (error) { return writeErrorResponse(error); }
+  } catch (error) { return writeErrorResponse(error, ctx); }
 }

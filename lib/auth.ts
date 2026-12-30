@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import type { User } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
@@ -9,6 +10,7 @@ import { createClient } from "@/utils/supabase/server";
 import { homeForRole, type StaffRole } from "@/lib/permissions";
 import { AccessError } from "@/lib/access-error";
 import { PRIVATE_HEADERS } from "@/lib/http";
+import { logStructured, type ApiLogContext } from "@/lib/observability";
 export { AccessError };
 
 export type StoreAccess = { user: User; store: typeof stores.$inferSelect; role: StaffRole };
@@ -77,16 +79,25 @@ export function safeErrorMeta(error: unknown) {
   return code ? { name, code } : { name };
 }
 
-export function apiError(error: unknown) {
+export function apiError(error: unknown, ctx?: Partial<ApiLogContext>) {
+  const requestId = ctx?.requestId ?? randomUUID();
+  const headers = { ...PRIVATE_HEADERS, "X-Request-Id": requestId };
   if (error instanceof AccessError) {
-    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers });
   }
   if (error instanceof SyntaxError) {
-    return NextResponse.json({ success: false, error: "ข้อมูลคำขอไม่ถูกต้อง" }, { status: 400, headers: PRIVATE_HEADERS });
+    return NextResponse.json({ success: false, error: "ข้อมูลคำขอไม่ถูกต้อง" }, { status: 400, headers });
   }
   if (pgErrorCode(error) === "22P02") {
-    return NextResponse.json({ success: false, error: "รหัสอ้างอิงไม่ถูกต้อง" }, { status: 400, headers: PRIVATE_HEADERS });
+    return NextResponse.json({ success: false, error: "รหัสอ้างอิงไม่ถูกต้อง" }, { status: 400, headers });
   }
-  console.error("Request failed:", safeErrorMeta(error));
-  return NextResponse.json({ success: false, error: "ไม่สามารถทำรายการได้ กรุณาลองใหม่" }, { status: 500, headers: PRIVATE_HEADERS });
+  logStructured("error", "api.request_failed", {
+    requestId,
+    route: ctx?.route ?? "unknown",
+    method: ctx?.method ?? "unknown",
+    status: 500,
+    elapsedMs: typeof ctx?.startedAt === "number" ? Math.max(0, Date.now() - ctx.startedAt) : undefined,
+    ...safeErrorMeta(error),
+  });
+  return NextResponse.json({ success: false, error: "ไม่สามารถทำรายการได้ กรุณาลองใหม่" }, { status: 500, headers });
 }

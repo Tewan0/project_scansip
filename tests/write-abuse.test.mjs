@@ -119,24 +119,24 @@ test("order payload cap still accepts 50 lines with maximum Thai notes", async (
 
 test("upload attempts share account quota across buckets and cannot spoof identity", async () => {
   const f = setupUpload();
-  for (let i = 0; i < 10; i++) assert.equal((await f.post(upload(i % 2 ? "restaurant-logos" : "menu-photos"))).status, 200);
+  for (let i = 0; i < 10; i++) assert.equal((await f.post(upload(i % 2 ? "restaurant-logos" : "menu-photos"))).status, 201);
   const req = upload(); req.headers.set("x-forwarded-for", "9.9.9.9"); req.headers.set("x-user-id", "someone-else");
   const denied = await f.post(req); assert.equal(denied.status, 429);
   assert.ok(Number(denied.headers.get("retry-after")) > 0); assert.equal(f.calls.length, 10);
   assert.equal(f.state.chatRateLimits.length, 2);
   assert.ok(f.calls.every(call => call.path.startsWith("owner/") && call.options.upsert === false));
   f.context.user = { ...f.context.user, id: "owner-b" };
-  assert.equal((await f.post(upload())).status, 200);
+  assert.equal((await f.post(upload())).status, 201);
 });
 
 test("onboarding has lower upload limits, permits only logos and cannot reset quota by becoming owner", async () => {
   const f = setupUpload("new-user");
   assert.equal((await f.post(upload())).status, 403);
-  for (let i = 0; i < 2; i++) assert.equal((await f.post(upload("restaurant-logos"))).status, 200);
+  for (let i = 0; i < 2; i++) assert.equal((await f.post(upload("restaurant-logos"))).status, 201);
   assert.equal((await f.post(upload("restaurant-logos"))).status, 429);
   assert.equal(f.calls.length, 2);
   f.state.stores.push({ id: "new-store", ownerId: "new-user", slug: "new" });
-  assert.equal((await f.post(upload())).status, 200);
+  assert.equal((await f.post(upload())).status, 201);
   assert.ok(f.state.chatRateLimits.every(row => row.count === 4));
 });
 
@@ -151,7 +151,7 @@ test("upload daily cap survives minute rollover and module reload, without block
     assert.equal(f.calls.length, 1);
     assert.equal(f.state.chatRateLimits.find(row => row.id.endsWith(":60000")).count, 1);
     daily.windowKey = String(Date.now() - 86_400_001);
-    assert.equal((await f.post(upload("restaurant-logos"))).status, 200);
+    assert.equal((await f.post(upload("restaurant-logos"))).status, 201);
     assert.equal(f.state.chatRateLimits.length, 2);
     assert.ok(f.state.chatRateLimits.every(row => row.count === 1));
   }
@@ -182,7 +182,7 @@ test("malformed multipart and failed Storage attempts consume quota without retu
   const f = setupUpload("owner", true);
   const malformed = new Request("http://localhost", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=wrong" }, body: "broken" });
   assert.equal((await f.post(malformed)).status, 400);
-  const failure = await f.post(upload()); assert.equal(failure.status, 500); assert.equal((await failure.json()).url, undefined);
+  const failure = await f.post(upload()); assert.equal(failure.status, 503); assert.equal((await failure.json()).url, undefined);
   assert.ok(f.state.chatRateLimits.every(row => row.count === 2));
   for (let i = 0; i < 8; i++) await f.post(upload());
   assert.equal((await f.post(upload())).status, 429); assert.equal(f.calls.length, 9);
@@ -208,6 +208,6 @@ test("exhausted or unavailable upload quota never reads the body or contacts Sto
 
 test("upload accepts a file at the existing 4 MiB boundary with multipart overhead", async () => {
   const f = setupUpload();
-  assert.equal((await f.post(upload("menu-photos", 4 * 1024 * 1024))).status, 200);
+  assert.equal((await f.post(upload("menu-photos", 4 * 1024 * 1024))).status, 201);
   assert.equal(f.calls[0].size, 4 * 1024 * 1024);
 });

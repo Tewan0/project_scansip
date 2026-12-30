@@ -9,20 +9,28 @@ const root = path.resolve(import.meta.dirname, "..");
 export function fixture(role = "owner", overrides = {}, globals = {}) {
   const tableNames = ["stores", "staff", "tables", "orders", "orderItems", "menuItems", "categories", "serviceRequests", "billPayments", "chatRateLimits"];
   const schema = Object.fromEntries(tableNames.map((name) => [name, Object.fromEntries([
-    ...["id", "storeId", "ownerId", "userId", "email", "role", "orderId", "tableId", "tableNumber", "sessionToken", "currentSessionToken", "currentQrToken", "qrExpiresAt", "sessionStartedAt", "status", "kind", "paymentStatus", "totalAmount", "createdAt", "slug", "logoUrl", "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl", "price", "isAvailable", "requestKey", "categoryId"].map((key) => [key, { key }]), ["tableName", name],
+    ...["id", "storeId", "ownerId", "userId", "email", "role", "orderId", "tableId", "tableNumber", "sessionToken", "currentSessionToken", "currentQrToken", "qrExpiresAt", "sessionStartedAt", "status", "kind", "paymentStatus", "totalAmount", "createdAt", "slug", "logoUrl", "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl", "price", "isAvailable", "requestKey", "categoryId", "lastUsedAt", "windowKey", "count"].map((key) => [key, { key }]), ["tableName", name],
   ])]));
   const state = { stores: [{ id: "shop-a", ownerId: "owner", slug: "cafe-a" }, { id: "shop-b", ownerId: "owner-b", slug: "cafe-b" }],
     staff: ["cashier", "kitchen"].includes(role) ? [{ id: "member-a", storeId: "shop-a", role, userId: role, email: "staff@example.com" }] : [],
     tables: [], orders: [], orderItems: [], menuItems: [], categories: [], serviceRequests: [], billPayments: [], chatRateLimits: [],
   };
   const context = { user: role === "anonymous" ? null : { id: role, email: "STAFF@example.com", email_confirmed_at: "2026-01-01", is_anonymous: false }, state, writes: [] };
+  const compareValues = (left, right) => {
+    if (left == null || right == null) return null;
+    const rightIsDate = typeof right?.getTime === "function";
+    const leftIsDate = left instanceof Date;
+    const a = leftIsDate ? left.getTime() : rightIsDate ? new Date(left).getTime() : left;
+    const b = rightIsDate ? right.getTime() : leftIsDate ? new Date(right).getTime() : right;
+    return [a, b];
+  };
   const orm = {
     eq: (column, value) => row => row[column.key] === value,
     ne: (column, value) => row => row[column.key] !== value,
     isNull: column => row => row[column.key] == null,
-    lt: (column, value) => row => (typeof value?.getTime === "function" ? new Date(row[column.key]).getTime() : row[column.key]) < value,
-    gt: (column, value) => row => row[column.key] > value,
-    gte: (column, value) => row => (typeof value?.getTime === "function" ? new Date(row[column.key]).getTime() : row[column.key]) >= value,
+    lt: (column, value) => row => { const pair = compareValues(row[column.key], value); return pair !== null && pair[0] < pair[1]; },
+    gt: (column, value) => row => { const pair = compareValues(row[column.key], value); return pair !== null && pair[0] > pair[1]; },
+    gte: (column, value) => row => { const pair = compareValues(row[column.key], value); return pair !== null && pair[0] >= pair[1]; },
     inArray: (column, values) => row => values.includes(row[column.key]),
     and: (...predicates) => row => predicates.filter(Boolean).every(fn => fn(row)),
     or: (...predicates) => row => predicates.filter(Boolean).some(fn => fn(row)),
@@ -31,7 +39,8 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
       ? { accountLock: column } : row => row[column.key]?.trim().toLowerCase() === value,
   };
   let nextId = 1;
-  function database(data) {
+  let txQueue = Promise.resolve();
+  function database(data, inTransaction = false) {
     function rows(name, predicate = () => true, withItems = false) {
       return data[name].filter(predicate).map(row => structuredClone(withItems ? { ...row, items: data.orderItems.filter(item => item.orderId === row.id) } : row));
     }
@@ -71,7 +80,18 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
         const execute = () => { context.writes.push(["delete", table.tableName]); const targets = rows(table.tableName, predicate); data[table.tableName] = data[table.tableName].filter(row => !predicate(row)); return targets; };
         return { returning: async () => execute(), then: (resolve, reject) => Promise.resolve(execute()).then(resolve, reject) };
       } }; },
-      async transaction(fn) { const draft = structuredClone(data); const result = await fn(database(draft)); Object.assign(data, draft); return result; },
+      transaction(fn) {
+        const run = async () => {
+          const draft = structuredClone(data);
+          const result = await fn(database(draft, true));
+          Object.assign(data, draft);
+          return result;
+        };
+        if (inTransaction) return run();
+        const result = txQueue.then(run, run);
+        txQueue = result.then(() => undefined, () => undefined);
+        return result;
+      },
     };
   }
   const db = database(state), cache = new Map();

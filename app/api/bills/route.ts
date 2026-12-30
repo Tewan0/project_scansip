@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, tables, billPayments } from "@/db/schema";
 import { requireStoreAccess, AccessError, apiError } from "@/lib/auth";
+import { createRequestContext } from "@/lib/observability";
 import { billIdentity, buildBills, buildBillIndex } from "@/lib/bills-server";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
@@ -15,6 +16,7 @@ function isValidIsoDate(value: string) {
 }
 
 export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/bills");
   try {
     const { store } = await requireStoreAccess(["owner", "cashier"]);
     const search = new URL(req.url).searchParams;
@@ -66,8 +68,8 @@ export async function GET(req: Request) {
     const currentCount = bills.filter((bill) => bill.current).length;
     const historyCount = bills.length - currentCount;
     const filtered = bills.filter((bill) => bill.current === (view === "current"));
-    const pageCount = Math.max(1, Math.ceil(filtered.length / 20)), currentPage = Math.min(page, pageCount);
-    const selected = filtered.slice((currentPage - 1) * 20, currentPage * 20);
+    const pageCount = Math.max(1, Math.ceil(filtered.length / 20));
+    const selected = filtered.slice((page - 1) * 20, page * 20);
     const selectedIds = new Set(selected.map((bill) => bill.id));
     // Fetch complete orders for every selected round (not just order IDs within the
     // 10k index window) so a bill sitting on the index boundary is never truncated mid-bill.
@@ -93,18 +95,45 @@ export async function GET(req: Request) {
       where: and(eq(orders.storeId, store.id), detailPredicates.length === 1 ? detailPredicates[0] : or(...detailPredicates)),
     }) : [];
     const data = buildBills(detailed, floor).filter((bill) => selectedIds.has(bill.id));
-    const payments = data.length ? await db.query.billPayments.findMany({ where: and(eq(billPayments.storeId, store.id), inArray(billPayments.billId, data.map((bill) => bill.id))) }) : [];
-    for (const bill of data) bill.payments = payments.filter((payment) => payment.billId === bill.id)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .map(({ id, method, amountCents, receivedCents, changeCents, transferRef, createdAt }) => ({
-        id, method, amountCents, receivedCents, changeCents,
-        transferRef: transferRef ?? null,
-        createdAt: createdAt.toISOString(),
-      }));
     const detailOrderIds = detailed.map((order) => order.id);
-    const items = detailOrderIds.length ? await db.query.orderItems.findMany({ where: inArray(orderItems.orderId, detailOrderIds) }) : [];
-    for (const bill of data) for (const order of bill.orders) order.items = items.filter((item) => item.orderId === order.id).map(({ id, menuName, quantity, unitPrice, specialInstruction, status }) => ({ id, menuName, quantity, unitPrice, specialInstruction, status }));
+    const [payments, items] = await Promise.all([
+      data.length
+        ? db.query.billPayments.findMany({ where: and(eq(billPayments.storeId, store.id), inArray(billPayments.billId, data.map((bill) => bill.id))) })
+        : Promise.resolve([] as (typeof billPayments.$inferSelect)[]),
+      detailOrderIds.length
+        ? db.query.orderItems.findMany({ where: inArray(orderItems.orderId, detailOrderIds) })
+        : Promise.resolve([] as (typeof orderItems.$inferSelect)[]),
+    ]);
+    const paymentsByBill = new Map<string, (typeof billPayments.$inferSelect)[]>();
+    for (const payment of payments) {
+      const list = paymentsByBill.get(payment.billId);
+      if (list) list.push(payment);
+      else paymentsByBill.set(payment.billId, [payment]);
+    }
+    for (const bill of data) {
+      bill.payments = (paymentsByBill.get(bill.id) ?? [])
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+        .map(({ id, method, amountCents, receivedCents, changeCents, transferRef, createdAt }) => ({
+          id, method, amountCents, receivedCents, changeCents,
+          transferRef: transferRef ?? null,
+          createdAt: createdAt.toISOString(),
+        }));
+    }
+    const itemsByOrder = new Map<string, (typeof orderItems.$inferSelect)[]>();
+    for (const item of items) {
+      const list = itemsByOrder.get(item.orderId);
+      if (list) list.push(item);
+      else itemsByOrder.set(item.orderId, [item]);
+    }
+    for (const bill of data) {
+      for (const order of bill.orders) {
+        order.items = (itemsByOrder.get(order.id) ?? [])
+          .map(({ id, menuName, quantity, unitPrice, specialInstruction, status }) => ({
+            id, menuName, quantity, unitPrice, specialInstruction, status,
+          }));
+      }
+    }
     const truncated = !activeOnly && tickets.length >= MAX_BILL_INDEX_ORDERS;
-    return NextResponse.json({ success: true, data, currentCount, historyCount, page: currentPage, pageCount, truncated }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return apiError(error); }
+    return NextResponse.json({ success: true, data, currentCount, historyCount, totalCount: filtered.length, page, pageCount, truncated }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) { return apiError(error, ctx); }
 }

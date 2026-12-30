@@ -18,6 +18,7 @@ function resolvePoolMax() {
 const globalForDb = globalThis as unknown as {
   conn?: postgres.Sql;
   db?: ReturnType<typeof drizzle<typeof schema>>;
+  shutdownRegistered?: boolean;
 };
 
 const client =
@@ -27,9 +28,17 @@ const client =
     max: resolvePoolMax(),
     idle_timeout: 20,
     connect_timeout: 10,
+    max_lifetime: 60 * 30,
   });
 
 globalForDb.conn = client;
+
+if (!globalForDb.shutdownRegistered && typeof process !== "undefined" && typeof process.once === "function") {
+  globalForDb.shutdownRegistered = true;
+  process.once("SIGTERM", () => {
+    void client.end({ timeout: 0.4 }).catch(() => undefined);
+  });
+}
 
 export const db = globalForDb.db ?? drizzle(client, { schema });
 globalForDb.db = db;

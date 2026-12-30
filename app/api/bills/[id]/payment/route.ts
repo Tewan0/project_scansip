@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { billPayments, orders, stores, tables } from "@/db/schema";
 import { requireStoreAccess, AccessError, apiError, pgErrorCode } from "@/lib/auth";
+import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { billIdentity } from "@/lib/bills-server";
 import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
 import { bahtToCents } from "@/lib/money";
-import { PRIVATE_HEADERS, LOOSE_UUID_RE } from "@/lib/http";
+import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, PAYMENT_BODY_BYTES } from "@/lib/request-body";
 
@@ -23,12 +24,13 @@ function parseTransferRef(raw: unknown, method: string): string | null {
 }
 
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  const ctx = createRequestContext(req, "/api/bills/[id]/payment");
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner", "cashier"]);
     const { id } = await params;
     const body = await readLimitedJson(req, PAYMENT_BODY_BYTES);
-    if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !LOOSE_UUID_RE.test(body.anchorOrderId) ||
+    if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !UUID_RE.test(body.anchorOrderId) ||
       !Number.isSafeInteger(body.expectedTotalCents) || body.expectedTotalCents < 0 ||
       !Array.isArray(body.expectedOrderIds) || !body.expectedOrderIds.length || body.expectedOrderIds.length > 10000 ||
       body.expectedOrderIds.some((value: unknown) => typeof value !== "string") || new Set(body.expectedOrderIds).size !== body.expectedOrderIds.length) {
@@ -40,9 +42,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     }
     const transferRef = parseTransferRef(body.transferRef, body.method);
     const data = await db.transaction(async (tx) => {
-      // Serializes with order placement and close/reopen; the client must review a
-      // new snapshot when a new order, cancellation or payment changes the bill.
-      await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("update");
+      // Share-lock the store so concurrent tables do not block each other while still
+      // serializing with sync_tables; table and order row locks serialize this bill.
+      await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("share");
       if (transferRef) {
         const duplicate = await tx.query.billPayments.findFirst({
           where: and(eq(billPayments.storeId, store.id), eq(billPayments.transferRef, transferRef)),
@@ -71,15 +73,37 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         amountCents: amount, receivedCents: body.receivedCents, changeCents,
         transferRef, receivedBy: user.id,
       }).returning();
-      for (const order of unpaid) await tx.update(orders).set({ paymentStatus: "paid", paymentId: receipt.id,
-        ...(order.status === "served" && !needsServing(order) ? { status: "completed" as const } : {}), updatedAt: new Date() }).where(and(eq(orders.id, order.id), eq(orders.storeId, store.id)));
+      const now = new Date();
+      const completingIds: string[] = [];
+      const remainingIds: string[] = [];
+      for (const order of unpaid) {
+        if (order.status === "served" && !needsServing(order)) completingIds.push(order.id);
+        else remainingIds.push(order.id);
+      }
+      if (completingIds.length) {
+        await tx.update(orders)
+          .set({ paymentStatus: "paid", paymentId: receipt.id, status: "completed" as const, updatedAt: now })
+          .where(and(eq(orders.storeId, store.id), inArray(orders.id, completingIds)));
+      }
+      if (remainingIds.length) {
+        await tx.update(orders)
+          .set({ paymentStatus: "paid", paymentId: receipt.id, updatedAt: now })
+          .where(and(eq(orders.storeId, store.id), inArray(orders.id, remainingIds)));
+      }
       return { billId: id, paidOrderCount: unpaid.length, paidCents: amount, method: body.method, receivedCents: body.receivedCents, changeCents, transferRef };
+    });
+    logAuditEvent("bill.payment_recorded", {
+      requestId: ctx.requestId,
+      storeId: store.id,
+      actorId: user.id,
+      targetId: data.billId,
+      detail: { method: data.method, paidCents: data.paidCents, paidOrderCount: data.paidOrderCount },
     });
     return NextResponse.json({ success: true, data }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
-      return NextResponse.json({ success: false, error: "เลขอ้างอิงการโอนนี้ถูกใช้ปิดบิลอื่นในร้านแล้ว กรุณาตรวจสอบสลิปอีกครั้ง" }, { status: 409, headers: PRIVATE_HEADERS });
+      return NextResponse.json({ success: false, error: "เลขอ้างอิงการโอนนี้ถูกใช้ปิดบิลอื่นในร้านแล้ว กรุณาตรวจสอบสลิปอีกครั้ง" }, { status: 409, headers: { ...PRIVATE_HEADERS, "X-Request-Id": ctx.requestId } });
     }
-    return apiError(error);
+    return apiError(error, ctx);
   }
 }

@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { orders, serviceRequests } from "@/db/schema";
 import { withCustomerSession, customerError } from "@/lib/customer-session";
+import { createRequestContext } from "@/lib/observability";
 
 export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/customer/session");
   try {
     const url = new URL(req.url);
     const input = { storeSlug: url.searchParams.get("store"), tableNumber: Number(url.searchParams.get("table")),
@@ -26,5 +28,5 @@ export async function GET(req: Request) {
       };
     });
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return customerError(error); }
+  } catch (error) { return customerError(error, ctx); }
 }

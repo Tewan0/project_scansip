@@ -6,7 +6,8 @@ import { needsServing } from "@/lib/payments";
 import { bahtToCents } from "@/lib/money";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { requireStoreAccess, apiError } from "@/lib/auth";
-import { isValidTableCount, MAX_TABLE_COUNT } from "@/lib/table-settings";
+import { createRequestContext, logAuditEvent, type ApiLogContext } from "@/lib/observability";
+import { isValidOperationalTableNumber, isValidTableCount, MAX_TABLE_COUNT } from "@/lib/table-settings";
 import { randomBytes } from "node:crypto";
 import { CUSTOMER_QR_LIFETIME_MS, customerQrToken } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
@@ -27,18 +28,20 @@ function assertUniqueTables(data: { tableNumber: number }[]) {
 }
 
 async function getTableAccess() {
-  const { store, role } = await requireStoreAccess(["owner", "cashier"]);
-  return { store, canManageTables: role === "owner" };
+  const { store, role, user } = await requireStoreAccess(["owner", "cashier"]);
+  return { store, user, canManageTables: role === "owner" };
 }
 
-function errorResponse(error: unknown) {
+function errorResponse(error: unknown, ctx?: Partial<ApiLogContext>) {
   if (error instanceof TableError) {
-    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers: PRIVATE_HEADERS });
+    const headers = ctx?.requestId ? { ...PRIVATE_HEADERS, "X-Request-Id": ctx.requestId } : PRIVATE_HEADERS;
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers });
   }
-  return apiError(error);
+  return apiError(error, ctx);
 }
 
-export async function GET() {
+export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/tables");
   try {
     const { store, canManageTables } = await getTableAccess();
     const data = await db.select().from(tables)
@@ -48,13 +51,14 @@ export async function GET() {
       success: true, data, canManageTables,
       store: { id: store.id, name: store.name, slug: store.slug },
     }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return errorResponse(error, ctx); }
 }
 
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/tables");
   try {
     assertSameOrigin(req);
-    const { store, canManageTables } = await getTableAccess();
+    const { store, user, canManageTables } = await getTableAccess();
     const body = await readLimitedJson(req, TABLE_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       throw new TableError("ข้อมูลคำขอไม่ถูกต้อง", 400);
@@ -69,19 +73,19 @@ export async function POST(req: Request) {
       if (!isValidTableCount(count)) {
         throw new TableError(`กรุณาระบุจำนวนโต๊ะเป็นจำนวนเต็มตั้งแต่ 1–${MAX_TABLE_COUNT}`, 400);
       }
-    } else if (!isValidTableCount(tableNumber)) {
+    } else if (!isValidOperationalTableNumber(tableNumber)) {
       throw new TableError("หมายเลขโต๊ะไม่ถูกต้อง", 400);
     }
 
     const data = await db.transaction(async (tx) => {
-      // Serialize resize/open/close for this store, including an empty floor plan.
-      await tx.select({ id: stores.id }).from(stores)
-        .where(eq(stores.id, store.id)).for("update");
-      const currentTables = await tx.select().from(tables)
-        .where(eq(tables.storeId, store.id)).orderBy(asc(tables.tableNumber)).for("update");
-      assertUniqueTables(currentTables);
-
       if (action === "sync_tables") {
+        // Serialize floor-plan resize against concurrent table operations, including an empty floor plan.
+        await tx.select({ id: stores.id }).from(stores)
+          .where(eq(stores.id, store.id)).for("update");
+        const currentTables = await tx.select().from(tables)
+          .where(eq(tables.storeId, store.id)).orderBy(asc(tables.tableNumber)).for("update");
+        assertUniqueTables(currentTables);
+
         const removing = currentTables.filter((table) => table.tableNumber > count);
         const busy = removing.filter((table) => table.status !== "available" || table.currentSessionToken);
         if (busy.length) {
@@ -111,7 +115,15 @@ export async function POST(req: Request) {
         return tx.select().from(tables).where(eq(tables.storeId, store.id)).orderBy(asc(tables.tableNumber));
       }
 
-      const table = currentTables.find((item) => item.tableNumber === tableNumber);
+      // Share-lock the store so concurrent tables do not block each other while still
+      // serializing with sync_tables (which locks stores FOR UPDATE).
+      await tx.select({ id: stores.id }).from(stores)
+        .where(eq(stores.id, store.id)).for("share");
+      const matchingTables = await tx.select().from(tables)
+        .where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber)))
+        .orderBy(asc(tables.id)).for("update");
+      assertUniqueTables(matchingTables);
+      const table = matchingTables[0];
       if (!table) throw new TableError("ไม่พบโต๊ะนี้ กรุณาโหลดผังโต๊ะใหม่", 404);
       if (action === "renew_qr") {
         if (table.status !== "occupied" || !table.currentSessionToken) throw new TableError("ต้องเปิดโต๊ะก่อนออก QR ใหม่", 409);
@@ -165,6 +177,14 @@ export async function POST(req: Request) {
       }).where(eq(tables.id, table.id)).returning();
       return closed;
     });
+    if (action === "close_session" || action === "sync_tables") {
+      logAuditEvent(action === "close_session" ? "table.session_closed" : "table.floor_synced", {
+        requestId: ctx.requestId,
+        storeId: store.id,
+        actorId: user.id,
+        detail: action === "close_session" ? { tableNumber } : { count },
+      });
+    }
     return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return errorResponse(error); }
+  } catch (error) { return errorResponse(error, ctx); }
 }

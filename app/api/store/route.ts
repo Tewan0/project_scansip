@@ -5,30 +5,17 @@ import { stores } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
 import { requireStoreAccess, requireUser, apiError, safeErrorMeta, pgErrorCode } from "@/lib/auth";
 import { PRIVATE_HEADERS } from "@/lib/http";
+import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { validateStoreSettings } from "@/lib/store-validation";
-import { createStoreForUser } from "@/lib/services/store";
+import { createStoreForUser, ownerStoreView } from "@/lib/services/store";
 import { deleteStorageFile, validateImageUrl } from "@/utils/supabase/storage";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STORE_BODY_BYTES } from "@/lib/request-body";
 
-function ownerStoreView(store: typeof stores.$inferSelect) {
-  return {
-    id: store.id,
-    name: store.name,
-    slug: store.slug,
-    logoUrl: store.logoUrl,
-    promptPayNumber: store.promptPayNumber,
-    openingTime: store.openingTime,
-    closingTime: store.closingTime,
-    currency: store.currency,
-    createdAt: store.createdAt,
-    updatedAt: store.updatedAt,
-  };
-}
-
 // GET /api/store - ดึงข้อมูลร้านค้าปัจจุบัน หรือค้นหาจาก slug/id
 export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/store");
   try {
     const { searchParams } = new URL(req.url);
     const storeParam = searchParams.get("store");
@@ -56,11 +43,12 @@ export async function GET(req: Request) {
 
     const { store } = await requireStoreAccess(["owner"]);
     return NextResponse.json({ success: true, data: ownerStoreView(store) }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }
 
 // POST /api/store - สร้างร้านค้าใหม่ (สำหรับ Onboarding ร้านค้าใหม่)
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/store");
   try {
     assertSameOrigin(req);
     const user = await requireUser();
@@ -69,12 +57,19 @@ export async function POST(req: Request) {
       throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
     }
     const created = await createStoreForUser(user, body);
+    logAuditEvent("store.created", {
+      requestId: ctx.requestId,
+      storeId: created.id,
+      actorId: user.id,
+      targetId: created.id,
+    });
     return NextResponse.json({ success: true, data: ownerStoreView(created) }, { status: 201, headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }
 
 // PUT /api/store - บันทึกการตั้งค่าร้านค้า (ชื่อร้าน, เบอร์พร้อมเพย์, เวลาเปิด-ปิด, โลโก้, slug)
 export async function PUT(req: Request) {
+  const ctx = createRequestContext(req, "/api/store");
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
@@ -99,11 +94,27 @@ export async function PUT(req: Request) {
       catch (error) { console.error("Store logo cleanup failed:", safeErrorMeta(error)); }
     }
 
+    logAuditEvent("store.updated", {
+      requestId: ctx.requestId,
+      storeId: store.id,
+      actorId: user.id,
+      targetId: updatedStore.id,
+      detail: {
+        updatedFields: [
+          ...Object.keys(values),
+          ...(logoUrl !== undefined ? ["logoUrl"] : []),
+        ],
+      },
+    });
+
     return NextResponse.json({ success: true, data: ownerStoreView(updatedStore) }, { headers: PRIVATE_HEADERS });
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
-      return NextResponse.json({ success: false, error: "URL ร้านนี้มีผู้ใช้งานแล้ว กรุณาเลือกชื่อใหม่" }, { status: 409, headers: PRIVATE_HEADERS });
+      return NextResponse.json(
+        { success: false, error: "URL ร้านนี้มีผู้ใช้งานแล้ว กรุณาเลือกชื่อใหม่" },
+        { status: 409, headers: { ...PRIVATE_HEADERS, "X-Request-Id": ctx.requestId } }
+      );
     }
-    return apiError(error);
+    return apiError(error, ctx);
   }
 }

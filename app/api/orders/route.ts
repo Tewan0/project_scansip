@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { orders, orderItems, tables, stores, menuItems } from "@/db/schema";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
+import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { getStoreById, getStoreBySlugOrId } from "@/utils/store";
 import { billIdentity } from "@/lib/bills-server";
 import { assertCustomerQr } from "@/lib/customer-session";
@@ -11,10 +12,11 @@ import { readLimitedJson, ORDER_BODY_BYTES } from "@/lib/request-body";
 import { consumeWriteQuota, ORDER_LIMITS, writeErrorResponse } from "@/lib/write-rate-limit";
 import { MAX_PAYMENT_CENTS } from "@/lib/payments";
 import { bahtToCents } from "@/lib/money";
-import { PRIVATE_HEADERS, UUID_V4_RE, LOOSE_UUID_RE } from "@/lib/http";
+import { PRIVATE_HEADERS, UUID_V4_RE, UUID_RE } from "@/lib/http";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/orders");
   try {
     const { store, role } = await requireStoreAccess();
     // Never drop unfinished tickets just because newer orders filled the history limit.
@@ -34,10 +36,11 @@ export async function GET() {
       customerNote: order.customerNote, createdAt: order.createdAt,
       items: order.items.map(({ id, menuName, quantity, specialInstruction, status }) => ({ id, menuName, quantity, specialInstruction, status })),
     } : { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined }) }, { headers: { "Cache-Control": "private, no-store" } });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }
 
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/orders");
   try {
     const body = await readLimitedJson(req, ORDER_BODY_BYTES);
     if (!body || typeof body !== "object") throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
@@ -49,7 +52,7 @@ export async function POST(req: Request) {
       throw new AccessError("กรุณาสแกน QR Code ของรอบโต๊ะปัจจุบันก่อนสั่งอาหาร", 403);
     }
     if (!Array.isArray(items) || !items.length || items.length > 50 || items.some((item) =>
-      !item || typeof item.menuItemId !== "string" || !LOOSE_UUID_RE.test(item.menuItemId) ||
+      !item || typeof item.menuItemId !== "string" || !UUID_RE.test(item.menuItemId) ||
       !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99 ||
       (item.specialInstruction != null && (typeof item.specialInstruction !== "string" || item.specialInstruction.length > 300))
     )) throw new AccessError("รายการอาหารหรือจำนวนไม่ถูกต้อง", 400);
@@ -63,8 +66,9 @@ export async function POST(req: Request) {
       : await getStoreById(body.storeId);
     if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
     const data = await db.transaction(async (tx) => {
-      // Same lock order as opening/closing tables: store, then table.
-      await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("update");
+      // Share-lock the store so concurrent tables do not block each other, while still
+      // serializing with sync_tables (which locks stores FOR UPDATE).
+      await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("share");
       const [table] = await tx.select().from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber))).for("update");
       assertCustomerQr(table, sessionToken);
       const roundToken = table.currentSessionToken!;
@@ -107,9 +111,10 @@ export async function POST(req: Request) {
       const saved = await tx.insert(orderItems).values(lines.map((line) => ({ ...line, orderId: order.id }))).returning();
       return { ...order, cancelledBy: undefined, cancelledByLabel: undefined, cancelledAt: undefined, cancellationReason: undefined, items: saved, sessionToken: undefined, requestKey: undefined, requestHash: undefined };
     });
+    logAuditEvent("order.created", { requestId: ctx.requestId, storeId: store.id, targetId: data.id, detail: { tableNumber, itemCount: data.items.length } });
     return NextResponse.json({ success: true, data }, { status: 201, headers: PRIVATE_HEADERS });
   } catch (error) {
-    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403, headers: PRIVATE_HEADERS });
-    return writeErrorResponse(error);
+    if (error instanceof AccessError && error.status === 403) return NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403, headers: { ...PRIVATE_HEADERS, "X-Request-Id": ctx.requestId } });
+    return writeErrorResponse(error, ctx);
   }
 }

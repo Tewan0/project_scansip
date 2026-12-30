@@ -35,13 +35,13 @@ ScanSip is a full-stack web app that runs a restaurant's whole table cycle: the 
 | Layer | Tools |
 | --- | --- |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
-| Backend | Next.js Route Handlers (REST API), Server Actions, and `lib/services/` domain layer |
-| Database | PostgreSQL on Supabase, Drizzle ORM, 16 journaled SQL migrations (`0000`–`0015`) |
-| Auth & storage | Supabase Auth (Google OAuth), Supabase Storage (via `utils/supabase/storage-io.ts` + daily orphan cron) |
+| Backend | Next.js Route Handlers (REST API + `GET /api/health`), Server Actions, and `lib/services/` domain layer |
+| Database | PostgreSQL on Supabase, Drizzle ORM, 17 journaled SQL migrations (`0000`–`0016`) |
+| Auth & storage | Supabase Auth (Google OAuth), Supabase Storage (via `utils/supabase/storage-io.ts` + daily orphan & quota pruning) |
 | AI | Google Gemini API with structured outputs |
-| Testing | Node.js test runner, 44 test suites (465 automated tests) |
+| Testing | Node.js test runner (automated unit/handler suites + PostgreSQL SQL smoke checks) |
 | CI | GitHub Actions: type check, lint (zero warnings), tests, production build, and CodeQL |
-| Hosting | Vercel (with daily cron in `vercel.json`) |
+| Hosting | Vercel (with daily Vercel Schedules in `vercel.json`) |
 
 ## Architecture
 
@@ -125,6 +125,9 @@ docs/         design notes and guides (Thai)
 
 ## Documentation
 
+- [API reference](docs/api-reference.md) & [OpenAPI 3.1 spec](docs/openapi.yaml): 23 REST routes, 2 Auth routes, 5 Server Actions, limits, and error codes
+- [Disaster recovery runbook](docs/disaster-recovery-runbook.md): RPO/RTO targets, backup policy, 6 recovery scenarios, and quarterly restore drill
+- [Data retention and privacy](docs/data-retention-and-privacy.md): PII inventory, 30-day counter pruning, export/offboarding, and PDPA/accounting sign-off
 - [Roles and kitchen](docs/roles-and-kitchen.md): permission table and staff flow
 - [Demo guide](docs/demo-features.md): serving, payments and the AI assistant
 - [QR expiry](docs/customer-qr-expiry.md)

@@ -1,0 +1,3189 @@
+openapi: 3.1.0
+info:
+  title: ScanSip API
+  version: 1.0.0
+  description: |
+    REST API and Authentication route contract for **ScanSip** (QR Table Ordering for Restaurants).
+    Covers all 23 REST API routes under `/api/*` and 2 Auth routes under `/auth/*`.
+    For the 5 Next.js Server Actions (`deleteMenuItem`, `updateMenuItem`, `signInWithGoogleOwner`,
+    `checkSlugAvailability`, `createStoreOnboarding`), see `docs/api-reference.md`.
+
+    Global transport rules:
+    - All `/api/*` and `/auth/*` responses include `Cache-Control: private, no-store`.
+    - All mutating `/api/*` routes (`POST`, `PUT`, `PATCH`, `DELETE`) enforce same-origin CSRF checks
+      (`Origin` matching `Host` and `Sec-Fetch-Site: same-origin`).
+    - All error responses include `X-Request-Id` (or `X-Chat-Request-Id` on `/api/customer/chat`) for log correlation.
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+  - url: https://{host}
+    description: Production deployment
+    variables:
+      host:
+        default: scansip.example.com
+        description: Deployment hostname
+
+tags:
+  - name: System
+    description: Service liveness and database readiness
+  - name: Orders
+    description: Customer ordering and kitchen/frontdesk ticket lifecycle
+  - name: Bills & Payments
+    description: Table-round billing and atomic cash/PromptPay settlement
+  - name: Tables & Customer QR
+    description: Floor management, 24-hour customer QR lifecycle, session state, and AI assistant
+  - name: Service Requests
+    description: Table assistance and bill-check notifications
+  - name: Menu & Categories
+    description: Store catalog management and public menu lookup
+  - name: Uploads
+    description: Authenticated image upload and deletion (Supabase Storage)
+  - name: Store
+    description: Store onboarding, settings, and public storefront metadata
+  - name: Staff & Invitations
+    description: Role-based staff access management and email invitation acceptance
+  - name: Analytics & Reports
+    description: Owner dashboard KPIs and Bangkok-timezone sales/receipt reports
+  - name: Internal Jobs
+    description: Scheduled maintenance jobs authenticated via CRON_SECRET
+  - name: Auth
+    description: Google OAuth PKCE callback and same-origin sign-out
+
+paths:
+  /api/health:
+    get:
+      tags: [System]
+      summary: Service liveness and PostgreSQL readiness check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service and PostgreSQL connection are healthy
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+        "503":
+          description: Database unreachable or required database configuration missing
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+
+  /api/orders:
+    get:
+      tags: [Orders]
+      summary: List active orders and recent history for the authenticated store
+      description: |
+        Returns all active orders (`pending`, `preparing`, `served`) plus up to 200 recent
+        `completed`/`cancelled` orders for `owner` and `cashier`. Kitchen users receive active
+        orders only with a minimal ticket projection.
+      operationId: listOrders
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Order list for the store
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      oneOf:
+                        - $ref: "#/components/schemas/Order"
+                        - $ref: "#/components/schemas/KitchenOrder"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Orders]
+      summary: Create a customer order for an active table QR round
+      description: |
+        Body cap: 80 KiB (`ORDER_BODY_BYTES`). Rate limit: 6/60s and 60/3600s per table (`ORDER_LIMITS`).
+        Supports idempotent retries via UUIDv4 `requestId`; replaying an identical committed payload returns
+        `201` with the existing order without consuming quota, while reusing `requestId` with a different
+        payload returns `409`.
+      operationId: createOrder
+      security:
+        - CustomerQrBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateOrderRequest"
+      responses:
+        "201":
+          description: Order created (or idempotently replayed)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CustomerSessionForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/orders/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Order UUID
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Orders]
+      summary: Get a single order (staff cookie or customer QR token)
+      description: |
+        When authenticated as a customer (`Authorization: Bearer <qr_token>` or legacy `?token=`),
+        the QR token is verified before reading `orders` so non-existent and cross-tenant order IDs
+        return an identical `403`. Staff (`owner`/`cashier`) authenticate via cookie.
+      operationId: getOrder
+      security:
+        - SupabaseCookieAuth: []
+        - CustomerQrBearer: []
+      parameters:
+        - name: token
+          in: query
+          required: false
+          description: Legacy customer QR token fallback (prefer Authorization Bearer header)
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: Order details
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/Order"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/CustomerSessionForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    patch:
+      tags: [Orders]
+      summary: Update order cooking progress, serving confirmation, cancellation, or legacy status
+      description: |
+        Body cap: 8 KiB (`ORDER_PATCH_BODY_BYTES`).
+        Role rules:
+        - `delivered: true`: `owner` or `cashier` only (`kitchen` receives `403`; invalid `delivered` value from `cashier`/`owner` receives `400`).
+        - `itemId`/`itemStatus`/`finishAll`: `owner` or `kitchen` only (`cashier` receives `403`).
+        - `status: "cancelled"` (requires `cancellationReason` 1..300 chars): `owner` or `cashier` only (`409` if already paid or delivered).
+      operationId: patchOrder
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchOrderRequest"
+      responses:
+        "200":
+          description: Order updated
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: object
+                    required: [id, status]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      status:
+                        $ref: "#/components/schemas/OrderStatus"
+                      deliveredAt:
+                        type: [string, "null"]
+                        format: date-time
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/bills:
+    get:
+      tags: [Bills & Payments]
+      summary: List paginated bills grouped by table session round
+      description: |
+        Sorted deterministically by `COALESCE(openedAt, firstOrderedAt) DESC, id ASC` (20 bills per page).
+        Requests with `page > pageCount` return `data: []` with `page`, `pageCount`, and `totalCount`.
+      operationId: listBills
+      security:
+        - SupabaseCookieAuth: []
+      parameters:
+        - name: view
+          in: query
+          schema:
+            type: string
+            enum: [current, history]
+            default: current
+        - name: scope
+          in: query
+          description: Use `active` with `view=current` for frontdesk polling of occupied tables only
+          schema:
+            type: string
+            enum: [all, active]
+            default: all
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100000
+            default: 1
+        - name: table
+          in: query
+          description: Filter by table number (supports legacy tables up to 50)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: date
+          in: query
+          description: Bangkok calendar date filter (`YYYY-MM-DD`, real calendar dates only)
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+      responses:
+        "200":
+          description: Paginated bills response
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillsPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/bills/{id}/payment:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 64-character lowercase hex SHA-256 bill identifier
+        schema:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+    post:
+      tags: [Bills & Payments]
+      summary: Record an atomic payment for unpaid orders in a bill
+      description: |
+        Body cap: 512 KiB (`PAYMENT_BODY_BYTES`).
+        Uses optimistic snapshot verification (`anchorOrderId`, `expectedOrderIds`, `expectedTotalCents`)
+        and per-store unique `transferRef` deduplication. Returns `409` if bill contents changed or
+        `transferRef` was already used.
+      operationId: recordBillPayment
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RecordPaymentRequest"
+      responses:
+        "200":
+          description: Payment recorded
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecordPaymentResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/tables:
+    get:
+      tags: [Tables & Customer QR]
+      summary: List all tables for the authenticated store
+      operationId: listTables
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Table floor plan
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, canManageTables, store]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Table"
+                  canManageTables:
+                    type: boolean
+                  store:
+                    type: object
+                    required: [id, name, slug]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+                      slug:
+                        type: [string, "null"]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Tables & Customer QR]
+      summary: Sync table count or open/renew/close a table session
+      description: |
+        Body cap: 8 KiB (`TABLE_BODY_BYTES`).
+        - `sync_tables` (`owner` only): accepts `count` 1..15 (`MAX_TABLE_COUNT`).
+        - `open_session`, `renew_qr`, `close_session` (`owner` or `cashier`): accept `tableNumber` 1..50
+          (`MAX_LEGACY_TABLE_NUMBER`) for existing rows.
+      operationId: manageTables
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TableActionRequest"
+      responses:
+        "200":
+          description: Updated table or full table list (for `sync_tables`)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    oneOf:
+                      - $ref: "#/components/schemas/Table"
+                      - type: array
+                        items:
+                          $ref: "#/components/schemas/Table"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/tables/validate:
+    get:
+      tags: [Tables & Customer QR]
+      summary: Validate a customer table QR token
+      operationId: validateTableQr
+      security:
+        - CustomerQrBearer: []
+        - {}
+      parameters:
+        - name: store
+          in: query
+          required: true
+          description: Store slug or UUID
+          schema:
+            type: string
+            maxLength: 200
+        - name: table
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+        - name: token
+          in: query
+          required: false
+          description: Customer QR token fallback if not supplied via Authorization Bearer header
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: "Validation result (`valid: true` or `valid: false` with reason)"
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TableValidateResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/customer/session:
+    get:
+      tags: [Tables & Customer QR]
+      summary: Fetch current customer table session orders, service requests, and PromptPay ID
+      operationId: getCustomerSession
+      security:
+        - CustomerQrBearer: []
+      parameters:
+        - name: store
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 200
+        - name: table
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+      responses:
+        "200":
+          description: Active table session state
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerSessionResponse"
+        "403":
+          $ref: "#/components/responses/CustomerSessionForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/customer/requests:
+    post:
+      tags: [Tables & Customer QR]
+      summary: Create or deduplicate a customer service request (call staff or check bill)
+      description: |
+        Body cap: 8 KiB (`SERVICE_REQUEST_BODY_BYTES`).
+        Deduplicates an existing pending request of the same `kind` and enforces a 30-second cooldown
+        after the previous request of that `kind`.
+      operationId: createCustomerRequest
+      security:
+        - CustomerQrBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [storeSlug, tableNumber, sessionToken, kind]
+              properties:
+                storeSlug:
+                  type: string
+                  maxLength: 200
+                tableNumber:
+                  type: integer
+                  minimum: 1
+                  maximum: 50
+                sessionToken:
+                  type: string
+                  maxLength: 200
+                kind:
+                  type: string
+                  enum: [assistance, bill]
+      responses:
+        "200":
+          description: Created or existing pending service request
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/ServiceRequest"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CustomerSessionForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/customer/chat:
+    post:
+      tags: [Tables & Customer QR]
+      summary: Ask the AI menu assistant for dish recommendations
+      description: |
+        Body cap: 24,000 bytes (`CHAT_BODY_BYTES`).
+        Rate limits: 5s cooldown, 40 questions/table session, and `CHAT_DAILY_STORE_LIMIT` (default 100)
+        per Bangkok day per store. Chat messages are never persisted in the database.
+        Error responses include `X-Chat-Request-Id`.
+      operationId: customerChat
+      security:
+        - CustomerQrBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomerChatRequest"
+      responses:
+        "200":
+          description: AI answer and database-verified menu recommendations
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomerChatResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/CustomerSessionForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          description: Gemini API unavailable, timed out, or `GEMINI_AI_API_KEY` not configured
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+            X-Chat-Request-Id:
+              $ref: "#/components/headers/XChatRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/service-requests:
+    get:
+      tags: [Service Requests]
+      summary: List pending table service requests for the authenticated store
+      operationId: listServiceRequests
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Pending service requests (oldest first)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, kind, tableNumber, createdAt]
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        kind:
+                          type: string
+                          enum: [assistance, bill]
+                        tableNumber:
+                          type: integer
+                        createdAt:
+                          type: string
+                          format: date-time
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/service-requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Service Requests]
+      summary: Mark a pending service request as resolved
+      description: Body cap 8 KiB (`SERVICE_REQUEST_BODY_BYTES`). Allowed roles `owner`, `cashier`.
+      operationId: resolveServiceRequest
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  const: resolved
+      responses:
+        "200":
+          description: Service request resolved
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/menu:
+    get:
+      tags: [Menu & Categories]
+      summary: List menu items (public by `?store=` or owner-authenticated)
+      operationId: listMenuItems
+      security:
+        - SupabaseCookieAuth: []
+        - {}
+      parameters:
+        - name: store
+          in: query
+          required: false
+          description: Store slug or UUID for public customer menu lookup
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Up to 500 menu items with categories
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/MenuItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Menu & Categories]
+      summary: Create a new menu item (JSON or multipart with image upload)
+      description: |
+        Owner only. Body cap: 64 KiB for JSON (`MENU_BODY_BYTES`) or 4 MiB + 64 KiB for `multipart/form-data`
+        (`UPLOAD_BODY_BYTES`). When an `image` file is attached, `OWNER_UPLOAD_LIMITS` applies and uploaded
+        files are cleaned up if the DB insert fails.
+      operationId: createMenuItem
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuItemCreateRequest"
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name, price]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                price:
+                  type: string
+                  description: Decimal baht price with up to 2 decimal places
+                description:
+                  type: string
+                  maxLength: 1000
+                categoryId:
+                  type: string
+                  format: uuid
+                isAvailable:
+                  type: string
+                  enum: ["true", "false"]
+                image:
+                  type: string
+                  format: binary
+                  description: JPEG, PNG, WebP, or GIF up to 4 MiB
+      responses:
+        "201":
+          description: Menu item created
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/MenuItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/menu/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      tags: [Menu & Categories]
+      summary: Get a single menu item (owner only)
+      operationId: getMenuItem
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Menu item details
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/MenuItem"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    patch:
+      tags: [Menu & Categories]
+      summary: Partially update a menu item (owner only)
+      description: Body cap 64 KiB (`MENU_BODY_BYTES`). Revalidates `/dashboard/menu` and removes replaced image.
+      operationId: patchMenuItem
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MenuItemPatchRequest"
+      responses:
+        "200":
+          description: Updated menu item
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/MenuItem"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    delete:
+      tags: [Menu & Categories]
+      summary: Delete a menu item and its associated Storage image (owner only)
+      operationId: deleteMenuItemRoute
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Menu item deleted
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/categories:
+    get:
+      tags: [Menu & Categories]
+      summary: List store categories (public by `?store=` or owner-authenticated)
+      operationId: listCategories
+      security:
+        - SupabaseCookieAuth: []
+        - {}
+      parameters:
+        - name: store
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Up to 200 categories ordered by `sortOrder ASC`
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Category"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Menu & Categories]
+      summary: Create a category (owner only)
+      description: Body cap 8 KiB (`CATEGORY_BODY_BYTES`). Rate limit `CATEGORY_WRITE_LIMITS` (30/60s, 300/24h per store).
+      operationId: createCategory
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                sortOrder:
+                  type: integer
+                  default: 0
+      responses:
+        "201":
+          description: Category created
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/Category"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/upload:
+    post:
+      tags: [Uploads]
+      summary: Upload a validated image to Supabase Storage
+      description: |
+        Body cap: 4 MiB + 64 KiB (`UPLOAD_BODY_BYTES`), max file size 4 MiB (`UPLOAD_FILE_BYTES`).
+        Owners may upload to `menu-photos` or `restaurant-logos` (`OWNER_UPLOAD_LIMITS`: 10/60s, 100/24h).
+        Authenticated users without a store may upload to `restaurant-logos` only (`ONBOARDING_UPLOAD_LIMITS`: 3/60s, 10/24h).
+        Staff (`cashier`, `kitchen`) are denied (`403`).
+      operationId: uploadImage
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Raster image (JPEG, PNG, WebP, GIF; max 4 MiB, decoded via sharp)
+                bucket:
+                  type: string
+                  enum: [menu-photos, restaurant-logos]
+                  default: menu-photos
+      responses:
+        "201":
+          description: Image uploaded
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, url, path]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  url:
+                    type: string
+                    format: uri
+                  path:
+                    type: string
+                    example: "00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002.webp"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    delete:
+      tags: [Uploads]
+      summary: Delete an uploaded image owned by the authenticated user
+      description: Body cap 8 KiB (`UPLOAD_DELETE_BODY_BYTES`). Storage path must start with `<userId>/`.
+      operationId: deleteUploadedImage
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                bucket:
+                  type: string
+                  enum: [restaurant-logos, menu-photos]
+                  default: restaurant-logos
+      responses:
+        "200":
+          description: Deletion outcome
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/store:
+    get:
+      tags: [Store]
+      summary: Get store metadata (public by `?store=` or owner settings view)
+      description: |
+        Public `?store=` lookups omit `promptPayNumber` and `ownerId`.
+        Owner cookie lookups return `StoreView` (includes `promptPayNumber`, omits `ownerId`).
+      operationId: getStore
+      security:
+        - SupabaseCookieAuth: []
+        - {}
+      parameters:
+        - name: store
+          in: query
+          required: false
+          description: Store slug or UUID for public storefront lookup
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Store data
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    oneOf:
+                      - $ref: "#/components/schemas/StoreView"
+                      - $ref: "#/components/schemas/PublicStoreView"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Store]
+      summary: Create a new store for an authenticated user without a store
+      description: Body cap 16 KiB (`STORE_BODY_BYTES`). Returns `StoreView` without `ownerId`.
+      operationId: createStore
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreCreateRequest"
+      responses:
+        "201":
+          description: Store created
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/StoreView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    put:
+      tags: [Store]
+      summary: Update store settings (owner only)
+      description: Body cap 16 KiB (`STORE_BODY_BYTES`). Patches supplied fields only and cleans up replaced logo best-effort.
+      operationId: updateStore
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StoreUpdateRequest"
+      responses:
+        "200":
+          description: Store updated
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/StoreView"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/staff:
+    get:
+      tags: [Staff & Invitations]
+      summary: List store staff and pending invitations (owner only)
+      operationId: listStaff
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Up to 200 staff records
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/StaffMember"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    post:
+      tags: [Staff & Invitations]
+      summary: Invite a staff member by Google email (owner only)
+      description: |
+        Body cap 8 KiB (`STAFF_BODY_BYTES`). Rate limit `STAFF_WRITE_LIMITS` (30/60s, 300/24h per store).
+        Translates duplicate email constraint (`23505`) to `409 Conflict`.
+      operationId: createStaff
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                  example: "staff@example.com"
+                role:
+                  type: string
+                  enum: [cashier, kitchen]
+                name:
+                  type: string
+                  maxLength: 200
+      responses:
+        "201":
+          description: Staff invitation created
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/StaffMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/staff/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    patch:
+      tags: [Staff & Invitations]
+      summary: Change a staff member's role (owner only; owner row protected)
+      description: Body cap 8 KiB (`STAFF_BODY_BYTES`).
+      operationId: patchStaff
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role:
+                  type: string
+                  enum: [cashier, kitchen]
+      responses:
+        "200":
+          description: Staff role updated
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/StaffMember"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    delete:
+      tags: [Staff & Invitations]
+      summary: Remove a staff member or revoke a pending invitation (owner only)
+      operationId: deleteStaff
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Staff record deleted
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/staff/invitations:
+    post:
+      tags: [Staff & Invitations]
+      summary: Accept a pending staff invitation for the verified signed-in user
+      description: Body cap 4 KiB (`INVITATION_BODY_BYTES`). Rate limit `INVITATION_WRITE_LIMITS` (20/60s, 100/24h per user).
+      operationId: acceptStaffInvitation
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invitationId, storeId, role]
+              properties:
+                invitationId:
+                  type: string
+                  format: uuid
+                storeId:
+                  type: string
+                  maxLength: 100
+                role:
+                  type: string
+                  enum: [cashier, kitchen]
+      responses:
+        "200":
+          description: Invitation accepted
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    type: object
+                    required: [redirectUrl]
+                    properties:
+                      redirectUrl:
+                        type: string
+                        enum: [/frontdesk, /kitchen]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+    delete:
+      tags: [Staff & Invitations]
+      summary: Decline a pending staff invitation
+      description: Body cap 4 KiB (`INVITATION_BODY_BYTES`). Rate limit `INVITATION_WRITE_LIMITS`.
+      operationId: declineStaffInvitation
+      security:
+        - SupabaseCookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [invitationId]
+              properties:
+                invitationId:
+                  type: string
+                  format: uuid
+      responses:
+        "200":
+          description: Invitation declined
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/dashboard/stats:
+    get:
+      tags: [Analytics & Reports]
+      summary: Get owner dashboard KPIs, 7-day sales chart, and 5 recent orders
+      operationId: getDashboardStats
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "200":
+          description: Dashboard statistics (Asia/Bangkok calendar day, satang precision)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DashboardStatsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/reports:
+    get:
+      tags: [Analytics & Reports]
+      summary: Get owner sales, top items, and cash/transfer receipt report
+      description: Invalid `range` values return `400 Bad Request`.
+      operationId: getReports
+      security:
+        - SupabaseCookieAuth: []
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [7d, month, month-1, month-2, month-3, 3m]
+            default: 7d
+      responses:
+        "200":
+          description: Report data for requested period (Asia/Bangkok timezone)
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+
+  /api/internal/reconcile-storage:
+    parameters:
+      - name: dryRun
+        in: query
+        required: false
+        description: When `"true"`, computes orphan counts and prunable quota rows without deleting
+        schema:
+          type: string
+          enum: ["true", "false"]
+    get:
+      tags: [Internal Jobs]
+      summary: Run daily Storage orphan cleanup and 30-day rate-limit counter pruning
+      description: |
+        Scheduled daily at `0 20 * * *` UTC (03:00 Asia/Bangkok) via `vercel.json`.
+        Removes unreferenced objects older than 24 hours from `restaurant-logos` and `menu-photos`,
+        and prunes `chat_rate_limits` rows with `last_used_at` older than 30 days.
+        Fails closed with `503` when `CRON_SECRET` is unset.
+      operationId: reconcileStorageGet
+      security:
+        - CronBearer: []
+      responses:
+        "200":
+          description: Reconciliation summary
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconcileStorageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+    post:
+      tags: [Internal Jobs]
+      summary: Trigger Storage orphan cleanup and 30-day rate-limit pruning (POST alias)
+      operationId: reconcileStoragePost
+      security:
+        - CronBearer: []
+      responses:
+        "200":
+          description: Reconciliation summary
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReconcileStorageResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /auth/callback:
+    get:
+      tags: [Auth]
+      summary: Complete Google OAuth PKCE flow and redirect by resolved store role
+      operationId: authCallback
+      parameters:
+        - name: code
+          in: query
+          required: false
+          description: Supabase Auth PKCE authorization code
+          schema:
+            type: string
+      responses:
+        "307":
+          description: Redirects to `/dashboard`, `/frontdesk`, `/kitchen`, `/workspace`, `/owner/login`, or `/access-denied` with session cookies
+          headers:
+            Location:
+              schema:
+                type: string
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+        "503":
+          description: Supabase Auth environment variables are not configured
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+
+  /auth/signout:
+    post:
+      tags: [Auth]
+      summary: Sign out the current browser session (POST same-origin with required Origin)
+      description: |
+        Requires same-origin `Origin` header (`requireOrigin: true`) and `Sec-Fetch-Site: same-origin`.
+        `GET` and `HEAD` are intentionally omitted and return `405 Method Not Allowed`.
+      operationId: authSignOut
+      security:
+        - SupabaseCookieAuth: []
+      responses:
+        "303":
+          description: Signed out and redirected to `/owner/login`
+          headers:
+            Location:
+              schema:
+                type: string
+                example: "https://scansip.example.com/owner/login"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlPrivate"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    SupabaseCookieAuth:
+      type: apiKey
+      in: cookie
+      name: sb-access-token
+      description: Supabase Auth HTTP session cookies set by `/auth/callback` and validated via `supabase.auth.getUser()`
+    CustomerQrBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: QR Token
+      description: 24-hour table QR credential issued by `POST /api/tables` (`open_session` / `renew_qr`)
+    CronBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: CRON_SECRET
+      description: Constant-time verified Bearer secret matching server-only `CRON_SECRET`
+
+  headers:
+    CacheControlPrivate:
+      description: Prevents browser or shared CDN caching of private operational responses
+      schema:
+        type: string
+        example: "private, no-store"
+    XRequestId:
+      description: Per-request UUID for correlating API error responses with structured server logs
+      schema:
+        type: string
+        format: uuid
+    XChatRequestId:
+      description: Per-request UUID for correlating `/api/customer/chat` errors with `[customer-chat]`/`[customer-ai]` logs
+      schema:
+        type: string
+        format: uuid
+    RetryAfter:
+      description: Seconds to wait before retrying a rate-limited request
+      schema:
+        type: integer
+        minimum: 1
+
+  responses:
+    BadRequest:
+      description: Invalid input, malformed JSON, unsupported parameter, or invalid UUID
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: Missing, expired, or invalid credentials
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: Insufficient role permissions, cross-store access, or same-origin CSRF failure
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    CustomerSessionForbidden:
+      description: Customer table QR is invalid, expired, closed, or cross-origin CSRF failed
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SessionExpiredErrorResponse"
+    NotFound:
+      description: Resource not found within the caller's store scope
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    MethodNotAllowed:
+      description: HTTP method is not allowed on this route
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Resource conflict, stale optimistic snapshot, duplicate constraint, or invalid state transition
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    PayloadTooLarge:
+      description: Request body exceeded the route's streaming byte limit
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedMediaType:
+      description: Unexpected `Content-Type` header
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooManyRequests:
+      description: Persistent PostgreSQL rate limit or provider rate limit exceeded
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/RateLimitErrorResponse"
+    InternalServerError:
+      description: Unexpected server error (sanitized; check `X-Request-Id` in logs)
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    ServiceUnavailable:
+      description: Upstream dependency (PostgreSQL, Supabase Storage, Auth, Gemini) or configuration unavailable
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlPrivate"
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: string
+          description: Safe localized error message
+
+    RateLimitErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: string
+        retryAfter:
+          type: integer
+          minimum: 1
+          description: Seconds until the rate-limit window allows a retry
+
+    SessionExpiredErrorResponse:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: string
+        sessionExpired:
+          type: boolean
+          example: true
+
+    HealthStatus:
+      type: object
+      required: [success, status, db, timestamp]
+      properties:
+        success:
+          type: boolean
+        status:
+          type: string
+          enum: [ok, degraded]
+        db:
+          type: string
+          enum: [ok, unavailable]
+        timestamp:
+          type: string
+          format: date-time
+
+    OrderStatus:
+      type: string
+      enum: [pending, preparing, served, completed, cancelled]
+
+    PaymentStatus:
+      type: string
+      enum: [unpaid, paid, refunded]
+
+    CookingStatus:
+      type: string
+      enum: [pending, preparing, ready]
+
+    Category:
+      type: object
+      required: [id, storeId, name, sortOrder, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        sortOrder:
+          type: [integer, "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    MenuItem:
+      type: object
+      required: [id, storeId, name, price, isAvailable, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        categoryId:
+          type: [string, "null"]
+          format: uuid
+        name:
+          type: string
+        description:
+          type: [string, "null"]
+        price:
+          type: string
+          description: Decimal baht string with 2 decimal places
+          example: "65.00"
+        imageUrl:
+          type: [string, "null"]
+          format: uri
+        isAvailable:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        category:
+          oneOf:
+            - $ref: "#/components/schemas/Category"
+            - type: "null"
+
+    MenuItemCreateRequest:
+      type: object
+      required: [name, price]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        price:
+          oneOf:
+            - type: string
+            - type: number
+          description: Non-negative decimal baht amount with at most 2 decimal places (max 20,000,000)
+        description:
+          type: [string, "null"]
+          maxLength: 1000
+        categoryId:
+          type: [string, "null"]
+          format: uuid
+        imageUrl:
+          type: [string, "null"]
+          format: uri
+        isAvailable:
+          type: boolean
+          default: true
+
+    MenuItemPatchRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        price:
+          oneOf:
+            - type: string
+            - type: number
+        description:
+          type: [string, "null"]
+          maxLength: 1000
+        categoryId:
+          type: [string, "null"]
+          format: uuid
+        imageUrl:
+          type: [string, "null"]
+          format: uri
+        isAvailable:
+          type: boolean
+
+    StoreView:
+      type: object
+      description: Owner-scoped store projection; deliberately omits `ownerId`.
+      required: [id, name, slug, logoUrl, promptPayNumber, openingTime, closingTime, currency, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: [string, "null"]
+        logoUrl:
+          type: [string, "null"]
+          format: uri
+        promptPayNumber:
+          type: [string, "null"]
+          description: 10-digit Thai mobile, 13-digit national/tax ID, or 15-digit e-Wallet ID
+        openingTime:
+          type: [string, "null"]
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+        closingTime:
+          type: [string, "null"]
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+        currency:
+          type: [string, "null"]
+          const: THB
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PublicStoreView:
+      type: object
+      description: Unauthenticated storefront projection; omits `ownerId` and `promptPayNumber`.
+      required: [id, name, slug, logoUrl, openingTime, closingTime, currency]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        slug:
+          type: [string, "null"]
+        logoUrl:
+          type: [string, "null"]
+          format: uri
+        openingTime:
+          type: [string, "null"]
+        closingTime:
+          type: [string, "null"]
+        currency:
+          type: [string, "null"]
+
+    StoreCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 100
+          description: Non-UUID URL slug (auto-generated if omitted)
+        promptPayNumber:
+          type: [string, "null"]
+          maxLength: 30
+        openingTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+          default: "08:00"
+        closingTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+          default: "18:00"
+        logoUrl:
+          type: [string, "null"]
+          format: uri
+
+    StoreUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        slug:
+          type: string
+          maxLength: 100
+        promptPayNumber:
+          type: [string, "null"]
+          maxLength: 30
+        openingTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+        closingTime:
+          type: string
+          pattern: '^([01]\d|2[0-3]):[0-5]\d$'
+        currency:
+          type: string
+          const: THB
+        logoUrl:
+          type: [string, "null"]
+          format: uri
+
+    Table:
+      type: object
+      required: [id, storeId, tableNumber, status, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        tableNumber:
+          type: integer
+          minimum: 1
+          maximum: 50
+        status:
+          type: string
+          enum: [available, occupied, reserved]
+        currentSessionToken:
+          type: [string, "null"]
+        currentQrToken:
+          type: [string, "null"]
+        qrExpiresAt:
+          type: [string, "null"]
+          format: date-time
+        sessionStartedAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    TableActionRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [sync_tables, open_session, renew_qr, close_session]
+        count:
+          type: integer
+          minimum: 1
+          maximum: 15
+          description: Required for `sync_tables` (owner only)
+        tableNumber:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: Required for `open_session`, `renew_qr`, `close_session`
+        expectedQrToken:
+          type: string
+          description: Required for `renew_qr`
+        expectedSessionToken:
+          type: string
+          description: Required for `close_session`
+        storeSlug:
+          type: string
+          description: Optional store slug assertion
+
+    TableValidateResponse:
+      type: object
+      required: [success, valid]
+      properties:
+        success:
+          type: boolean
+        valid:
+          type: boolean
+        reason:
+          type: string
+          enum: [table_closed, session_expired, qr_expired]
+        message:
+          type: string
+        table:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            tableNumber:
+              type: integer
+            sessionStartedAt:
+              type: [string, "null"]
+              format: date-time
+            qrExpiresAt:
+              type: string
+              format: date-time
+
+    OrderItem:
+      type: object
+      required: [id, menuName, unitPrice, quantity, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        menuItemId:
+          type: [string, "null"]
+          format: uuid
+        menuName:
+          type: string
+        unitPrice:
+          type: string
+          example: "65.00"
+        quantity:
+          type: integer
+          minimum: 1
+        specialInstruction:
+          type: [string, "null"]
+        status:
+          $ref: "#/components/schemas/CookingStatus"
+        createdAt:
+          type: string
+          format: date-time
+
+    Order:
+      type: object
+      required: [id, storeId, orderNumber, status, paymentStatus, totalAmount, createdAt, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        tableId:
+          type: [string, "null"]
+          format: uuid
+        tableNumber:
+          type: [integer, "null"]
+        orderNumber:
+          type: string
+          example: "#A1B2C3D4"
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        paymentStatus:
+          $ref: "#/components/schemas/PaymentStatus"
+        paymentId:
+          type: [string, "null"]
+          format: uuid
+        servingRequired:
+          type: boolean
+        deliveredAt:
+          type: [string, "null"]
+          format: date-time
+        totalAmount:
+          type: string
+          example: "130.00"
+        customerNote:
+          type: [string, "null"]
+        cancelledBy:
+          type: [string, "null"]
+          format: uuid
+          description: Present only for staff views; omitted on customer views
+        cancelledByLabel:
+          type: [string, "null"]
+          description: Present only for staff views; omitted on customer views
+        cancelledAt:
+          type: [string, "null"]
+          format: date-time
+        cancellationReason:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+
+    KitchenOrder:
+      type: object
+      required: [id, orderNumber, billNumber, tableNumber, status, createdAt, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderNumber:
+          type: string
+        billNumber:
+          type: string
+        tableNumber:
+          type: [integer, "null"]
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        customerNote:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, menuName, quantity, status]
+            properties:
+              id:
+                type: string
+                format: uuid
+              menuName:
+                type: string
+              quantity:
+                type: integer
+              specialInstruction:
+                type: [string, "null"]
+              status:
+                $ref: "#/components/schemas/CookingStatus"
+
+    CreateOrderRequest:
+      type: object
+      required: [tableNumber, sessionToken, items]
+      properties:
+        storeSlug:
+          type: string
+          description: Store slug (or provide `storeId`)
+        storeId:
+          type: string
+          format: uuid
+        tableNumber:
+          type: integer
+          minimum: 1
+          maximum: 50
+        sessionToken:
+          type: string
+          description: Current customer QR token
+        requestId:
+          type: string
+          format: uuid
+          description: Optional UUIDv4 client idempotency key
+        customerNote:
+          type: [string, "null"]
+          maxLength: 500
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [menuItemId, quantity]
+            properties:
+              menuItemId:
+                type: string
+                format: uuid
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 99
+              specialInstruction:
+                type: [string, "null"]
+                maxLength: 300
+
+    PatchOrderRequest:
+      type: object
+      properties:
+        delivered:
+          type: boolean
+          const: true
+          description: Frontdesk/owner serving confirmation (must be sent alone)
+        itemId:
+          type: string
+          format: uuid
+          description: Kitchen/owner single-item status target
+        itemStatus:
+          $ref: "#/components/schemas/CookingStatus"
+        finishAll:
+          type: boolean
+          const: true
+          description: Kitchen/owner mark all items ready
+        status:
+          type: string
+          enum: [preparing, served, completed, cancelled]
+        cancellationReason:
+          type: string
+          minLength: 1
+          maxLength: 300
+          description: Required when `status` is `"cancelled"`
+        paymentStatus:
+          type: string
+          const: paid
+          description: Legacy orders (`servingRequired=false`) only
+        method:
+          type: string
+          enum: [cash, transfer]
+
+    BillPayment:
+      type: object
+      required: [id, method, amountCents, receivedCents, changeCents, transferRef, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        method:
+          type: string
+          enum: [cash, transfer]
+        amountCents:
+          type: integer
+          minimum: 0
+        receivedCents:
+          type: integer
+          minimum: 0
+        changeCents:
+          type: integer
+          minimum: 0
+        transferRef:
+          type: [string, "null"]
+        createdAt:
+          type: string
+          format: date-time
+
+    BillOrder:
+      type: object
+      required: [id, orderNumber, status, paymentStatus, totalAmount, createdAt, servingRequired, items]
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderNumber:
+          type: string
+        status:
+          $ref: "#/components/schemas/OrderStatus"
+        paymentStatus:
+          $ref: "#/components/schemas/PaymentStatus"
+        totalAmount:
+          type: string
+        customerNote:
+          type: [string, "null"]
+        cancelledBy:
+          type: [string, "null"]
+          format: uuid
+        cancelledByLabel:
+          type: [string, "null"]
+        cancelledAt:
+          type: [string, "null"]
+          format: date-time
+        cancellationReason:
+          type: [string, "null"]
+        servingRequired:
+          type: boolean
+        deliveredAt:
+          type: [string, "null"]
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderItem"
+
+    Bill:
+      type: object
+      required:
+        - id
+        - number
+        - tableNumber
+        - current
+        - totalCents
+        - paidCents
+        - unpaidCents
+        - refundedCents
+        - unfinishedCount
+        - unservedCount
+        - unpaidOrderIds
+        - anchorOrderId
+        - orders
+        - payments
+      properties:
+        id:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+        number:
+          type: string
+          example: "B01-A1B2C3D4E5"
+        tableNumber:
+          type: [integer, "null"]
+        current:
+          type: boolean
+        openedAt:
+          type: [string, "null"]
+          format: date-time
+        firstOrderedAt:
+          type: [string, "null"]
+          format: date-time
+        lastOrderedAt:
+          type: [string, "null"]
+          format: date-time
+        totalCents:
+          type: integer
+          minimum: 0
+        paidCents:
+          type: integer
+          minimum: 0
+        unpaidCents:
+          type: integer
+          minimum: 0
+        refundedCents:
+          type: integer
+          minimum: 0
+        unfinishedCount:
+          type: integer
+          minimum: 0
+        unservedCount:
+          type: integer
+          minimum: 0
+        unpaidOrderIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        anchorOrderId:
+          type: [string, "null"]
+          format: uuid
+        orders:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillOrder"
+        payments:
+          type: array
+          items:
+            $ref: "#/components/schemas/BillPayment"
+
+    BillsPageResponse:
+      type: object
+      required: [success, data, totalCount, currentCount, historyCount, page, pageCount, truncated]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Bill"
+        totalCount:
+          type: integer
+          minimum: 0
+          description: Total bills matching the active view and filters
+        currentCount:
+          type: integer
+          minimum: 0
+        historyCount:
+          type: integer
+          minimum: 0
+        page:
+          type: integer
+          minimum: 1
+        pageCount:
+          type: integer
+          minimum: 1
+        truncated:
+          type: boolean
+          description: True when `scope=all` reached the 10,000-order index safety cap
+
+    RecordPaymentRequest:
+      type: object
+      required: [anchorOrderId, expectedOrderIds, expectedTotalCents, method, receivedCents]
+      properties:
+        anchorOrderId:
+          type: string
+          format: uuid
+        expectedOrderIds:
+          type: array
+          minItems: 1
+          maxItems: 10000
+          uniqueItems: true
+          items:
+            type: string
+            format: uuid
+        expectedTotalCents:
+          type: integer
+          minimum: 0
+          maximum: 2000000000
+        method:
+          type: string
+          enum: [cash, transfer]
+        receivedCents:
+          type: integer
+          minimum: 0
+          maximum: 2000000000
+        transferRef:
+          type: [string, "null"]
+          maxLength: 80
+          pattern: '^[A-Za-z0-9._:/#-\s]*$'
+          description: Optional slip reference for `method="transfer"` only (normalized to trimmed uppercase)
+
+    RecordPaymentResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required: [billId, paidOrderCount, paidCents, method, receivedCents, changeCents, transferRef]
+          properties:
+            billId:
+              type: string
+              pattern: '^[0-9a-f]{64}$'
+            paidOrderCount:
+              type: integer
+              minimum: 1
+            paidCents:
+              type: integer
+              minimum: 0
+            method:
+              type: string
+              enum: [cash, transfer]
+            receivedCents:
+              type: integer
+              minimum: 0
+            changeCents:
+              type: integer
+              minimum: 0
+            transferRef:
+              type: [string, "null"]
+
+    ServiceRequest:
+      type: object
+      required: [id, kind, status, createdAt, resolvedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [assistance, bill]
+        status:
+          type: string
+          enum: [pending, resolved]
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: [string, "null"]
+          format: date-time
+
+    CustomerSessionResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required: [promptPayNumber, orders, requests]
+          properties:
+            promptPayNumber:
+              type: [string, "null"]
+            orders:
+              type: array
+              items:
+                $ref: "#/components/schemas/Order"
+            requests:
+              type: array
+              items:
+                $ref: "#/components/schemas/ServiceRequest"
+
+    CustomerChatRequest:
+      type: object
+      required: [storeSlug, tableNumber, messages]
+      properties:
+        storeSlug:
+          type: string
+          maxLength: 200
+        tableNumber:
+          type: integer
+          minimum: 1
+          maximum: 50
+        messages:
+          type: array
+          minItems: 1
+          maxItems: 9
+          description: Conversation history ending with a `"user"` message
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role:
+                type: string
+                enum: [user, assistant]
+              content:
+                type: string
+                minLength: 1
+                maxLength: 1200
+
+    CustomerChatResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required: [answer, recommendations]
+          properties:
+            answer:
+              type: string
+            recommendations:
+              type: array
+              maxItems: 4
+              items:
+                type: object
+                required: [id, name, price]
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  name:
+                    type: string
+                  price:
+                    type: string
+
+    StaffMember:
+      type: object
+      required: [id, storeId, name, email, role, accepted, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        storeId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+          example: "cashier@example.com"
+        role:
+          type: string
+          enum: [owner, manager, cashier, kitchen]
+        accepted:
+          type: boolean
+        userId:
+          type: [string, "null"]
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    DashboardStatsResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required:
+            - todaySalesCents
+            - todaySales
+            - yesterdaySalesCents
+            - yesterdaySales
+            - growthPercent
+            - totalOrdersCount
+            - todayOrdersCount
+            - completedOrdersCount
+            - topMenu
+            - chartData
+            - recentOrders
+          properties:
+            todaySalesCents:
+              type: integer
+            todaySales:
+              type: number
+            yesterdaySalesCents:
+              type: integer
+            yesterdaySales:
+              type: number
+            growthPercent:
+              type: [number, "null"]
+            totalOrdersCount:
+              type: integer
+            todayOrdersCount:
+              type: integer
+            completedOrdersCount:
+              type: integer
+            topMenu:
+              type: object
+              required: [name, count]
+              properties:
+                name:
+                  type: string
+                count:
+                  type: integer
+            chartData:
+              type: array
+              items:
+                type: object
+                required: [dateStr, dayLabel, salesCents, sales]
+                properties:
+                  dateStr:
+                    type: string
+                  dayLabel:
+                    type: string
+                  salesCents:
+                    type: integer
+                  sales:
+                    type: number
+            recentOrders:
+              type: array
+              items:
+                type: object
+                required: [id, tableNumber, time, totalCents, total, status, statusKey, needsServing, createdAt]
+                properties:
+                  id:
+                    type: string
+                  tableNumber:
+                    type: [integer, "null"]
+                  time:
+                    type: string
+                  totalCents:
+                    type: integer
+                  total:
+                    type: string
+                  status:
+                    type: string
+                  statusKey:
+                    $ref: "#/components/schemas/OrderStatus"
+                  needsServing:
+                    type: boolean
+                  createdAt:
+                    type: string
+                    format: date-time
+
+    ReportsResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          type: object
+          required: [range, totalRevenueCents, totalRevenue, totalOrdersCount, dailySales, topItems, receipts, truncated]
+          properties:
+            range:
+              type: string
+              enum: [7d, month, month-1, month-2, month-3, 3m]
+            totalRevenueCents:
+              type: integer
+            totalRevenue:
+              type: number
+            totalOrdersCount:
+              type: integer
+            truncated:
+              type: boolean
+              description: True when the report query reached the 20,000-order safety cap
+            dailySales:
+              type: array
+              items:
+                type: object
+                required: [day, dateStr, amountCents, amount, rawAmount, heightPct, highlight]
+                properties:
+                  day:
+                    type: string
+                  dateStr:
+                    type: string
+                  amountCents:
+                    type: integer
+                  amount:
+                    type: string
+                  rawAmount:
+                    type: number
+                  heightPct:
+                    type: integer
+                  highlight:
+                    type: boolean
+            topItems:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                required: [name, qty, revenueCents, revenue]
+                properties:
+                  name:
+                    type: string
+                  qty:
+                    type: integer
+                  revenueCents:
+                    type: integer
+                  revenue:
+                    type: string
+            receipts:
+              type: object
+              required: [cashCents, transferCents, totalCents, paymentCount, periods]
+              properties:
+                cashCents:
+                  type: integer
+                transferCents:
+                  type: integer
+                totalCents:
+                  type: integer
+                paymentCount:
+                  type: integer
+                periods:
+                  type: array
+                  items:
+                    type: object
+                    required: [dateStr, cashCents, transferCents, totalCents, paymentCount]
+                    properties:
+                      dateStr:
+                        type: string
+                      cashCents:
+                        type: integer
+                      transferCents:
+                        type: integer
+                      totalCents:
+                        type: integer
+                      paymentCount:
+                        type: integer
+
+    ReconcileStorageResponse:
+      type: object
+      required: [success, dryRun, degraded, skippedFolders, incomplete, rateLimitsPruned, results]
+      properties:
+        success:
+          type: boolean
+          const: true
+        dryRun:
+          type: boolean
+        degraded:
+          type: boolean
+          description: True when any folder failed to list, execution hit the 50s deadline budget, or rate-limit pruning failed
+        skippedFolders:
+          type: integer
+          minimum: 0
+        incomplete:
+          type: boolean
+          description: True if execution stopped early before the function deadline budget
+        rateLimitsPruned:
+          type: [integer, "null"]
+          minimum: 0
+          description: Number of `chat_rate_limits` rows older than 30 days pruned (0 in dryRun, null if pruning failed)
+        results:
+          type: array
+          items:
+            type: object
+            required: [bucket, referencedCount, orphanCount, removed, skippedFolders, incomplete]
+            properties:
+              bucket:
+                type: string
+                enum: [restaurant-logos, menu-photos]
+              referencedCount:
+                type: integer
+                minimum: 0
+              orphanCount:
+                type: integer
+                minimum: 0
+              removed:
+                type: integer
+                minimum: 0
+              skippedFolders:
+                type: integer
+                minimum: 0
+              incomplete:
+                type: boolean

@@ -60,7 +60,7 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
       if (!response.ok || !result.success) throw new Error(result.error || "โหลดบิลไม่สำเร็จ");
       setUpdatedAt(Date.now());
       setBills(result.data); setStale(false); setError(""); setCounts({ current: result.currentCount, history: result.historyCount, pages: result.pageCount });
-      if (page !== result.page) setPage(result.page);
+      if (page > result.pageCount) setPage(result.pageCount);
     } catch (error) { if (state.mounted && version === state.version) { setStale(true); setError(error instanceof Error ? error.message : "เชื่อมต่อไม่ได้ กรุณาลองใหม่"); } }
     finally {
       if (pendingRead.current === version) pendingRead.current = null;

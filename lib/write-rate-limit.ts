@@ -1,9 +1,10 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import { eq, sql } from "drizzle-orm";
+import { eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRateLimits } from "@/db/schema";
 import { AccessError, apiError } from "@/lib/auth";
+import type { ApiLogContext } from "@/lib/observability";
 
 type Transaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Limit = { windowMs: number; max: number };
@@ -13,6 +14,7 @@ export const ONBOARDING_UPLOAD_LIMITS: readonly Limit[] = [{ windowMs: 60_000, m
 export const STAFF_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30 }, { windowMs: 86_400_000, max: 300 }];
 export const CATEGORY_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30 }, { windowMs: 86_400_000, max: 300 }];
 export const INVITATION_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 20 }, { windowMs: 86_400_000, max: 100 }];
+export const DEFAULT_RATE_LIMIT_RETENTION_DAYS = 30;
 
 export class WriteRateLimitError extends AccessError {
   constructor(public retryAfter: number) {
@@ -47,9 +49,27 @@ export async function consumeWriteQuota(tx: Transaction, scope: string, limits: 
   }
 }
 
-export function writeErrorResponse(error: unknown) {
-  if (!(error instanceof WriteRateLimitError)) return apiError(error);
+export async function pruneStaleRateLimits(
+  options: { now?: number; retentionDays?: number } = {}
+) {
+  const now = options.now ?? Date.now();
+  const retentionDays = options.retentionDays ?? DEFAULT_RATE_LIMIT_RETENTION_DAYS;
+  const cutoff = new Date(now - retentionDays * 86_400_000);
+  const removed = await db
+    .delete(chatRateLimits)
+    .where(lt(chatRateLimits.lastUsedAt, cutoff))
+    .returning({ id: chatRateLimits.id });
+  return { deleted: removed.length };
+}
+
+export function writeErrorResponse(error: unknown, ctx?: Partial<ApiLogContext>) {
+  if (!(error instanceof WriteRateLimitError)) return apiError(error, ctx);
+  const headers: Record<string, string> = {
+    "Retry-After": String(error.retryAfter),
+    "Cache-Control": "private, no-store",
+  };
+  if (ctx?.requestId) headers["X-Request-Id"] = ctx.requestId;
   return NextResponse.json({ success: false, error: error.message, retryAfter: error.retryAfter }, {
-    status: 429, headers: { "Retry-After": String(error.retryAfter), "Cache-Control": "private, no-store" },
+    status: 429, headers,
   });
 }

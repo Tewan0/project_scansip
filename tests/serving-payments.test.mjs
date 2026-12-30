@@ -53,7 +53,7 @@ test("only frontdesk/owner can deliver; unfinished, cancelled and foreign orders
   assert.equal((await setup("anonymous").update({ delivered: true })).status, 401);
   for (const status of ["pending", "preparing", "cancelled"]) assert.equal((await setup("cashier", { status }).update({ delivered: true })).status, 409);
   assert.equal((await setup("cashier", { storeId: "shop-b" }).update({ delivered: true })).status, 404);
-  assert.equal((await setup().update({ delivered: true, paymentStatus: "paid" })).status, 403);
+  assert.equal((await setup().update({ delivered: true, paymentStatus: "paid" })).status, 400);
   assert.equal((await setup().update({ paymentStatus: "paid" })).status, 400);
 });
 

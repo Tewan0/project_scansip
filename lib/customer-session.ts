@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { stores, tables } from "@/db/schema";
 import { AccessError, apiError } from "@/lib/auth";
+import type { ApiLogContext } from "@/lib/observability";
 import { getStoreById, getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
@@ -40,18 +41,21 @@ async function withStoreSession<T>(input: SessionFields & { identifier: unknown 
   const store = await findStore(identifier);
   if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
   return db.transaction(async (tx) => {
-    // Writes use the same lock order as table close/open and order creation.
-    if (write) await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("update");
+    // Share-lock the store to serialize with sync_tables while letting concurrent tables proceed.
+    if (write) await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("share");
     const [table] = await tx.select().from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber))).for(write ? "update" : "share");
     assertCustomerQr(table, sessionToken);
     return work(tx, table, store);
   });
 }
 
-export function customerError(error: unknown) {
+export function customerError(error: unknown, ctx?: Partial<ApiLogContext>) {
   const response = error instanceof AccessError && error.status === 403
     ? NextResponse.json({ success: false, error: error.message, sessionExpired: true }, { status: 403 })
-    : apiError(error);
+    : apiError(error, ctx);
   response.headers.set("Cache-Control", "private, no-store");
+  if (ctx?.requestId && !response.headers.has("X-Request-Id")) {
+    response.headers.set("X-Request-Id", ctx.requestId);
+  }
   return response;
 }

@@ -4,23 +4,26 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories } from "@/db/schema";
 import { AccessError } from "@/lib/auth";
-import { MAX_PAYMENT_CENTS } from "@/lib/payments";
-
-const MAX_MENU_PRICE = MAX_PAYMENT_CENTS / 100;
+import { UUID_RE } from "@/lib/http";
+import { parseBaht } from "@/lib/payments";
 
 export async function validateCategory(categoryId: unknown, storeId: string) {
   if (categoryId === null || categoryId === "" || categoryId === undefined) return null;
-  if (typeof categoryId !== "string" || !/^[0-9a-f-]{36}$/i.test(categoryId)) throw new AccessError("หมวดหมู่ไม่ถูกต้อง", 400);
+  if (typeof categoryId !== "string" || !UUID_RE.test(categoryId)) throw new AccessError("หมวดหมู่ไม่ถูกต้อง", 400);
   const category = await db.query.categories.findFirst({ where: and(eq(categories.id, categoryId), eq(categories.storeId, storeId)) });
   if (!category) throw new AccessError("ไม่พบหมวดหมู่ในร้านนี้", 400);
   return category.id;
 }
 
 export function validatePrice(value: unknown) {
-  if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") throw new AccessError("ราคาไม่ถูกต้อง", 400);
-  const price = Number(value);
-  if (!Number.isFinite(price) || price < 0 || price > MAX_MENU_PRICE) throw new AccessError("ราคาไม่ถูกต้อง", 400);
-  return price.toFixed(2);
+  const raw = typeof value === "number"
+    ? (Number.isFinite(value) && value >= 0 ? String(value) : "")
+    : typeof value === "string"
+      ? value
+      : "";
+  const cents = parseBaht(raw);
+  if (cents === null) throw new AccessError("ราคาไม่ถูกต้อง", 400);
+  return (cents / 100).toFixed(2);
 }
 
 export function validateName(value: unknown) {

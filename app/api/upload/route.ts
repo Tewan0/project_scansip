@@ -3,14 +3,16 @@ import { randomUUID } from "node:crypto";
 import { AccessError } from "@/lib/access-error";
 import { requireUser, getAccessForUser, apiError } from "@/lib/auth";
 import { PRIVATE_HEADERS } from "@/lib/http";
+import { createRequestContext } from "@/lib/observability";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
 import { checkBodyHeaders, readLimitedForm, readLimitedJson, UPLOAD_BODY_BYTES, UPLOAD_DELETE_BODY_BYTES } from "@/lib/request-body";
-import { writeErrorResponse } from "@/lib/write-rate-limit";
+import { WriteRateLimitError, writeErrorResponse } from "@/lib/write-rate-limit";
 import { deleteStorageFile, extractStoragePath } from "@/utils/supabase/storage";
 import { uploadStorageFile, type StorageBucket } from "@/utils/supabase/storage-io";
 import { assertSameOrigin } from "@/lib/request-origin";
 
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/upload");
   try {
     assertSameOrigin(req);
     const user = await requireUser();
@@ -26,13 +28,24 @@ export async function POST(req: Request) {
     if ((access && access.role !== "owner") || (!access && bucket !== "restaurant-logos")) throw new AccessError("คุณไม่มีสิทธิ์อัปโหลดรูปภาพ");
     const { file, bytes, extension } = await validateImageUpload(form.get("file"));
     const path = `${user.id}/${randomUUID()}.${extension}`;
-    const url = await uploadStorageFile(bucket as StorageBucket, path, bytes, file.type);
+    let url: string;
+    try {
+      url = await uploadStorageFile(bucket as StorageBucket, path, bytes, file.type);
+    } catch {
+      throw new AccessError("อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง", 503);
+    }
     // Deletion happens only after saving the record or an explicit authorized DELETE.
-    return NextResponse.json({ success: true, url, path }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return writeErrorResponse(error); }
+    return NextResponse.json({ success: true, url, path }, { status: 201, headers: PRIVATE_HEADERS });
+  } catch (error) {
+    if (error instanceof WriteRateLimitError) {
+      return writeErrorResponse(error);
+    }
+    return apiError(error, ctx);
+  }
 }
 
 export async function DELETE(req: Request) {
+  const ctx = createRequestContext(req, "/api/upload");
   try {
     assertSameOrigin(req);
     const user = await requireUser();
@@ -48,5 +61,5 @@ export async function DELETE(req: Request) {
     const path = extractStoragePath(body.url, bucket);
     if (!path?.startsWith(user.id + "/")) throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพนี้");
     return NextResponse.json({ success: await deleteStorageFile(body.url, bucket, user.id) }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }

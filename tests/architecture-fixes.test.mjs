@@ -176,9 +176,11 @@ test("AFND-03: storage reconciliation paginates >pageSize entries, chunks remove
   assert.equal(dryJson.results.length, 2);
   assert.equal(removedInCron.length, 0);
 
-  // vercel.json schedules the reconciliation cron.
+  // vercel.json schedules the reconciliation cron via Vercel Schedules (not legacy crons).
   const vercelCfg = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
-  assert.ok(vercelCfg.crons.some((c) => c.path === "/api/internal/reconcile-storage"));
+  assert.equal(vercelCfg.crons, undefined);
+  assert.equal(vercelCfg.schedules?.["reconcile-storage"]?.path, "/api/internal/reconcile-storage");
+  assert.equal(vercelCfg.schedules?.["reconcile-storage"]?.requestMethod, "GET");
 });
 
 test("AFND-04: proxy skips duplicate getUser on self-auth APIs, fails closed on missing env, and DashboardShell skips fetches with server props", async () => {
@@ -304,4 +306,134 @@ test("AFND-05, AFND-06, AFND-08, AFND-10: cycle broken, server-only guards prese
   ]) {
     assert.ok(sql0015.includes(idxName), `Missing index ${idxName} in 0015`);
   }
+});
+
+test("BFND-01, BFND-10, BFND-11, BFND-12: Node 24 engine, DB integrity migration 0016, and pool lifecycle", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+  assert.equal(pkg.engines?.node, "24.x");
+
+  const dbSrc = fs.readFileSync(path.join(root, "db/index.ts"), "utf8");
+  assert.match(dbSrc, /max_lifetime:\s*60\s*\*\s*30/);
+  assert.match(dbSrc, /shutdownRegistered/);
+  assert.match(dbSrc, /process\.once\(["']SIGTERM["']/);
+  assert.match(dbSrc, /client\.end\(\{\s*timeout:\s*0\.4\s*\}\)/);
+
+  const sql0016 = fs.readFileSync(path.join(root, "drizzle/0016_backend_integrity_and_indexes.sql"), "utf8");
+  for (const token of [
+    "SET LOCAL lock_timeout = '3s'",
+    "SET LOCAL statement_timeout = '30s'",
+    "stores_owner_id_unique",
+    "bill_payments_store_created_at_idx",
+    "staff_pending_email_idx",
+    "menu_items_price_check",
+    "orders_total_amount_check",
+    "order_items_unit_price_check",
+    "order_items_quantity_check",
+    "order_items_status_check",
+  ]) {
+    assert.ok(sql0016.includes(token), `Missing ${token} in 0016`);
+  }
+});
+
+test("BFND-14 & BFND-17: stale rate-limit pruning, folder error visibility, and deadline guard", async () => {
+  const now = Date.parse("2026-06-15T12:00:00Z");
+  const fPrune = fixture("owner");
+  fPrune.state.chatRateLimits.push(
+    { id: "old-1", windowKey: "1", count: 3, lastUsedAt: new Date(now - 31 * 86_400_000) },
+    { id: "fresh-1", windowKey: "2", count: 1, lastUsedAt: new Date(now - 5 * 86_400_000) }
+  );
+  const { pruneStaleRateLimits, DEFAULT_RATE_LIMIT_RETENTION_DAYS } = fPrune.load("lib/write-rate-limit.ts");
+  assert.equal(DEFAULT_RATE_LIMIT_RETENTION_DAYS, 30);
+  const pruned = await pruneStaleRateLimits({ now });
+  assert.equal(pruned.deleted, 1);
+  assert.deepEqual(fPrune.state.chatRateLimits.map((r) => r.id), ["fresh-1"]);
+
+  // Folder list error increments skippedFolders and logs warning; deadline stops scanning cleanly.
+  const warnings = [];
+  const fReconcile = fixture("owner", {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: () => ({
+            async list(prefix) {
+              if (!prefix) {
+                return {
+                  data: [
+                    { name: "broken-folder", id: null },
+                    { name: "ok-folder", id: null },
+                  ],
+                  error: null,
+                };
+              }
+              if (prefix === "broken-folder") return { data: null, error: Object.assign(new Error("boom"), { code: "E_LIST" }) };
+              return { data: [{ name: "old.png", id: "1", updated_at: "2020-01-01T00:00:00Z" }], error: null };
+            },
+            async remove() { return { error: null }; },
+          }),
+        },
+      }),
+    },
+  }, {
+    process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", CRON_SECRET: "secret-123" } },
+    console: { ...console, warn: (...args) => warnings.push(args), info: () => {} },
+  });
+
+  const { reconcileOrphanedUploads } = fReconcile.load("lib/storage-reconcile.ts");
+  const partial = await reconcileOrphanedUploads("menu-photos", { now, dryRun: true });
+  assert.equal(partial.skippedFolders, 1);
+  assert.equal(partial.incomplete, false);
+  assert.equal(partial.orphanCount, 1);
+  assert.equal(warnings.length, 1);
+
+  const expired = await reconcileOrphanedUploads("menu-photos", { now, dryRun: true, deadlineMs: Date.now() - 1 });
+  assert.equal(expired.incomplete, true);
+  assert.equal(expired.orphanCount, 0);
+
+  // Non-dryRun cron call prunes stale rate limits and reports degraded when a folder fails.
+  fReconcile.state.chatRateLimits.push(
+    { id: "stale-cron", windowKey: "1", count: 1, lastUsedAt: new Date(Date.now() - 45 * 86_400_000) }
+  );
+  const cronRes = await fReconcile.load("app/api/internal/reconcile-storage/route.ts").GET(
+    new Request("http://localhost/api/internal/reconcile-storage", {
+      headers: { Authorization: "Bearer secret-123" },
+    })
+  );
+  assert.equal(cronRes.status, 200);
+  const cronJson = await cronRes.json();
+  assert.equal(cronJson.degraded, true);
+  assert.equal(cronJson.skippedFolders, 2);
+  assert.equal(cronJson.incomplete, false);
+  assert.equal(cronJson.rateLimitsPruned, 1);
+});
+
+test("BFND-18: mock db.transaction serializes overlapping transactions and recovers cleanly after rollback", async () => {
+  const f = fixture("owner");
+  const order = [];
+  const tx1 = f.db.transaction(async (tx) => {
+    order.push("tx1-start");
+    await new Promise((r) => setTimeout(r, 20));
+    await tx.insert(f.schema.categories).values({ storeId: "shop-a", name: "First" });
+    order.push("tx1-end");
+  });
+  const tx2 = f.db.transaction(async (tx) => {
+    order.push("tx2-start");
+    await tx.insert(f.schema.categories).values({ storeId: "shop-a", name: "Second" });
+    order.push("tx2-end");
+  });
+  await Promise.all([tx1, tx2]);
+  assert.deepEqual(order, ["tx1-start", "tx1-end", "tx2-start", "tx2-end"]);
+  assert.deepEqual(f.state.categories.map((c) => c.name), ["First", "Second"]);
+
+  // A failed transaction must roll back its draft without poisoning subsequent transactions.
+  await assert.rejects(
+    f.db.transaction(async (tx) => {
+      await tx.insert(f.schema.categories).values({ storeId: "shop-a", name: "RolledBack" });
+      throw new Error("intentional rollback");
+    }),
+    /intentional rollback/
+  );
+  await f.db.transaction(async (tx) => {
+    await tx.insert(f.schema.categories).values({ storeId: "shop-a", name: "AfterRollback" });
+  });
+  assert.deepEqual(f.state.categories.map((c) => c.name), ["First", "Second", "AfterRollback"]);
 });

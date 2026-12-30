@@ -30,7 +30,7 @@ test("reports split days at Bangkok midnight, exclude cancelled and foreign orde
   assert.equal(data.topItems[0].name, "__proto__");
   assert.equal(data.topItems[0].qty, 1);
 });
-test("monthly ranges work across year boundary and invalid ranges normalize", async () => {
+test("monthly ranges work across year boundary and invalid ranges return 400", async () => {
   const f = setup(), GET = f.load("app/api/reports/route.ts").GET;
   const get = async range => (await (await GET(new Request(`http://localhost/api/reports?range=${range}`))).json()).data;
   assert.equal((await get("month")).totalRevenue, 140);
@@ -39,7 +39,7 @@ test("monthly ranges work across year boundary and invalid ranges normalize", as
   assert.equal(previous.totalRevenue, 70);
   assert.equal(previous.dailySales[0].dateStr, "2025-12-01");
   assert.equal((await get("3m")).dailySales.length, 3);
-  assert.equal((await get("invalid")).range, "7d");
+  assert.equal((await GET(new Request("http://localhost/api/reports?range=invalid"))).status, 400);
 });
 test("dashboard uses Thai date, negative growth and accurate serving state", async () => {
   const f = setup();
@@ -119,9 +119,13 @@ test("receipt ranges use Bangkok month boundaries and the same selected periods 
   assert.deepEqual(quarterly.receipts.periods.map(period => period.totalCents), [3, 7, 11]);
   assert.equal(quarterly.receipts.totalCents, 21);
   assert.equal(quarterly.receipts.periods[0].dateStr, "พฤศจิกายน 2025");
-  const fallback = await report(f, "invalid");
-  assert.equal(fallback.range, "7d");
-  assert.equal(fallback.receipts.periods.length, 7);
+  const invalidRes = await f.load("app/api/reports/route.ts").GET(new Request("http://localhost/api/reports?range=invalid"));
+  assert.equal(invalidRes.status, 400);
+  const defaultRes = await f.load("app/api/reports/route.ts").GET(new Request("http://localhost/api/reports"));
+  assert.equal(defaultRes.status, 200);
+  const defaultData = (await defaultRes.json()).data;
+  assert.equal(defaultData.range, "7d");
+  assert.equal(defaultData.receipts.periods.length, 7);
 });
 
 test("unpaid orders and legacy paid flags without receipts do not invent received money", async () => {

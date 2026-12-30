@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { menuItems } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
 import { requireStoreAccess, apiError } from "@/lib/auth";
+import { createRequestContext } from "@/lib/observability";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
@@ -12,7 +13,8 @@ import { deleteMenuItemForStore, patchMenuItemForStore } from "@/lib/services/me
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: Request, { params }: Params) {
+export async function GET(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/menu/[id]");
   try {
     const { store } = await requireStoreAccess(["owner"]);
     const { id } = await params;
@@ -23,11 +25,12 @@ export async function GET(_req: Request, { params }: Params) {
     if (!item) throw new AccessError("ไม่พบเมนูในร้านนี้", 404);
     return NextResponse.json({ success: true, data: item }, { headers: PRIVATE_HEADERS });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, ctx);
   }
 }
 
 export async function PATCH(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/menu/[id]");
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
@@ -40,11 +43,12 @@ export async function PATCH(req: Request, { params }: Params) {
     revalidatePath("/dashboard/menu");
     return NextResponse.json({ success: true, data: updated }, { headers: PRIVATE_HEADERS });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, ctx);
   }
 }
 
 export async function DELETE(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/menu/[id]");
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
@@ -52,6 +56,6 @@ export async function DELETE(req: Request, { params }: Params) {
     revalidatePath("/dashboard/menu");
     return NextResponse.json({ success: true }, { headers: PRIVATE_HEADERS });
   } catch (error) {
-    return apiError(error);
+    return apiError(error, ctx);
   }
 }

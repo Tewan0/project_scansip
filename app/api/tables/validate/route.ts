@@ -5,9 +5,12 @@ import { eq, and } from "drizzle-orm";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, customerQrExpiresAt, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
+import { safeErrorMeta } from "@/lib/auth";
+import { createRequestContext, logStructured } from "@/lib/observability";
 
 const headers = { "Cache-Control": "private, no-store" };
 export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/tables/validate");
   try {
     const { searchParams } = new URL(req.url);
     const storeSlug = searchParams.get("store");
@@ -27,7 +30,15 @@ export async function GET(req: Request) {
       id: table.id, tableNumber: table.tableNumber, sessionStartedAt: table.sessionStartedAt,
       qrExpiresAt: new Date(customerQrExpiresAt(table)!).toISOString(),
     } }, { headers });
-  } catch {
-    return NextResponse.json({ success: false, valid: false, error: "ตรวจสอบ QR ไม่สำเร็จ กรุณาลองใหม่" }, { status: 500, headers });
+  } catch (error) {
+    logStructured("error", "api.request_failed", {
+      requestId: ctx.requestId,
+      route: ctx.route,
+      method: ctx.method,
+      status: 500,
+      elapsedMs: Math.max(0, Date.now() - ctx.startedAt),
+      ...safeErrorMeta(error),
+    });
+    return NextResponse.json({ success: false, valid: false, error: "ตรวจสอบ QR ไม่สำเร็จ กรุณาลองใหม่" }, { status: 500, headers: { ...headers, "X-Request-Id": ctx.requestId } });
   }
 }

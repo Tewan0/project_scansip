@@ -16,6 +16,21 @@ export class AlreadyOwnsStoreError extends AccessError {
   }
 }
 
+export function ownerStoreView(store: typeof stores.$inferSelect) {
+  return {
+    id: store.id,
+    name: store.name,
+    slug: store.slug,
+    logoUrl: store.logoUrl,
+    promptPayNumber: store.promptPayNumber,
+    openingTime: store.openingTime,
+    closingTime: store.closingTime,
+    currency: store.currency,
+    createdAt: store.createdAt,
+    updatedAt: store.updatedAt,
+  };
+}
+
 export async function createStoreForUser(user: User, input: unknown) {
   const access = await getAccessForUser(user);
   if (access && access.role !== "owner") {

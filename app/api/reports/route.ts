@@ -2,19 +2,26 @@ import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { billPayments, orders } from "@/db/schema";
 import { and, eq, desc, gte, lt } from "drizzle-orm";
-import { requireStoreAccess, apiError } from "@/lib/auth";
+import { requireStoreAccess, AccessError, apiError } from "@/lib/auth";
+import { createRequestContext } from "@/lib/observability";
 import { BANGKOK_OFFSET_MS, bangkokDateKey, bangkokMonthKey, toBangkokDate } from "@/lib/bangkok-time";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { bahtToCents, centsToBahtNumber } from "@/lib/money";
 import { summarizeReceipts } from "@/lib/receipt-report";
 
-export async function GET(req: Request) {
-  try {
-    const { searchParams } = new URL(req.url);
-    const requestedRange = searchParams.get("range") || "7d";
-    const range = ["7d", "month", "month-1", "month-2", "month-3", "3m"].includes(requestedRange) ? requestedRange : "7d";
+const MAX_REPORT_ORDERS = 20_000;
+const VALID_RANGES = ["7d", "month", "month-1", "month-2", "month-3", "3m"] as const;
 
+export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/reports");
+  try {
     const { store } = await requireStoreAccess(["owner"]);
+    const { searchParams } = new URL(req.url);
+    const rawRange = searchParams.get("range");
+    const range = rawRange ? rawRange : "7d";
+    if (!(VALID_RANGES as readonly string[]).includes(range)) {
+      throw new AccessError("ช่วงเวลารายงานไม่ถูกต้อง", 400);
+    }
 
     // Shift to Bangkok calendar time; use UTC accessors so server timezone cannot change the day.
     const now = toBangkokDate(Date.now());
@@ -93,29 +100,34 @@ export async function GET(req: Request) {
 
     // Range dates above represent Bangkok wall-clock time. Convert to actual UTC
     // instants and use an exclusive end so sub-millisecond timestamps are included.
-    const payments = await db.query.billPayments.findMany({
-      columns: { method: true, amountCents: true, createdAt: true },
-      where: and(
-        eq(billPayments.storeId, store.id),
-        gte(billPayments.createdAt, new Date(startDate.getTime() - BANGKOK_OFFSET_MS)),
-        lt(billPayments.createdAt, new Date(endDate.getTime() + 1 - BANGKOK_OFFSET_MS)),
-      ),
-    });
+    const rangeStart = new Date(startDate.getTime() - BANGKOK_OFFSET_MS);
+    const rangeEndExclusive = new Date(endDate.getTime() + 1 - BANGKOK_OFFSET_MS);
+    const [payments, allOrders] = await Promise.all([
+      db.query.billPayments.findMany({
+        columns: { method: true, amountCents: true, createdAt: true },
+        where: and(
+          eq(billPayments.storeId, store.id),
+          gte(billPayments.createdAt, rangeStart),
+          lt(billPayments.createdAt, rangeEndExclusive),
+        ),
+      }),
+      db.query.orders.findMany({
+        columns: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true },
+        where: and(
+          eq(orders.storeId, store.id),
+          gte(orders.createdAt, rangeStart),
+          lt(orders.createdAt, rangeEndExclusive),
+        ),
+        with: { items: { columns: { menuName: true, quantity: true, unitPrice: true } } },
+        orderBy: [desc(orders.createdAt)],
+        limit: MAX_REPORT_ORDERS,
+      }),
+    ]);
     const receipts = summarizeReceipts(
       payments,
       Array.from(mapBuckets, ([key, bucket]) => ({ key, dateStr: bucket.dateStr })),
       range === "3m"
     );
-
-    const allOrders = await db.query.orders.findMany({
-      where: and(
-        eq(orders.storeId, store.id),
-        gte(orders.createdAt, new Date(startDate.getTime() - BANGKOK_OFFSET_MS)),
-        lt(orders.createdAt, new Date(endDate.getTime() + 1 - BANGKOK_OFFSET_MS)),
-      ),
-      with: { items: true },
-      orderBy: [desc(orders.createdAt)],
-    });
 
     const itemAgg: Record<string, { name: string; qty: number; revenueCents: number }> = Object.create(null);
     let totalRevenueCents = 0;
@@ -184,7 +196,8 @@ export async function GET(req: Request) {
         dailySales: salesFormatted,
         topItems,
         receipts,
+        truncated: allOrders.length >= MAX_REPORT_ORDERS,
       },
     }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }

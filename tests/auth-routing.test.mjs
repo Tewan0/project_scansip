@@ -17,7 +17,7 @@ function authFixture(role, refresh = true) {
         return { auth: { getUser: async () => session(), exchangeCodeForSession: async () => session() } };
       },
     },
-  });
+  }, { process: { env: { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-only" } } });
   return f;
 }
 

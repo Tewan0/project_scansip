@@ -55,7 +55,9 @@ export const stores = pgTable("stores", {
   currency: text("currency").default("THB"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
-}).enableRLS();
+}, (table) => [
+  uniqueIndex("stores_owner_id_unique").on(table.ownerId),
+]).enableRLS();
 
 // 2. Categories (หมวดหมู่อาหาร/เครื่องดื่ม)
 export const categories = pgTable("categories", {
@@ -88,6 +90,7 @@ export const menuItems = pgTable("menu_items", {
 }, (table) => [
   index("menu_items_store_id_idx").on(table.storeId),
   index("menu_items_category_id_idx").on(table.categoryId),
+  check("menu_items_price_check", sql`${table.price} >= 0`),
 ]).enableRLS();
 
 // 4. Tables (โต๊ะในร้าน)
@@ -124,6 +127,7 @@ export const billPayments = pgTable("bill_payments", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (payment) => [
   index("bill_payments_store_bill_idx").on(payment.storeId, payment.billId),
+  index("bill_payments_store_created_at_idx").on(payment.storeId, payment.createdAt),
   uniqueIndex("bill_payments_store_transfer_ref_unique").on(payment.storeId, payment.transferRef).where(sql`${payment.transferRef} is not null`),
   check("bill_payments_amount_check", sql`${payment.amountCents} >= 0 and ${payment.receivedCents} >= ${payment.amountCents} and ${payment.changeCents} = ${payment.receivedCents} - ${payment.amountCents}`),
   check("bill_payments_method_check", sql`${payment.method} in ('cash', 'transfer') and (${payment.method} = 'cash' or ${payment.changeCents} = 0)`),
@@ -170,6 +174,7 @@ export const orders = pgTable("orders", {
   index("orders_store_status_idx").on(order.storeId, order.status),
   index("orders_store_session_token_idx").on(order.storeId, order.sessionToken).where(sql`${order.sessionToken} is not null`),
   uniqueIndex("orders_request_key_unique").on(order.storeId, order.tableNumber, order.sessionToken, order.requestKey),
+  check("orders_total_amount_check", sql`${order.totalAmount} >= 0`),
 ]).enableRLS();
 
 // Requests belong to one QR round; they never mark a bill paid or close a table.
@@ -208,6 +213,9 @@ export const orderItems = pgTable("order_items", {
 }, (table) => [
   index("order_items_order_id_idx").on(table.orderId),
   index("order_items_menu_item_id_idx").on(table.menuItemId),
+  check("order_items_unit_price_check", sql`${table.unitPrice} >= 0`),
+  check("order_items_quantity_check", sql`${table.quantity} > 0`),
+  check("order_items_status_check", sql`${table.status} in ('pending', 'preparing', 'ready')`),
 ]).enableRLS();
 
 // 7. Staff (พนักงานร้าน)
@@ -223,6 +231,7 @@ export const staff = pgTable("staff", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("staff_store_id_idx").on(table.storeId),
+  index("staff_pending_email_idx").on(sql`lower(trim(${table.email}))`).where(sql`${table.userId} is null`),
   uniqueIndex("staff_user_id_unique").on(table.userId).where(sql`${table.userId} is not null`),
   uniqueIndex("staff_store_email_unique").on(table.storeId, sql`lower(trim(${table.email}))`),
 ]).enableRLS();
@@ -235,6 +244,8 @@ export const storesRelations = relations(stores, ({ many }) => ({
   tables: many(tables),
   orders: many(orders),
   staff: many(staff),
+  billPayments: many(billPayments),
+  serviceRequests: many(serviceRequests),
 }));
 
 export const categoriesRelations = relations(categories, ({ one, many }) => ({
@@ -263,6 +274,7 @@ export const tablesRelations = relations(tables, ({ one, many }) => ({
     references: [stores.id],
   }),
   orders: many(orders),
+  serviceRequests: many(serviceRequests),
 }));
 
 export const ordersRelations = relations(orders, ({ one, many }) => ({
@@ -274,7 +286,30 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
     fields: [orders.tableId],
     references: [tables.id],
   }),
+  payment: one(billPayments, {
+    fields: [orders.paymentId],
+    references: [billPayments.id],
+  }),
   items: many(orderItems),
+}));
+
+export const billPaymentsRelations = relations(billPayments, ({ one, many }) => ({
+  store: one(stores, {
+    fields: [billPayments.storeId],
+    references: [stores.id],
+  }),
+  orders: many(orders),
+}));
+
+export const serviceRequestsRelations = relations(serviceRequests, ({ one }) => ({
+  store: one(stores, {
+    fields: [serviceRequests.storeId],
+    references: [stores.id],
+  }),
+  table: one(tables, {
+    fields: [serviceRequests.tableId],
+    references: [tables.id],
+  }),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({

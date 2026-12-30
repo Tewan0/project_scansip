@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { billPayments, orders, orderItems, tables } from "@/db/schema";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
+import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { canAdvanceItem, aggregateCookingStatus, type CookingStatus } from "@/lib/permissions";
 import { MAX_PAYMENT_CENTS, needsServing } from "@/lib/payments";
 import { bahtToCents } from "@/lib/money";
@@ -15,6 +16,7 @@ import { readLimitedJson, ORDER_PATCH_BODY_BYTES } from "@/lib/request-body";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/orders/[id]");
   try {
     const { id } = await params;
     const url = new URL(req.url);
@@ -59,18 +61,24 @@ export async function GET(req: Request, { params }: Params) {
     });
     if (!order) throw new AccessError("ไม่พบออเดอร์", 404);
     return NextResponse.json({ success: true, data: { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined } }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return customerError(error); }
+  } catch (error) { return customerError(error, ctx); }
 }
 
 export async function PATCH(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/orders/[id]");
   try {
     assertSameOrigin(req);
     const { store, role, user } = await requireStoreAccess();
     const { id } = await params;
     const body = await readLimitedJson(req, ORDER_PATCH_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
-    if ("delivered" in body && (body.delivered !== true || role === "kitchen" || Object.keys(body).some((key) => key !== "delivered"))) {
-      throw new AccessError("เฉพาะหน้าร้านและเจ้าของร้านเท่านั้นที่ยืนยันเสิร์ฟได้", 403);
+    if ("delivered" in body) {
+      if (role === "kitchen") {
+        throw new AccessError("เฉพาะหน้าร้านและเจ้าของร้านเท่านั้นที่ยืนยันเสิร์ฟได้", 403);
+      }
+      if (body.delivered !== true || Object.keys(body).some((key) => key !== "delivered")) {
+        throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
+      }
     }
     const cooking = "itemId" in body || "itemStatus" in body || "finishAll" in body;
     if (cooking && (role === "cashier" || "paymentStatus" in body || "status" in body)) throw new AccessError("เฉพาะครัวและเจ้าของร้านเท่านั้นที่ปรับสถานะการทำอาหารได้");
@@ -95,10 +103,11 @@ export async function PATCH(req: Request, { params }: Params) {
         if (!targets.length) throw new AccessError("ไม่พบรายการในออเดอร์นี้", 404);
         const next: CookingStatus = body.finishAll === true ? "ready" : body.itemStatus;
         if (targets.some((line) => !canAdvanceItem(line.status, next))) throw new AccessError("ไม่สามารถย้อนสถานะรายการที่ทำแล้วได้", 409);
-        for (const line of targets) {
-          await tx.update(orderItems).set({ status: next }).where(and(eq(orderItems.id, line.id), eq(orderItems.orderId, order.id)));
-          line.status = next;
-        }
+        const targetIds = targets.map((line) => line.id);
+        await tx.update(orderItems)
+          .set({ status: next })
+          .where(and(eq(orderItems.orderId, order.id), inArray(orderItems.id, targetIds)));
+        for (const line of targets) line.status = next;
         const cookedStatus = aggregateCookingStatus(lines);
         const nextStatus = cookedStatus === "served" && order.paymentStatus === "paid" && !needsServing({ ...order, status: "served" })
           ? "completed"
@@ -119,9 +128,13 @@ export async function PATCH(req: Request, { params }: Params) {
       if (body.status === "preparing" && !["pending", "preparing"].includes(order.status)) throw new AccessError("ไม่สามารถย้อนสถานะได้", 409);
       if (body.status === "preparing" || body.status === "served") {
         const lines = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
-        for (const line of lines) {
-          const status = body.status === "served" ? "ready" : line.status === "pending" ? "preparing" : line.status;
-          await tx.update(orderItems).set({ status }).where(eq(orderItems.id, line.id));
+        const targetIds = body.status === "served"
+          ? lines.map((line) => line.id)
+          : lines.filter((line) => line.status === "pending").map((line) => line.id);
+        if (targetIds.length) {
+          await tx.update(orderItems)
+            .set({ status: body.status === "served" ? "ready" : "preparing" })
+            .where(and(eq(orderItems.orderId, order.id), inArray(orderItems.id, targetIds)));
         }
       }
       let paymentId: string | undefined;
@@ -157,6 +170,11 @@ export async function PATCH(req: Request, { params }: Params) {
       }).where(and(eq(orders.id, order.id), eq(orders.storeId, store.id))).returning();
       return { id: updated.id, status: updated.status };
     });
+    if (body.delivered === true) {
+      logAuditEvent("order.delivered", { requestId: ctx.requestId, storeId: store.id, actorId: user.id, targetId: data.id });
+    } else if (body.status === "cancelled") {
+      logAuditEvent("order.cancelled", { requestId: ctx.requestId, storeId: store.id, actorId: user.id, targetId: data.id });
+    }
     return NextResponse.json({ success: true, data }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }

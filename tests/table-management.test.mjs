@@ -105,6 +105,7 @@ function fixture({ role = "owner", tableCount = 8 } = {}) {
     "@/lib/table-settings": loadTs("lib/table-settings.ts"),
     "@/lib/customer-qr": loadTs("lib/customer-qr.ts"),
     "@/lib/payments": loadTs("lib/payments.ts"),
+    "@/lib/observability": loadTs("lib/observability.ts", { "server-only": {} }),
   };
   dependencies["@/lib/auth"] = loadTs("lib/auth.ts", {
     ...dependencies, "server-only": {}, "@/lib/permissions": loadTs("lib/permissions.ts"),

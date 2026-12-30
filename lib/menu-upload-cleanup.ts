@@ -2,6 +2,7 @@ import "server-only";
 import { db } from "@/db";
 import { menuItems } from "@/db/schema";
 import { and, eq } from "drizzle-orm";
+import { safeErrorMeta } from "@/lib/auth";
 import { removeStoragePaths } from "@/utils/supabase/storage-io";
 
 // Only clean a new upload after a successful read confirms no menu references it.
@@ -15,6 +16,6 @@ export async function cleanupFailedMenuUpload(path: string, imageUrl: string, st
     await removeStoragePaths("menu-photos", [path]);
   } catch (error) {
     // Keep the original save error and retain the file when verification is uncertain.
-    console.error("Failed menu upload retained:", error);
+    console.error("Failed menu upload retained:", safeErrorMeta(error));
   }
 }

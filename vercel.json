@@ -1,9 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [
-    {
+  "schedules": {
+    "reconcile-storage": {
+      "schedule": "0 20 * * *",
       "path": "/api/internal/reconcile-storage",
-      "schedule": "0 20 * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }

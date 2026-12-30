@@ -3,12 +3,14 @@ import { db } from "@/db";
 import { orders } from "@/db/schema";
 import { and, eq, desc, gte, lt } from "drizzle-orm";
 import { requireStoreAccess, apiError } from "@/lib/auth";
+import { createRequestContext } from "@/lib/observability";
 import { BANGKOK_OFFSET_MS, bangkokDateKey, toBangkokDate } from "@/lib/bangkok-time";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { bahtToCents, centsToBahtNumber } from "@/lib/money";
 import { needsServing } from "@/lib/payments";
 
-export async function GET() {
+export async function GET(req: Request) {
+  const ctx = createRequestContext(req, "/api/dashboard/stats");
   try {
     const { store } = await requireStoreAccess(["owner"]);
 
@@ -154,5 +156,5 @@ export async function GET() {
         recentOrders,
       },
     }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error); }
+  } catch (error) { return apiError(error, ctx); }
 }

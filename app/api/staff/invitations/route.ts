@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { AccessError, requireUser } from "@/lib/auth";
+import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { acceptStaffInvitation, declineStaffInvitation } from "@/lib/staff-invitations";
 import { assertSameOrigin } from "@/lib/request-origin";
@@ -18,6 +19,7 @@ async function readInput(req: Request) {
 }
 
 export async function POST(req: Request) {
+  const ctx = createRequestContext(req, "/api/staff/invitations");
   try {
     const user = await requireUser();
     const body = await readInput(req);
@@ -26,16 +28,19 @@ export async function POST(req: Request) {
     }
     await db.transaction((tx) => consumeWriteQuota(tx, "invitations:user:" + user.id, INVITATION_WRITE_LIMITS));
     const data = await acceptStaffInvitation(user, body.invitationId, body.storeId, body.role);
+    logAuditEvent("staff.invitation_accepted", { requestId: ctx.requestId, storeId: body.storeId, actorId: user.id, targetId: body.invitationId, detail: { role: body.role } });
     return NextResponse.json({ success: true, data }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return writeErrorResponse(error); }
+  } catch (error) { return writeErrorResponse(error, ctx); }
 }
 
 export async function DELETE(req: Request) {
+  const ctx = createRequestContext(req, "/api/staff/invitations");
   try {
     const user = await requireUser();
     const body = await readInput(req);
     await db.transaction((tx) => consumeWriteQuota(tx, "invitations:user:" + user.id, INVITATION_WRITE_LIMITS));
     await declineStaffInvitation(user, body.invitationId);
+    logAuditEvent("staff.invitation_declined", { requestId: ctx.requestId, actorId: user.id, targetId: body.invitationId });
     return NextResponse.json({ success: true }, { headers: PRIVATE_HEADERS });
-  } catch (error) { return writeErrorResponse(error); }
+  } catch (error) { return writeErrorResponse(error, ctx); }
 }

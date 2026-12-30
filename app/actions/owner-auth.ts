@@ -7,9 +7,9 @@ import { db } from "@/db";
 import { stores } from "@/db/schema";
 import { eq } from "drizzle-orm";
 import { AccessError } from "@/lib/access-error";
-import { safeErrorMeta } from "@/lib/auth";
+import { requireUser, safeErrorMeta } from "@/lib/auth";
 import { validateStoreSettings } from "@/lib/store-validation";
-import { AlreadyOwnsStoreError, createStoreForUser } from "@/lib/services/store";
+import { AlreadyOwnsStoreError, createStoreForUser, ownerStoreView } from "@/lib/services/store";
 
 export interface CreateStoreInput {
   name: string;
@@ -86,7 +86,9 @@ export async function signInWithGoogleOwner() {
  */
 export async function checkSlugAvailability(slug: string) {
   try {
-    const cleanSlug = validateStoreSettings({ slug: slug ?? "" }).slug!;
+    await requireUser();
+    const { slug: cleanSlug } = validateStoreSettings({ slug: slug ?? "" });
+    if (!cleanSlug) throw new AccessError("กรุณาระบุชื่อ URL ร้านค้า", 400);
 
     const existing = await db
       .select({ id: stores.id })
@@ -129,7 +131,7 @@ export async function createStoreOnboarding(data: FormData | CreateStoreInput) {
 
     return {
       success: true,
-      store: newStore,
+      store: ownerStoreView(newStore),
       redirectUrl: "/dashboard",
     };
   } catch (error: unknown) {

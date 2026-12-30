@@ -42,7 +42,10 @@ function image(size, type = "image/png") { return imageFile({ size, type }); }
 
 test("create, edit and direct upload share one account quota and reject before changing menu or Storage", async () => {
   const f = setup();
-  for (let i = 0; i < 10; i++) assert.ok([200, 201].includes((await f.call(["upload", "create", "edit"][i % 3])).status));
+  for (let i = 0; i < 10; i++) {
+    const kind = ["upload", "create", "edit"][i % 3];
+    assert.equal((await f.call(kind)).status, kind === "edit" ? 200 : 201);
+  }
   const before = structuredClone(f.state.menuItems);
   for (const kind of ["upload", "create", "edit"]) {
     const result = await f.call(kind);
@@ -86,13 +89,15 @@ test("concurrent mixed entry points do not exceed the shared upload allowance", 
 });
 
 test("failed Storage and invalid image attempts consume the same quota without saving a menu", async () => {
-  for (const kind of ["create", "edit"]) {
+  for (const kind of ["upload", "create", "edit"]) {
     const f = setup(), before = structuredClone(f.state.menuItems);
     assert.equal((await f.call(kind, image(12, "image/svg+xml"))).status, 400);
     assert.equal(f.uploads.length, 0);
     f.control.failStorage = true;
     const failed = await f.call(kind);
-    assert.ok([500, 503].includes(failed.status)); assert.ok(!JSON.stringify(failed.body).includes("private storage detail"));
+    if (kind === "upload" || kind === "create") assert.equal(failed.status, 503);
+    else assert.ok([500, 503].includes(failed.status));
+    assert.ok(!JSON.stringify(failed.body).includes("private storage detail"));
     assert.deepEqual(f.state.menuItems, before);
     assert.ok(f.state.chatRateLimits.every(row => row.count === 2));
     f.control.failStorage = false;

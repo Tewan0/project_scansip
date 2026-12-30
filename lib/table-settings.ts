@@ -14,3 +14,8 @@ export function isValidTableCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value)
     && value >= MIN_TABLE_COUNT && value <= MAX_TABLE_COUNT;
 }
+
+export function isValidOperationalTableNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value)
+    && value >= MIN_TABLE_COUNT && value <= MAX_LEGACY_TABLE_NUMBER;
+}
