@@ -17,7 +17,9 @@ const CONTENT_SECURITY_POLICY = [
 const SECURITY_HEADERS = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "DENY" },
-  { key: "Referrer-Policy", value: "no-referrer" },
+  // Keep Referer strictly same-origin: external origins receive zero Referer (protecting ?token= URLs),
+  // while same-origin HTML <form method="post"> (e.g. /auth/signout) sends the real Origin instead of "Origin: null".
+  { key: "Referrer-Policy", value: "same-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
   { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
 ];

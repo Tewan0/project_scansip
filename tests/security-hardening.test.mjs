@@ -385,7 +385,7 @@ test("SFND-08: /api/tables/validate accepts Authorization Bearer header and next
   const map = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]));
   assert.equal(map["X-Content-Type-Options"], "nosniff");
   assert.equal(map["X-Frame-Options"], "DENY");
-  assert.equal(map["Referrer-Policy"], "no-referrer");
+  assert.equal(map["Referrer-Policy"], "same-origin");
   assert.ok(map["Permissions-Policy"].includes("camera=()"));
   assert.ok(map["Content-Security-Policy"].includes("frame-ancestors 'none'"));
   assert.ok(map["Content-Security-Policy"].includes("object-src 'none'"));
