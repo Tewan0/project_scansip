@@ -94,7 +94,6 @@ test("table UI retains the confirmed round across polling and refreshes after a 
     "next/link": { default: "a" }, "next/navigation": { useRouter: () => router },
     "@/hooks/use-confirmation": { useConfirmation: () => ({ confirm: () => confirmation, confirmationDialog: null }) },
     "@/components/service-request-board": { ServiceRequestBoard: "ServiceRequestBoard" },
-    "@/components/loading-skeletons": { TableCardsSkeleton: "Skeleton" },
     "@/components/ui/button": ui(["Button"]), "@/components/ui/badge": ui(["Badge"]),
     "@/components/ui/card": ui(["Card", "CardContent", "CardHeader", "CardTitle"]),
     "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogDescription", "DialogHeader", "DialogTitle"]),

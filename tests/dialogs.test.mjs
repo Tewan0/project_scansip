@@ -20,6 +20,8 @@ function runtime(overrides = {}) {
     react,
     "@/components/ui/dialog": Object.fromEntries(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"].map(name => [name, name])),
     "@/components/ui/button": { Button: "Button" },
+    "@/components/ui/input": { Input: "Input" },
+    "@/components/ui/label": { Label: "Label" },
     ...overrides,
   });
   return { ...f, render(fn) { cursor = 0; return fn(); }, dispose() { cleanups.forEach(fn => fn?.()); } };
@@ -65,7 +67,7 @@ test("edit menu blocks closing and double submit while saving, preserves errors,
   tree.props.onOpenChange(false); assert.equal(closed, 0);
   finish({ success: false, error: "บันทึกไม่ได้" }); await pending;
   tree = render(); assert.match(text(tree), /บันทึกไม่ได้/);
-  assert.ok(nodes(tree).some(node => node.type === "input" && node.props.value === "กาแฟ"));
+  assert.ok(nodes(tree).some(node => (node.type === "input" || node.type === "Input") && node.props.value === "กาแฟ"));
   assert.equal(closed, 0); assert.equal(saved, 0);
   const retry = nodes(tree).find(node => node.type === "form").props.onSubmit({ preventDefault() {} });
   finish({ success: true, data: item }); await retry;

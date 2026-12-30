@@ -335,10 +335,10 @@ export default function ManageStaffPage() {
             </div>
           ) : staffList.length === 0 ? (
             <div className="py-16 text-center text-muted-foreground">
-              <Users className="size-10 mx-auto mb-3 opacity-30" />
-              <h3 className="text-base font-bold text-foreground mb-1">
+              <Users className="size-10 mx-auto mb-3 opacity-30" aria-hidden="true" />
+              <h2 className="text-base font-bold text-foreground mb-1">
                 ยังไม่มีรายชื่อพนักงาน
-              </h3>
+              </h2>
               <p className="text-xs max-w-sm mx-auto">
                 กรอกอีเมลด้านบนเพื่อเชิญทีมงานเข้าร่วมจัดการระบบร้านค้า
               </p>

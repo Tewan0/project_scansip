@@ -1,6 +1,6 @@
 // @refresh reset
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { ArrowLeft, Bell, Check, Copy, ExternalLink, QrCode, Volume2, VolumeX } from "lucide-react";
@@ -35,6 +35,7 @@ const clock = (value: string | null) => value ? new Date(value).toLocaleTimeStri
 type Entry = { table: TableItem; bill: Bill | null; kind: TableKind; requests: StaffRequest[] };
 
 // One screen for the counter iPad: floor grid on the left, the selected table's bill on the right.
+// Container queries ensure /dashboard/tables stays spacious even when the desktop sidebar is expanded.
 export function FrontdeskBoard() {
   const floor = useFloor();
   const bills = useBills({ activeOnly: true });
@@ -44,6 +45,9 @@ export function FrontdeskBoard() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [menuOrder, setMenuOrder] = useState<string | null>(null);
   const [showRequests, setShowRequests] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelCloseRef = useRef<HTMLButtonElement | null>(null);
+  const lastFocusedTable = useRef<number | null>(null);
 
   const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
   const entries: Entry[] = floor.tables.map((table) => {
@@ -53,24 +57,62 @@ export function FrontdeskBoard() {
     return { table, bill, kind, requests: service.requests.filter((request) => request.tableNumber === table.tableNumber) };
   });
   const fallback = pickDefaultTable(entries.map((e) => ({ tableNumber: e.table.tableNumber, kind: e.kind, hasRequest: e.requests.length > 0 })));
-  // Pin the automatic choice once real data is in, so a poll never moves the panel under a finger.
-  if (selected === null && fallback !== null && !floor.isLoading && !bills.stale) setSelected(fallback);
+  const dataReady = !floor.isLoading && !bills.stale;
+
+  // Pin the automatic default once real data is loaded (via async timer in effect so neither
+  // render nor synchronous effect triggers cascading renders) so polls never jump selection.
+  useEffect(() => {
+    if (selected !== null || fallback === null || !dataReady) return;
+    const timer = setTimeout(() => setSelected((prev) => prev ?? fallback), 0);
+    return () => clearTimeout(timer);
+  }, [selected, fallback, dataReady]);
+
   const current = entries.find((e) => e.table.tableNumber === selected) ?? entries.find((e) => e.table.tableNumber === fallback) ?? null;
   const strayRequests = service.requests.filter((request) => !entries.some((e) => e.table.tableNumber === request.tableNumber));
   // Only failed reads mean stale data; refused actions are shown as their own alerts.
   const failed = Boolean(floor.readError || (bills.stale && !bills.loading) || service.error);
   const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
 
-  // On phones the bill panel covers the screen; keep the floor behind it from scrolling.
+  // On narrow containers (<900px) the bill panel covers the screen; lock scroll, handle Escape,
+  // move focus into the overlay, and restore focus to the selected table tile when closed.
   const panelVisible = panelOpen && current !== null;
   useEffect(() => {
-    if (!panelVisible || window.matchMedia("(min-width: 1024px)").matches) return;
-    const previous = document.body.style.overflow;
+    if (!panelVisible) return;
+    const containerWidth = containerRef.current?.clientWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1024);
+    if (containerWidth >= 900) return;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previous; };
+    panelCloseRef.current?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setPanelOpen(false);
+        const tableNo = lastFocusedTable.current;
+        if (tableNo !== null) {
+          containerRef.current?.querySelector<HTMLButtonElement>(`button[data-table="${tableNo}"]`)?.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [panelVisible]);
 
-  function choose(tableNumber: number) { setSelected(tableNumber); setMenuOrder(null); setPanelOpen(true); }
+  function choose(tableNumber: number) {
+    lastFocusedTable.current = tableNumber;
+    setSelected(tableNumber);
+    setMenuOrder(null);
+    setPanelOpen(true);
+  }
+  function closePanel() {
+    setPanelOpen(false);
+    const tableNo = lastFocusedTable.current;
+    if (tableNo !== null) {
+      containerRef.current?.querySelector<HTMLButtonElement>(`button[data-table="${tableNo}"]`)?.focus();
+    }
+  }
   function retry() { floor.clearError(); bills.setError(""); void floor.fetchTables(); void bills.load(); void service.reload(); }
   async function closeTable(table: TableItem) {
     if (await confirm({ title: `ปิดโต๊ะ ${pad(table.tableNumber)}`, description: "QR รอบนี้จะใช้สั่งต่อไม่ได้ กรุณาตรวจสอบการรับเงินและการเสิร์ฟให้ครบก่อนปิดโต๊ะ", confirmLabel: "ยืนยันปิดโต๊ะ" })) {
@@ -95,7 +137,7 @@ export function FrontdeskBoard() {
       onClick={() => choose(table.tableNumber)}
       className={cn("relative flex min-h-28 flex-col rounded-2xl border-2 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         style.tile, isSelected && "outline outline-[3px] outline-offset-2 outline-foreground")}>
-      {requests.length > 0 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-600 px-2 py-0.5 text-xs font-semibold text-white">
+      {requests.length > 0 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">
         <Bell className="size-3" aria-hidden="true" />{SHORT_REQUEST[requests[0].kind]}{requests.length > 1 ? ` ${requests.length}` : ""}
       </span>}
       <span className="text-3xl font-bold leading-none tabular-nums">{pad(table.tableNumber)}</span>
@@ -136,7 +178,7 @@ export function FrontdeskBoard() {
         </ul>
         {order.customerNote && <p className="break-words rounded-md bg-muted p-2 text-xs">ข้อความถึงครัว: {order.customerNote}</p>}
         {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผลที่ยกเลิก: {order.cancellationReason}</p>}
-        {bill.current && servable && <Button className="min-h-12 w-full bg-orange-600 text-white hover:bg-orange-700" disabled={bills.busy || bills.stale}
+        {bill.current && servable && <Button className="min-h-12 w-full bg-orange-700 text-white hover:bg-orange-800" disabled={bills.busy || bills.stale}
           onClick={() => bills.deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
       </div>;
     });
@@ -148,7 +190,7 @@ export function FrontdeskBoard() {
     const canPay = bill && bill.unpaidOrderIds.length > 0;
     return <>
       <div className="border-b border-border/60 p-4">
-        <Button variant="ghost" className="mb-2 min-h-11 px-2 lg:hidden" onClick={() => setPanelOpen(false)}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
+        <Button ref={panelCloseRef} variant="ghost" className="mb-2 min-h-11 px-2 @[900px]:hidden" onClick={closePanel}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
         <h2 className="text-2xl font-bold">โต๊ะ {pad(table.tableNumber)}</h2>
         <p className="text-sm text-muted-foreground">{TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? ` · บิล ${bill.number}` : ""}</p>
       </div>
@@ -185,15 +227,16 @@ export function FrontdeskBoard() {
 
   const qrTable = floor.qrTable;
   return (
-    <div className="flex min-h-[calc(100dvh-var(--shell-header,8.25rem))] flex-col gap-3 p-3 sm:p-4 lg:h-[calc(100dvh-var(--shell-header,8.25rem))] lg:flex-row">
-      <section aria-label="ผังโต๊ะ" className="flex min-w-0 flex-1 flex-col gap-3">
+    <div ref={containerRef} className="@container flex min-h-[calc(100dvh-var(--shell-header,7.5rem))] flex-col gap-3 p-3 sm:p-4 @[900px]:h-[calc(100dvh-var(--shell-header,3.75rem))] @[900px]:flex-row">
+      <section aria-label="ผังโต๊ะ" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @[900px]:overflow-y-auto">
+        <h1 className="sr-only">ผังโต๊ะอาหาร</h1>
         <div className="flex flex-wrap items-center gap-2">
           <span className={cn("inline-flex items-center gap-1.5 text-xs", failed ? "text-destructive" : "text-muted-foreground")} role="status">
             <span className={cn("size-2 rounded-full", failed ? "bg-destructive" : "bg-emerald-500")} />{failed ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
           </span>
           {failed && <Button variant="outline" size="sm" className="min-h-9" onClick={retry}>ลองอีกครั้ง</Button>}
           <span className="flex-1" />
-          <Button variant={service.requests.length ? "default" : "outline"} className={cn("min-h-11 gap-2", service.requests.length > 0 && "bg-amber-600 text-white hover:bg-amber-700")}
+          <Button variant={service.requests.length ? "default" : "outline"} className={cn("min-h-11 gap-2", service.requests.length > 0 && "bg-amber-700 text-white hover:bg-amber-800")}
             aria-expanded={showRequests} onClick={() => setShowRequests(!showRequests)}>
             <Bell aria-hidden="true" />คำขอลูกค้า {service.requests.length}
           </Button>
@@ -213,16 +256,19 @@ export function FrontdeskBoard() {
         {counts.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {counts.map(([kind, count]) => <span key={kind} className="inline-flex items-center gap-1.5"><span className={cn("size-2.5 rounded-sm", KIND_STYLES[kind].dot)} />{TABLE_KIND_LABELS[kind]} {count}</span>)}
         </p>}
-        {floor.isLoading ? <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="min-h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
+        {floor.isLoading ? <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3 @[600px]:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="min-h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
           : !entries.length ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
             <p>ยังไม่มีโต๊ะในร้าน</p>
             {floor.canManageTables ? <Link href="/dashboard/settings" className="mt-3 inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium text-foreground">ตั้งจำนวนโต๊ะในหน้าตั้งค่าร้าน</Link>
               : <p className="mt-1 text-sm">ให้เจ้าของร้านเพิ่มโต๊ะก่อนเริ่มใช้งาน</p>}
           </div>
-          : <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">{entries.map(renderTile)}</div>}
+          : <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3 @[600px]:grid-cols-4">{entries.map(renderTile)}</div>}
       </section>
-      {current && <aside aria-label={`บิลโต๊ะ ${pad(current.table.tableNumber)}`}
-        className={cn("flex-col bg-card lg:static lg:flex lg:w-[360px] lg:shrink-0 lg:rounded-2xl lg:border",
+      {current && <aside
+        role={panelOpen ? "dialog" : undefined}
+        aria-modal={panelOpen ? true : undefined}
+        aria-label={`บิลโต๊ะ ${pad(current.table.tableNumber)}`}
+        className={cn("flex-col bg-card @[900px]:static @[900px]:flex @[900px]:w-[360px] @[900px]:shrink-0 @[900px]:rounded-2xl @[900px]:border",
           panelOpen ? "fixed inset-0 z-40 flex" : "hidden")}>
         {renderPanel(current)}
       </aside>}

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MessageCircle, Send, Sparkles, Plus, ShoppingBag, RotateCw, AlertCircle, Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SafeImage } from "@/components/safe-image";
 
 type Recommendation = { id: string; name: string; price: string };
 type Message = { id: number; role: "user" | "assistant"; content: string; recommendations?: Recommendation[] };
@@ -112,10 +113,8 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
             {message.recommendations?.map((item) => {
               const info = menuInfo?.(item.id), count = inCart?.(item.id) ?? 0;
               return <div key={item.id} className="mt-3 flex items-center gap-3 rounded-xl border bg-muted/30 p-2.5 text-foreground">
-                <div className="size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-                  {/* Same plain <img> as the menu cards on this page: photos come from store uploads. */}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {info?.imageUrl && <img src={info.imageUrl} alt="" className="size-full object-cover" />}
+                <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
+                  {info?.imageUrl && <SafeImage src={info.imageUrl} alt="" sizes="56px" />}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="break-words font-semibold leading-snug">{item.name}</p>

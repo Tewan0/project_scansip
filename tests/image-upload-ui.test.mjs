@@ -26,7 +26,7 @@ async function page(file) {
   };
   const f = fixture("owner", {
     react,
-    "next/navigation": { useRouter: () => ({ push() {} }) },
+    "next/navigation": { useRouter: () => ({ push() {}, refresh() {} }) },
     "@/components/theme-toggle": { ThemeToggle: "ThemeToggle" },
     "@/components/logout-button": { LogoutButton: "LogoutButton" },
     "@/utils/supabase/client": { createClient: () => ({ auth: { getUser: async () => ({ data: { user: { email: "owner@example.com" } } }) } }) },

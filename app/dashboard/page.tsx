@@ -265,7 +265,7 @@ export default function DashboardPage() {
               <CardDescription className="text-xs font-semibold uppercase tracking-wider">
                 ยอดขายวันนี้
               </CardDescription>
-              <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+              <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
                 <Banknote className="size-4" />
               </div>
             </div>
@@ -274,7 +274,7 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardFooter className="py-3 text-xs flex items-center gap-1.5">
-            <span className={`font-semibold flex items-center gap-0.5 ${(stats?.growthPercent ?? 0) < 0 ? "text-destructive" : (stats?.growthPercent ?? 0) > 0 ? "text-emerald-600" : "text-muted-foreground"}`}>
+            <span className={`font-semibold flex items-center gap-0.5 ${(stats?.growthPercent ?? 0) < 0 ? "text-destructive" : (stats?.growthPercent ?? 0) > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
               {(stats?.growthPercent ?? 0) < 0 ? <TrendingDown className="size-3.5" /> : (stats?.growthPercent ?? 0) > 0 ? <TrendingUp className="size-3.5" /> : <Minus className="size-3.5" />}
               {stats?.growthPercent === null ? "เมื่อวานไม่มียอดขาย" : `${(stats?.growthPercent ?? 0) > 0 ? "+" : ""}${stats?.growthPercent ?? 0}%`}
             </span>
@@ -298,7 +298,7 @@ export default function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardFooter className="py-3 text-xs flex items-center gap-1.5 text-muted-foreground">
-            <CheckCircle2 className="size-3.5 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" />
             <span>เสร็จสิ้น {stats?.completedOrdersCount ?? 0} ออเดอร์</span>
           </CardFooter>
         </Card>
@@ -350,20 +350,24 @@ export default function DashboardPage() {
 
           <CardContent className="pt-6">
             <div className="relative w-full h-[240px] pb-6">
-              {/* Responsive SVG Chart */}
-              <svg className="w-full h-full" preserveAspectRatio="none" viewBox={`0 0 ${chartWidth} ${chartHeight}`}>
-                {/* Horizontal Grid Lines */}
-                <path d={`M0 40 L${chartWidth} 40`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-border" />
-                <path d={`M0 90 L${chartWidth} 90`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-border" />
-                <path d={`M0 140 L${chartWidth} 140`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-border" />
-                <path d={`M0 190 L${chartWidth} 190`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" className="text-border" />
+              {/* Responsive SVG Trend Line with non-scaling stroke; circular markers stay undistorted in HTML layer. */}
+              <svg
+                role="img"
+                aria-label="กราฟแนวโน้มยอดขาย 7 วันล่าสุด"
+                className="w-full h-full"
+                preserveAspectRatio="none"
+                viewBox={`0 0 ${chartWidth} ${chartHeight}`}
+              >
+                <title>กราฟแนวโน้มยอดขาย 7 วันล่าสุด</title>
+                <path d={`M0 40 L${chartWidth} 40`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-border" />
+                <path d={`M0 90 L${chartWidth} 90`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-border" />
+                <path d={`M0 140 L${chartWidth} 140`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-border" />
+                <path d={`M0 190 L${chartWidth} 190`} fill="none" stroke="currentColor" strokeDasharray="4 4" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-border" />
 
-                {/* Gradient Fill under Curve */}
                 {areaD && (
                   <path d={areaD} fill="currentColor" className="text-primary/10" />
                 )}
 
-                {/* Primary Stroke Line */}
                 {pathD && (
                   <path
                     d={pathD}
@@ -371,18 +375,30 @@ export default function DashboardPage() {
                     stroke="currentColor"
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    strokeWidth="3"
+                    strokeWidth="2.5"
+                    vectorEffect="non-scaling-stroke"
                     className="text-primary"
                   />
                 )}
-
-                {/* Data Points */}
-                {points.map((pt, i) => (
-                  <g key={i}>
-                    <circle cx={pt.x} cy={pt.y} r="4" fill="currentColor" className="text-background stroke-primary stroke-2" />
-                  </g>
-                ))}
               </svg>
+
+              {/* True-circle HTML data markers with hover/focus value tooltips */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 bottom-6">
+                {points.map((pt, i) => (
+                  <div
+                    key={i}
+                    tabIndex={0}
+                    aria-label={`${pt.label}: ฿${pt.sales.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    className="group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex size-5 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                    style={{ left: `${(pt.x / chartWidth) * 100}%`, top: `${(pt.y / chartHeight) * 100}%` }}
+                  >
+                    <span className="size-2.5 rounded-full border-2 border-primary bg-background transition-transform group-hover:scale-125 group-focus:scale-125" />
+                    <span className="pointer-events-none absolute -top-7 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] font-medium text-background opacity-0 shadow-xs transition-opacity group-hover:opacity-100 group-focus:opacity-100 tabular-nums">
+                      ฿{pt.sales.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                    </span>
+                  </div>
+                ))}
+              </div>
 
               {/* X-Axis Labels */}
               <div className="absolute bottom-0 left-0 w-full flex justify-between text-xs text-muted-foreground px-2 select-none">

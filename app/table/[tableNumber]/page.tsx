@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import { QrCode } from "lucide-react";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
+
+export const metadata: Metadata = {
+  title: "สแกน QR ที่โต๊ะ",
+  robots: { index: false, follow: false },
+};
 
 interface TablePageProps {
   params: Promise<{ tableNumber: string }>;
@@ -11,7 +17,7 @@ export default async function CustomerTableOrderingLegacyPage({ params }: TableP
   const { tableNumber } = await params;
   const table = /^\d{1,2}$/.test(tableNumber) ? tableNumber.padStart(2, "0") : null;
   return (
-    <main className={`landing ${notoSerifThai.variable} flex min-h-dvh items-center justify-center p-4`}>
+    <main id="main-content" className={`landing ${notoSerifThai.variable} flex min-h-dvh items-center justify-center p-4`}>
       <div className="landing-card w-full max-w-sm space-y-4 p-6 text-center">
         <span className="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <QrCode className="size-6" aria-hidden="true" />

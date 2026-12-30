@@ -24,24 +24,28 @@ export function OperationsShell({ children, role, storeName }: { children: React
   return (
     <div className="min-h-dvh bg-background">
       <header className="sticky top-0 z-30 border-b border-border/80 bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-base font-bold text-foreground">{storeName}</p>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 lg:flex-nowrap lg:py-1.5">
+          <div className="min-w-0 flex-1 lg:flex-initial lg:min-w-44">
+            <p className="truncate text-base font-bold leading-tight text-foreground">{storeName}</p>
             <p className="text-xs text-muted-foreground flex items-center gap-1.5">
-              <span className="inline-block size-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-block size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
               {ROLE_LABELS[role]}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 lg:order-last lg:ml-auto">
             <ThemeToggle />
             <LogoutButton
-              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
+              variant="outline"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border-border bg-card px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors cursor-pointer"
             >
-              <LogOut className="size-3.5" />
+              <LogOut className="size-3.5" aria-hidden="true" />
               <span>ออกจากระบบ</span>
             </LogoutButton>
           </div>
-          <nav aria-label="หน้าทำงาน" className="flex w-full flex-wrap gap-2 text-sm pt-1 border-t border-border/50">
+          <nav
+            aria-label="หน้าทำงาน"
+            className="flex w-full flex-wrap gap-2 border-t border-border/50 pt-1.5 text-sm lg:w-auto lg:border-t-0 lg:pt-0"
+          >
             {links.map((link) => {
               const Icon = link.icon;
               const isActive = link.exact
@@ -59,7 +63,7 @@ export function OperationsShell({ children, role, storeName }: { children: React
                   href={link.href}
                   aria-current={isActive ? "page" : undefined}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  <Icon className="size-4 shrink-0" aria-hidden="true" />
                   <span>{link.label}</span>
                 </Link>
               );
@@ -67,7 +71,7 @@ export function OperationsShell({ children, role, storeName }: { children: React
           </nav>
         </div>
       </header>
-      <main className="mx-auto max-w-7xl">{children}</main>
+      <main id="main-content" className="mx-auto max-w-7xl lg:[--shell-header:3.75rem]">{children}</main>
     </div>
   );
 }

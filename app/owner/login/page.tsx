@@ -61,7 +61,7 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
           <ThemeToggle />
         </div>
 
-        <main className="border border-[var(--l-card-rule)] bg-[var(--l-card)] px-7 pb-7 pt-9 shadow-[6px_8px_0_var(--l-card-shadow)] sm:px-9">
+        <main id="main-content" className="border border-[var(--l-card-rule)] bg-[var(--l-card)] px-7 pb-7 pt-9 shadow-[6px_8px_0_var(--l-card-shadow)] sm:px-9">
           <h1 className="font-display text-center text-3xl font-bold">เข้าสู่ ScanSip</h1>
           <p className="mt-2 text-center text-sm text-[var(--l-muted)]">สำหรับเจ้าของร้าน พนักงานหน้าร้าน และครัว</p>
 

@@ -141,7 +141,7 @@ test("recommended cards show the menu photo and note, and how many are already i
   });
   ask(page); await tick();
   const tree = page.render();
-  assert.ok(nodes(tree).some(node => node.type === "img" && node.props.src === "https://example.com/tea.jpg"));
+  assert.ok(nodes(tree).some(node => (node.type === "img" || node.type?.name === "SafeImage") && node.props.src === "https://example.com/tea.jpg"));
   assert.match(text(tree), /ชาใบหอม ไม่หวาน/);
   const add = nodes(tree).find(node => node.props?.["aria-label"] === "เพิ่ม ชา ในตะกร้า");
   assert.match(text(add), /2 ในตะกร้า/);

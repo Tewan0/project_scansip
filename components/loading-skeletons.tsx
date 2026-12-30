@@ -45,13 +45,3 @@ export function CustomerOrdersSkeleton() {
     </div>)}
   </SkeletonRegion>;
 }
-
-export function TableCardsSkeleton() {
-  return <SkeletonRegion label="กำลังโหลดผังโต๊ะ" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-    {[0, 1, 2, 3].map((item) => <div key={item} className="overflow-hidden rounded-xl border bg-card">
-      <div className="flex items-center justify-between gap-3 p-4"><div className="flex items-center gap-3"><Skeleton className="size-10 rounded-xl" /><Skeleton className="h-5 w-16" /></div><Skeleton className="h-5 w-16" /></div>
-      <div className="space-y-2 px-4 pb-4"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /></div>
-      <div className="border-t bg-muted/30 p-3"><Skeleton className="h-11 w-full rounded-lg" /></div>
-    </div>)}
-  </SkeletonRegion>;
-}

@@ -1,10 +1,16 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ShieldAlert, ArrowLeft, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LogoutButton } from "@/components/logout-button";
-import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardDescription, CardContent } from "@/components/ui/card";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
+
+export const metadata: Metadata = {
+  title: "ไม่มีสิทธิ์เข้าถึง",
+  robots: { index: false, follow: false },
+};
 
 export default function AccessDeniedPage() {
   return (
@@ -14,16 +20,17 @@ export default function AccessDeniedPage() {
         <ThemeToggle />
       </div>
 
-      <Card className="landing-card w-full max-w-md rounded-none animate-cardEnter">
+      <main id="main-content" className="w-full max-w-md">
+      <Card className="landing-card w-full rounded-none animate-cardEnter">
         <CardHeader className="text-center pb-4 pt-6">
           <div className="flex justify-center mb-3">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <ShieldAlert className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-xl bg-amber-500/10 text-amber-700 dark:text-amber-400 flex items-center justify-center">
+              <ShieldAlert className="w-6 h-6" aria-hidden="true" />
             </div>
           </div>
-          <CardTitle className="font-display text-xl font-bold tracking-normal">
+          <h1 className="font-display text-xl font-bold tracking-normal">
             ยังเข้าใช้งานหน้านี้ไม่ได้
-          </CardTitle>
+          </h1>
           <CardDescription className="text-xs sm:text-sm text-muted-foreground pt-1">
             กรุณาตรวจว่าล็อกอินด้วยอีเมลที่เจ้าของร้านเพิ่มไว้ หากมีรายชื่อซ้ำหรือบทบาทเดิม ให้เจ้าของร้านแก้ไขในหน้าจัดการพนักงาน
           </CardDescription>
@@ -48,6 +55,7 @@ export default function AccessDeniedPage() {
           </LogoutButton>
         </CardContent>
       </Card>
+      </main>
     </div>
   );
 }

@@ -1,6 +1,6 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
+import dynamic from "next/dynamic";
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
@@ -17,8 +17,10 @@ import {
   Pencil,
   RotateCw,
 } from "lucide-react";
-import EditMenuItemModal from "./EditMenuItemModal";
 import { deleteMenuItem } from "@/app/actions/menu";
+import { SafeImage } from "@/components/safe-image";
+
+const EditMenuItemModal = dynamic(() => import("./EditMenuItemModal"), { ssr: false });
 
 // Shadcn UI Components
 import { Button } from "@/components/ui/button";
@@ -264,6 +266,7 @@ export default function MenuManagementPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 placeholder="ค้นหาชื่อเมนู..."
+                aria-label="ค้นหาชื่อเมนู"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="pl-9 h-9 text-xs"
@@ -327,10 +330,10 @@ export default function MenuManagementPage() {
       ) : filteredItems.length === 0 ? (
         <Card className="border-border">
           <CardContent className="py-16 text-center text-muted-foreground">
-            <UtensilsCrossed className="size-10 mx-auto mb-3 opacity-30" />
-            <h3 className="text-base font-bold text-foreground mb-1">
+            <UtensilsCrossed className="size-10 mx-auto mb-3 opacity-30" aria-hidden="true" />
+            <h2 className="text-base font-bold text-foreground mb-1">
               ไม่พบรายการอาหารในหมวดนี้
-            </h3>
+            </h2>
             <p className="text-xs max-w-sm mx-auto mb-4">
               คุณสามารถเริ่มเพิ่มเมนูแรกเข้าสู่ระบบได้ทันที
             </p>
@@ -356,14 +359,21 @@ export default function MenuManagementPage() {
                   {/* Photo area */}
                   <div className="relative h-44 w-full bg-muted overflow-hidden border-b border-border flex items-center justify-center">
                     {item.imageUrl ? (
-                      <img
+                      <SafeImage
                         src={item.imageUrl}
                         alt={item.name}
-                        className="w-full h-full object-cover transition-transform duration-300 hover:scale-105"
+                        sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 320px"
+                        className="object-cover transition-transform duration-300 hover:scale-105"
+                        fallback={
+                          <div className="flex flex-col items-center justify-center text-muted-foreground">
+                            <Coffee className="size-8 opacity-50 mb-1" aria-hidden="true" />
+                            <span className="text-[10px]">ไม่มีรูปภาพ</span>
+                          </div>
+                        }
                       />
                     ) : (
                       <div className="flex flex-col items-center justify-center text-muted-foreground">
-                        <Coffee className="size-8 opacity-30 mb-1" />
+                        <Coffee className="size-8 opacity-50 mb-1" aria-hidden="true" />
                         <span className="text-[10px]">ไม่มีรูปภาพ</span>
                       </div>
                     )}
@@ -400,7 +410,7 @@ export default function MenuManagementPage() {
                         {item.description}
                       </CardDescription>
                     ) : (
-                      <p className="text-xs text-muted-foreground/50 italic mt-1">
+                      <p className="text-xs text-muted-foreground italic mt-1">
                         ไม่มีคำอธิบายเพิ่มเติม
                       </p>
                     )}
@@ -487,29 +497,34 @@ export default function MenuManagementPage() {
                 <div className="flex items-center gap-3">
                   {newItemPreviewSrc ? (
                     <div className="relative size-20 rounded-lg overflow-hidden border border-border bg-muted shrink-0">
-                      <img src={newItemPreviewSrc} alt="Preview" className="w-full h-full object-cover" />
-                      <button
+                      <SafeImage src={newItemPreviewSrc} alt="ตัวอย่างรูปเมนู" sizes="80px" />
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label="ลบรูปภาพตัวอย่าง"
+                        title="ลบรูปภาพตัวอย่าง"
                         onClick={() => {
                           setNewItemImageFile(null);
                           setNewItemImagePreview(null);
                           if (fileInputRef.current) fileInputRef.current.value = "";
                         }}
-                        className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1 hover:bg-black/80"
+                        className="absolute top-1 right-1 size-7 rounded-full bg-black/70 text-white hover:bg-black/85 hover:text-white"
                       >
-                        <X className="size-3" />
-                      </button>
+                        <X className="size-3" aria-hidden="true" />
+                      </Button>
                     </div>
                   ) : (
-                    <button
+                    <Button
                       type="button"
+                      variant="outline"
                       disabled={isSubmitting}
                       onClick={() => fileInputRef.current?.click()}
-                      className="size-20 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center text-muted-foreground bg-muted/40 hover:bg-muted transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
+                      className="size-20 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center gap-0.5 text-muted-foreground bg-muted/40 hover:bg-muted transition-colors shrink-0"
                     >
-                      <Upload className="size-5 mb-0.5" />
+                      <Upload className="size-5" aria-hidden="true" />
                       <span className="text-[10px]">เลือกรูป</span>
-                    </button>
+                    </Button>
                   )}
 
                   <input

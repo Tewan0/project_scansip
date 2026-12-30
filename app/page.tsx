@@ -15,9 +15,19 @@ import {
 } from "@/components/ui/accordion";
 
 export const metadata = {
-  title: "ScanSip - สั่งอาหารผ่าน QR และจัดการร้าน",
+  title: { absolute: "ScanSip - สั่งอาหารผ่าน QR และจัดการร้าน" },
   description:
     "ระบบสั่งอาหารผ่าน QR ตามรอบโต๊ะสำหรับคาเฟ่ ลูกค้าสั่งเองจากโต๊ะ ออเดอร์ส่งตรงถึงบาร์ จัดการเมนู บิล และยอดขายได้ในที่เดียว",
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    locale: "th_TH",
+    siteName: "ScanSip",
+    title: "ScanSip - สั่งอาหารผ่าน QR และจัดการร้าน",
+    description:
+      "ระบบสั่งอาหารผ่าน QR ตามรอบโต๊ะสำหรับคาเฟ่ ลูกค้าสั่งเองจากโต๊ะ ออเดอร์ส่งตรงถึงบาร์ จัดการเมนู บิล และยอดขายได้ในที่เดียว",
+    url: "/",
+  },
 };
 
 const MENU_TODAY = [
@@ -30,7 +40,7 @@ const MENU_TODAY = [
 const CART = [
   { name: "Dirty Coffee", note: "หวานน้อย", qty: 1, price: 85 },
   { name: "ครัวซองต์อัลมอนด์", note: "อุ่นร้อน", qty: 1, price: 75 },
-  { name: "ชาไทยเย็น", note: "ไม่ใส่น้ำแข็ง", qty: 1, price: 60 },
+  { name: "ชาไทยเย็น", note: "ไม่ใส่น้ำแข็ง", qty: 1, price: 65 },
 ];
 
 const TICKETS = [
@@ -261,8 +271,7 @@ export default async function HomePage() {
 
   return (
     <div className={`landing ${notoSerifThai.variable} flex min-h-screen flex-col`}>
-      <div className="landing-glow">
-        <header className="mx-auto w-full max-w-6xl px-5 sm:px-8">
+      <header className="landing-glow mx-auto w-full max-w-6xl px-5 sm:px-8">
           <div className="flex h-16 items-center justify-between gap-4 border-b border-[var(--l-ink)]/80">
             <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
               ScanSip
@@ -281,31 +290,31 @@ export default async function HomePage() {
           </div>
         </header>
 
-        <main>
-          <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 md:grid-cols-[1.25fr_1fr] md:pt-16">
-            <div>
-              <h1 className="font-display text-4xl font-bold leading-[1.3] sm:text-5xl">
-                ให้ลูกค้าสั่งจากโต๊ะ
-                <br />
-                คุณได้<span className="landing-mark">ชงกาแฟ</span>ต่อ
-              </h1>
-              <p className="mt-5 max-w-[32em] text-[17px] leading-[1.75] text-[var(--l-muted)]">
-                ลูกค้านั่งแล้ว เปิดรอบโต๊ะ ยื่น QR ให้สแกน เขาเลือกเมนูและเขียนโน้ตเอง <span className="whitespace-nowrap">ออเดอร์</span>ส่งตรงถึงบาร์
-                ไม่ต้องเดินจด และลูกค้าไม่ต้องโหลดแอป
-              </p>
-              <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
-                <Link href={primaryCtaHref} className={primaryButton}>
-                  {primaryCtaText}
-                </Link>
-                <a href="#preview" className="border-b border-current pb-0.5 text-[15px]">
-                  ดูหน้าที่ลูกค้าเห็น
-                </a>
+        <main id="main-content" className="flex-1">
+          <div className="landing-glow">
+            <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 md:grid-cols-[1.25fr_1fr] md:pt-16">
+              <div>
+                <h1 className="font-display text-4xl font-bold leading-[1.3] sm:text-5xl">
+                  ให้ลูกค้าสั่งจากโต๊ะ
+                  <br />
+                  คุณได้<span className="landing-mark">ชงกาแฟ</span>ต่อ
+                </h1>
+                <p className="mt-5 max-w-[32em] text-[17px] leading-[1.75] text-[var(--l-muted)]">
+                  ลูกค้านั่งแล้ว เปิดรอบโต๊ะ ยื่น QR ให้สแกน เขาเลือกเมนูและเขียนโน้ตเอง <span className="whitespace-nowrap">ออเดอร์</span>ส่งตรงถึงบาร์
+                  ไม่ต้องเดินจด และลูกค้าไม่ต้องโหลดแอป
+                </p>
+                <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
+                  <Link href={primaryCtaHref} className={primaryButton}>
+                    {primaryCtaText}
+                  </Link>
+                  <a href="#preview" className="border-b border-current pb-0.5 text-[15px]">
+                    ดูหน้าที่ลูกค้าเห็น
+                  </a>
+                </div>
               </div>
-            </div>
-            <MenuCard />
-          </section>
-        </main>
-      </div>
+              <MenuCard />
+            </section>
+          </div>
 
       <section id="preview" className="scroll-mt-6 border-t border-[var(--l-rule)]">
         <div className="mx-auto max-w-6xl px-5 py-20 sm:px-8">
@@ -383,6 +392,7 @@ export default async function HomePage() {
           </Link>
         </div>
       </section>
+      </main>
 
       <footer className="mt-auto border-t border-[var(--l-rule)]">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-[var(--l-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-8">

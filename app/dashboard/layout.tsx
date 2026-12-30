@@ -1,5 +1,11 @@
+import type { Metadata } from "next";
 import DashboardShell from "@/components/dashboard-shell";
 import { requirePageAccess } from "@/lib/auth";
+
+export const metadata: Metadata = {
+  title: "แดชบอร์ดเจ้าของร้าน",
+  robots: { index: false, follow: false },
+};
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, store } = await requirePageAccess(["owner"]);

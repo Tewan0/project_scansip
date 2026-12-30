@@ -1,8 +1,14 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AccessError, getAccessForUser, requireUser } from "@/lib/auth";
 import { homeForRole } from "@/lib/permissions";
 import { listStaffInvitations } from "@/lib/staff-invitations";
 import { StaffInvitations } from "@/components/staff-invitations";
+
+export const metadata: Metadata = {
+  title: "พื้นที่ทำงาน",
+  robots: { index: false, follow: false },
+};
 
 export default async function WorkspacePage() {
   let user, access;

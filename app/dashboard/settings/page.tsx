@@ -5,6 +5,7 @@ import { publicStoreUrlPrefix } from "@/lib/public-origin";
 import { formatStoreSlug } from "@/lib/slug";
 
 import { useState, useEffect, useRef } from "react";
+import { useRouter } from "next/navigation";
 
 // Shadcn UI Components
 import { Button } from "@/components/ui/button";
@@ -36,10 +37,11 @@ import {
   Save,
   Check,
 } from "lucide-react";
-import { checkSlugAvailability } from "@/app/actions/owner-auth";
+import { useSlugAvailability } from "@/hooks/use-slug-availability";
 import { TableCountSettings } from "@/components/table-count-settings";
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [storeName, setStoreName] = useState("");
   const [promptPayNumber, setPromptPayNumber] = useState("");
   const [openingTime, setOpeningTime] = useState("08:00");
@@ -53,12 +55,7 @@ export default function SettingsPage() {
   // Slug states
   const [slug, setSlug] = useState("");
   const [originalSlug, setOriginalSlug] = useState("");
-  const [slugCheck, setSlugCheck] = useState<{
-    slug: string; status: "idle" | "available" | "unavailable"; error: string | null;
-  } | null>(null);
-  const slugChanged = Boolean(slug && slug !== originalSlug);
-  const slugStatus = !slugChanged ? "idle" : slugCheck?.slug === slug ? slugCheck.status : "checking";
-  const slugError = slugChanged && slugCheck?.slug === slug ? slugCheck.error : null;
+  const { slugStatus, slugError, resetSlugCheck } = useSlugAvailability(slug, originalSlug);
 
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -67,6 +64,11 @@ export default function SettingsPage() {
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const busy = useRef(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+  }, []);
 
   const formatSlug = formatStoreSlug;
 
@@ -99,27 +101,11 @@ export default function SettingsPage() {
     fetchStore();
   }, [loadAttempt]);
 
-  useEffect(() => {
-    if (!slug || slug === originalSlug) return;
-    let cancelled = false;
-    const timeoutId = setTimeout(async () => {
-      try {
-        const res = await checkSlugAvailability(slug);
-        if (cancelled) return;
-        setSlugCheck({ slug, status: res.available ? "available" : "unavailable",
-          error: res.available ? null : res.error || "ลิงก์ร้านนี้มีร้านอื่นใช้แล้ว" });
-      } catch {
-        if (!cancelled) setSlugCheck({ slug, status: "idle", error: null });
-      }
-    }, 450);
-    return () => { cancelled = true; clearTimeout(timeoutId); };
-  }, [slug, originalSlug]);
-
   const handleSlugChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const nextSlug = formatSlug(e.target.value);
     if (nextSlug === slug) return;
     setSlug(nextSlug);
-    setSlugCheck(null);
+    resetSlugCheck();
   };
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -206,9 +192,11 @@ export default function SettingsPage() {
         if (json.data?.slug) {
           setOriginalSlug(json.data.slug);
           setSlug(json.data.slug);
-          setSlugCheck(null);
+          resetSlugCheck();
         }
-        setTimeout(() => setSaved(false), 3500);
+        router.refresh();
+        if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
+        savedTimerRef.current = setTimeout(() => setSaved(false), 3500);
       } else {
         setErrorMessage(json.error || "เกิดข้อผิดพลาดในการบันทึกข้อมูล");
       }
@@ -264,16 +252,16 @@ export default function SettingsPage() {
 
       {/* Success Notification Banner */}
       {saved && (
-        <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2 animate-fadeIn">
-          <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+        <div role="status" className="p-3 rounded-lg border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300 text-xs flex items-center gap-2 animate-fadeIn">
+          <CheckCircle2 className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
           <span>บันทึกการตั้งค่าร้านค้าเรียบร้อยแล้ว</span>
         </div>
       )}
 
       {/* Error Banner */}
       {errorMessage && (
-        <div className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2 animate-fadeIn">
-          <AlertCircle className="size-4 shrink-0" />
+        <div role="alert" className="p-3 rounded-lg border border-destructive/30 bg-destructive/10 text-destructive text-xs flex items-center gap-2 animate-fadeIn">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span>{errorMessage}</span>
         </div>
       )}
@@ -293,7 +281,7 @@ export default function SettingsPage() {
             <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
               <Avatar size="lg" className="size-20 rounded-xl border border-border shrink-0">
                 {logoUrl ? (
-                  <AvatarImage src={logoUrl} alt="Store Logo" className="object-cover" />
+                  <AvatarImage src={logoUrl} alt="โลโก้ร้านค้า" className="object-cover" />
                 ) : null}
                 <AvatarFallback className="rounded-xl bg-muted text-foreground">
                   <Coffee className="size-8 opacity-40" />
@@ -345,8 +333,8 @@ export default function SettingsPage() {
                 <p className="text-xs text-muted-foreground">การเปลี่ยนหรือลบโลโก้จะมีผลเมื่อกดบันทึกการตั้งค่า</p>
 
                 {logoUploadError && (
-                  <p className="text-xs text-destructive flex items-center gap-1">
-                    <AlertCircle className="size-3" />
+                  <p role="alert" className="text-xs text-destructive flex items-center gap-1">
+                    <AlertCircle className="size-3" aria-hidden="true" />
                     <span>{logoUploadError}</span>
                   </p>
                 )}
@@ -402,7 +390,7 @@ export default function SettingsPage() {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="flex flex-wrap items-center gap-y-2 w-full min-w-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs">
+                <div className="flex flex-wrap items-center gap-y-2 w-full min-w-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
                   <span className="text-muted-foreground select-none">{publicStoreUrlPrefix()}</span>
                   <input
                     id="store-slug"
@@ -415,11 +403,11 @@ export default function SettingsPage() {
                     placeholder="my-cafe"
                   />
                   {slugStatus === "checking" && (
-                    <RotateCw className="size-3.5 animate-spin text-muted-foreground shrink-0" />
+                    <RotateCw className="size-3.5 animate-spin text-muted-foreground shrink-0" aria-hidden="true" />
                   )}
                   {slugStatus === "available" && (
-                    <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-0.5 shrink-0">
-                      <Check className="size-3" /> ว่าง
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-0.5 shrink-0">
+                      <Check className="size-3" aria-hidden="true" /> ว่าง
                     </span>
                   )}
                   {slugStatus === "unavailable" && (
@@ -433,7 +421,7 @@ export default function SettingsPage() {
                 จำกัดความยาวไม่เกิน 100 ตัวอักษร
               </p>
               {slugError && (
-                <p className="text-xs text-destructive">{slugError}</p>
+                <p role="alert" className="text-xs text-destructive">{slugError}</p>
               )}
             </div>
           </CardContent>

@@ -118,7 +118,7 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
             {bill.refundedCents > 0 && <p className="flex justify-between gap-2 text-muted-foreground"><span>คืนเงินแล้ว</span><span className="text-foreground">฿{formatBaht(bill.refundedCents)}</span></p>}
             <p className="flex justify-between items-baseline gap-2 pt-2 border-t border-border/50 font-semibold">
               <span className="text-foreground">ยอดรอรับเงิน</span>
-              <span className={bill.unpaidCents > 0 ? "text-lg font-bold text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400 font-medium"}>
+              <span className={bill.unpaidCents > 0 ? "text-lg font-bold text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400 font-medium"}>
                 ฿{formatBaht(bill.unpaidCents)}
               </span>
             </p>

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { COOKING_LABELS, type CookingStatus } from "@/lib/permissions";
 import { Volume2, VolumeX } from "lucide-react";
 import { waitTone } from "@/lib/table-board";
+import { playWebAudioNotes } from "@/lib/sound-effects";
 
 type Order = {
   id: string; orderNumber: string; billNumber: string; tableNumber: number | null; status: string; createdAt: string;
@@ -17,57 +18,38 @@ type Order = {
   items: { id: string; menuName: string; quantity: number; specialInstruction: string | null; status: CookingStatus }[];
 };
 const TONE_STYLES = {
-  new: { border: "border-t-sky-500", text: "text-sky-600 dark:text-sky-400" },
-  warn: { border: "border-t-amber-500", text: "text-amber-600 dark:text-amber-400" },
-  late: { border: "border-t-red-500", text: "text-red-600 dark:text-red-400" },
+  new: { border: "border-t-sky-500", text: "text-sky-700 dark:text-sky-400" },
+  warn: { border: "border-t-amber-500", text: "text-amber-700 dark:text-amber-400" },
+  late: { border: "border-t-red-500", text: "text-red-700 dark:text-red-400" },
 } as const;
 
 const SOUND_TYPES = ["melody", "dingdong", "marimba"] as const;
 export type SoundType = typeof SOUND_TYPES[number];
 
+const ORDER_SOUND_PATTERNS: Record<SoundType, readonly { freq: number; offset: number; duration: number; gain?: number; type?: OscillatorType }[]> = {
+  melody: [
+    { freq: 523.25, offset: 0, duration: 0.45, gain: 0.22 },
+    { freq: 659.25, offset: 0.18, duration: 0.45, gain: 0.25 },
+    { freq: 783.99, offset: 0.36, duration: 0.55, gain: 0.28 },
+    { freq: 1046.50, offset: 0.58, duration: 1.1, gain: 0.35 },
+    { freq: 2093.00, offset: 0.58, duration: 0.8, gain: 0.12 },
+  ],
+  dingdong: [
+    { freq: 783.99, offset: 0, duration: 0.55, gain: 0.32 },
+    { freq: 659.25, offset: 0.22, duration: 0.7, gain: 0.28 },
+    { freq: 783.99, offset: 0.75, duration: 0.55, gain: 0.32 },
+    { freq: 659.25, offset: 0.97, duration: 0.9, gain: 0.28 },
+  ],
+  marimba: [
+    { freq: 698.46, offset: 0, duration: 0.35, gain: 0.3, type: "triangle" },
+    { freq: 880.00, offset: 0.14, duration: 0.35, gain: 0.32, type: "triangle" },
+    { freq: 1046.50, offset: 0.28, duration: 0.45, gain: 0.35, type: "triangle" },
+    { freq: 1318.51, offset: 0.45, duration: 0.85, gain: 0.38, type: "triangle" },
+  ],
+};
+
 export function playOrderSound(soundType: SoundType = "melody") {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const playTone = (freq: number, start: number, duration: number, gainVal = 0.25, type: OscillatorType = "sine") => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(gainVal, start);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + duration);
-    };
-
-    if (soundType === "melody") {
-      // 4-Note Melodic Bell Arpeggio: C5 -> E5 -> G5 -> C6 (~1.5s)
-      playTone(523.25, now, 0.45, 0.22);         // C5
-      playTone(659.25, now + 0.18, 0.45, 0.25);  // E5
-      playTone(783.99, now + 0.36, 0.55, 0.28);  // G5
-      playTone(1046.50, now + 0.58, 1.1, 0.35);  // C6
-      playTone(2093.00, now + 0.58, 0.8, 0.12);  // Shimmer harmonic
-    } else if (soundType === "dingdong") {
-      // Double Ding-Dong: G5 -> E5, G5 -> E5 (~1.8s)
-      playTone(783.99, now, 0.55, 0.32);
-      playTone(659.25, now + 0.22, 0.7, 0.28);
-      playTone(783.99, now + 0.75, 0.55, 0.32);
-      playTone(659.25, now + 0.97, 0.9, 0.28);
-    } else if (soundType === "marimba") {
-      // Cheerful Marimba Roll: F5 -> A5 -> C6 -> E6 (~1.4s)
-      playTone(698.46, now, 0.35, 0.3, "triangle");
-      playTone(880.00, now + 0.14, 0.35, 0.32, "triangle");
-      playTone(1046.50, now + 0.28, 0.45, 0.35, "triangle");
-      playTone(1318.51, now + 0.45, 0.85, 0.38, "triangle");
-    }
-  } catch {
-    // Audio autoplay restricted before user interaction
-  }
+  playWebAudioNotes(ORDER_SOUND_PATTERNS[soundType]);
 }
 
 export function OrderBoard({ mode }: { mode: "kitchen" | "frontdesk" }) {
@@ -87,10 +69,38 @@ function KitchenOrderBoard() {
   const [selectedSound, setSelectedSound] = useStoredPreference("kitchen_sound_type", "melody", SOUND_TYPES);
   const [now, setNow] = useState(() => Date.now());
   const previousOrdersRef = useRef<Set<string> | null>(null);
+  const soundSettingsRef = useRef({ enabled: soundEnabled, type: selectedSound });
+  const soundMenuRef = useRef<HTMLDivElement | null>(null);
+  const soundButtonRef = useRef<HTMLButtonElement | null>(null);
   const working = useRef(new Set<string>());
   const version = useRef({ value: 0 });
   const mounted = useRef(false);
   const [soundMenu, setSoundMenu] = useState(false);
+
+  useEffect(() => {
+    soundSettingsRef.current = { enabled: soundEnabled, type: selectedSound };
+  }, [soundEnabled, selectedSound]);
+
+  useEffect(() => {
+    if (!soundMenu) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setSoundMenu(false);
+        soundButtonRef.current?.focus();
+      }
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (soundMenuRef.current && !soundMenuRef.current.contains(event.target as Node)) {
+        setSoundMenu(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [soundMenu]);
 
   const handleSoundChange = (type: SoundType) => {
     setSelectedSound(type);
@@ -109,12 +119,12 @@ function KitchenOrderBoard() {
       if (!mounted.current || request !== version.current.value) return;
       if (response.status === 401 || response.status === 403) { setOrders([]); router.replace("/workspace"); return; }
       if (!response.ok || !result.success) throw new Error(result.error || "โหลดออเดอร์ไม่สำเร็จ");
-      if (previousOrdersRef.current !== null && soundEnabled) {
+      if (previousOrdersRef.current !== null && soundSettingsRef.current.enabled) {
         const hasNewOrder = (result.data as Order[]).some(
           (o) => (o.status === "pending" || o.status === "preparing") && !previousOrdersRef.current!.has(o.id)
         );
         if (hasNewOrder) {
-          playOrderSound(selectedSound);
+          playOrderSound(soundSettingsRef.current.type);
         }
       }
       previousOrdersRef.current = new Set((result.data as Order[]).map((o) => o.id));
@@ -127,7 +137,7 @@ function KitchenOrderBoard() {
       if (pendingRead.current === request) pendingRead.current = null;
       if (mounted.current && request === version.current.value) setLoading(false);
     }
-  }, [router, soundEnabled, selectedSound]);
+  }, [router]);
   useEffect(() => {
     const generation = version.current;
     mounted.current = true;
@@ -167,11 +177,11 @@ function KitchenOrderBoard() {
         {[["active", "กำลังทำ"], ["served", "ทำเสร็จแล้ว"]].map(([value, label]) =>
           <Button key={value} variant={filter === value ? "default" : "ghost"} className="min-h-12 px-4 text-base" onClick={() => setFilter(value)}>{label}</Button>)}
       </div>
-      <div className="relative">
-        <Button variant="outline" className="min-h-12 gap-2 text-base" aria-expanded={soundMenu} onClick={() => setSoundMenu(!soundMenu)}>
+      <div ref={soundMenuRef} className="relative">
+        <Button ref={soundButtonRef} variant="outline" className="min-h-12 gap-2 text-base" aria-expanded={soundMenu} aria-haspopup="menu" onClick={() => setSoundMenu(!soundMenu)}>
           {soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}เสียง
         </Button>
-        {soundMenu && <div className="absolute right-0 z-20 mt-2 w-60 space-y-1 rounded-xl border bg-popover p-2 shadow-lg">
+        {soundMenu && <div role="menu" aria-label="ตั้งค่าเสียงเตือน" className="absolute right-0 z-20 mt-2 w-60 space-y-1 rounded-xl border bg-popover p-2 shadow-lg">
           <Button variant="ghost" className="min-h-12 w-full justify-start" onClick={() => {
             const next = !soundEnabled;
             setSoundPreference(next ? "true" : "false");
@@ -205,18 +215,18 @@ function KitchenOrderBoard() {
                 <span className={cn("text-xl font-bold tabular-nums", item.status === "ready" && "opacity-40")}>{item.quantity}×</span>
                 <span className={cn("min-w-0 flex-1 break-words text-xl", item.status === "ready" && "opacity-40")}>
                   <span className={item.status === "ready" ? "line-through" : undefined}>{item.menuName}</span>
-                  {item.specialInstruction && <span className="block text-base font-medium text-amber-600 dark:text-amber-400">{item.specialInstruction}</span>}
-                  {item.status === "preparing" && <span className="block text-sm font-medium text-amber-600 dark:text-amber-400">{COOKING_LABELS.preparing}</span>}
+                  {item.specialInstruction && <span className="block text-base font-medium text-amber-700 dark:text-amber-400">{item.specialInstruction}</span>}
+                  {item.status === "preparing" && <span className="block text-sm font-medium text-amber-700 dark:text-amber-400">{COOKING_LABELS.preparing}</span>}
                 </span>
                 {item.status === "pending" && <Button variant="outline" className="min-h-16 min-w-16 text-base" disabled={working}
                   onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่ม</Button>}
-                {item.status !== "ready" && <Button className="min-h-16 min-w-16 bg-emerald-600 text-base text-white hover:bg-emerald-700" disabled={working}
+                {item.status !== "ready" && <Button className="min-h-16 min-w-16 bg-emerald-700 text-base text-white hover:bg-emerald-800" disabled={working}
                   onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>เสร็จ</Button>}
               </li>)}
             </ul>
             <footer className="mt-auto p-4">
               {order.status !== "served"
-                ? <Button className="min-h-16 w-full bg-emerald-600 text-lg font-semibold text-white hover:bg-emerald-700" disabled={working} onClick={() => update(order.id, { finishAll: true })}>{working ? "กำลังบันทึก…" : "ทำเสร็จทั้งใบ"}</Button>
+                ? <Button className="min-h-16 w-full bg-emerald-700 text-lg font-semibold text-white hover:bg-emerald-800" disabled={working} onClick={() => update(order.id, { finishAll: true })}>{working ? "กำลังบันทึก…" : "ทำเสร็จทั้งใบ"}</Button>
                 : <p className="text-base font-medium text-emerald-700 dark:text-emerald-300">พร้อมให้หน้าร้านนำไปเสิร์ฟ</p>}
             </footer>
           </article>

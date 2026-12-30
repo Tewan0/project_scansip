@@ -27,7 +27,7 @@ function board(server, globals = {}) {
   const render = () => { cursor = 0; return FrontdeskBoard(); };
   return {
     render, tick: () => ticks.forEach(fn => fn()),
-    async ready() { render(); effects.splice(0).forEach(fn => fn()); await flush(); return render(); },
+    async ready() { render(); effects.splice(0).forEach(fn => fn()); await flush(); render(); effects.splice(0).forEach(fn => fn()); await flush(); return render(); },
     dispose() { slots.forEach(slot => slot?.cleanup?.()); },
   };
 }

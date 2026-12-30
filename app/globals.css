@@ -3,175 +3,9 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+
 @theme {
   --font-sans: var(--font-prompt), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-on-error-container: #93000a;
-  --color-on-background: #191c1d;
-  --color-inverse-primary: #ebbda1;
-  --color-background: #f8f9fa;
-  --color-secondary-fixed: #ffdcc6;
-  --color-status-success: #10B981;
-  --color-surface-container-high: #e7e8e9;
-  --color-surface-container-low: #f3f4f5;
-  --color-on-secondary: #ffffff;
-  --color-surface-container: #edeeef;
-  --color-error: #ba1a1a;
-  --color-on-primary: #ffffff;
-  --color-primary: #3c220e;
-  --color-secondary-container: #ffd1b3;
-  --color-on-primary-fixed-variant: #5f402a;
-  --color-status-info: #3B82F6;
-  --color-secondary-fixed-dim: #eabda0;
-  --color-surface-card: #ffffff;
-  --color-on-secondary-fixed-variant: #5f402a;
-  --color-on-surface-variant: #50443e;
-  --color-inverse-on-surface: #f0f1f2;
-  --color-on-error: #ffffff;
-  --color-secondary: #79573f;
-  --color-surface-container-lowest: #ffffff;
-  --color-on-tertiary-fixed-variant: #2a4c50;
-  --color-error-container: #ffdad6;
-  --color-on-surface: #191c1d;
-  --color-on-primary-container: #cba085;
-  --color-surface-variant: #e1e3e4;
-  --color-surface-dim: #d9dadb;
-  --color-outline: #82746d;
-  --color-status-warning: #F59E0B;
-  --color-surface-tint: #795740;
-  --color-primary-fixed: #ffdcc6;
-  --color-on-secondary-fixed: #2d1604;
-  --color-surface-bright: #f8f9fa;
-  --color-tertiary-fixed-dim: #a9cdd1;
-  --color-tertiary-fixed: #c5e9ee;
-  --color-on-tertiary: #ffffff;
-  --color-inverse-surface: #2e3132;
-  --color-tertiary-container: #214347;
-  --color-on-tertiary-fixed: #001f23;
-  --color-primary-container: #553722;
-  --color-on-tertiary-container: #8cafb4;
-  --color-surface: #f8f9fa;
-  --color-on-primary-fixed: #2d1504;
-  --color-on-secondary-container: #7a5840;
-  --color-surface-container-highest: #e1e3e4;
-  --color-tertiary: #072d31;
-  --color-outline-variant: #d4c3ba;
-  --color-primary-fixed-dim: #ebbda1;
-  --color-border-subtle: #E9ECEF;
-
-  --spacing-stack-lg: 24px;
-  --spacing-unit: 4px;
-  --spacing-stack-sm: 8px;
-  --spacing-margin-page: 32px;
-  --spacing-stack-md: 16px;
-  --spacing-gutter: 24px;
-}
-
-/* Typography styles matching Stitch Design System */
-.text-label-md {
-  font-size: 12px;
-  line-height: 16px;
-  letter-spacing: 0.02em;
-  font-weight: 600;
-}
-
-.text-body-sm {
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 400;
-}
-
-.text-body-md {
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 400;
-}
-
-.text-body-lg {
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-}
-
-.text-headline-md {
-  font-size: 20px;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-  font-weight: 600;
-}
-
-.text-headline-lg-mobile {
-  font-size: 24px;
-  line-height: 32px;
-  font-weight: 700;
-}
-
-.text-headline-lg {
-  font-size: 28px;
-  line-height: 36px;
-  letter-spacing: -0.02em;
-  font-weight: 700;
-}
-
-.text-headline-xl {
-  font-size: 36px;
-  line-height: 44px;
-  letter-spacing: -0.03em;
-  font-weight: 700;
-}
-
-/* Animations for multistep transitions */
-.step-container {
-  transition: opacity 0.3s ease-in-out, transform 0.3s ease-in-out;
-}
-
-.hidden-step {
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
-  position: absolute;
-  visibility: hidden;
-}
-
-.active-step {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-  position: relative;
-  visibility: visible;
-}
-
-/* Skeleton Shimmer Animation */
-@keyframes shimmer {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
-}
-
-.skeleton-shimmer {
-  position: relative;
-  overflow: hidden;
-  background-color: var(--muted);
-}
-
-.skeleton-shimmer::after {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  transform: translateX(-100%);
-  background-image: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0,
-    rgba(255, 255, 255, 0.5) 20%,
-    rgba(255, 255, 255, 0.75) 60%,
-    rgba(255, 255, 255, 0)
-  );
-  animation: shimmer 1.5s infinite ease-in-out;
-  content: "";
 }
 
 @keyframes fadeIn {
@@ -187,77 +21,6 @@
 
 .animate-fadeIn {
   animation: fadeIn 0.25s ease-out forwards;
-}
-
-@keyframes scaleUp {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.animate-scaleUp {
-  animation: scaleUp 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes pulseGlow {
-  0%, 100% {
-    opacity: 1;
-    box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.5);
-  }
-  50% {
-    opacity: 0.85;
-    box-shadow: 0 0 0 6px rgba(16, 185, 129, 0);
-  }
-}
-
-.animate-pulseGlow {
-  animation: pulseGlow 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
-}
-
-/* Ambient Floating Background */
-@keyframes floatSlow {
-  0%, 100% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(25px, -20px) scale(1.08);
-  }
-}
-
-.animate-floatSlow {
-  animation: floatSlow 14s ease-in-out infinite;
-}
-
-@keyframes floatSlowReverse {
-  0%, 100% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(-20px, 25px) scale(1.06);
-  }
-}
-
-.animate-floatSlowReverse {
-  animation: floatSlowReverse 16s ease-in-out infinite;
-}
-
-/* Gentle Bobbing for icons */
-@keyframes gentleBob {
-  0%, 100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
-}
-
-.animate-gentleBob {
-  animation: gentleBob 3.5s ease-in-out infinite;
 }
 
 /* Smooth Card Entrance */
@@ -276,7 +39,7 @@
   animation: cardEnter 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-/* Pop-in Bounce for Checkmarks & Previews */
+/* Pop-in Bounce for Cart Badge */
 @keyframes popIn {
   0% {
     opacity: 0;
@@ -318,16 +81,8 @@
   animation-delay: 100ms;
 }
 
-.animation-delay-150 {
-  animation-delay: 150ms;
-}
-
 .animation-delay-200 {
   animation-delay: 200ms;
-}
-
-.animation-delay-300 {
-  animation-delay: 300ms;
 }
 
 /* Chat motion is decorative; reduced-motion users keep static, readable states. */
@@ -408,26 +163,6 @@
 
 :root {
   color-scheme: light;
-  /* Legacy forms share the same surfaces and text as the current UI. */
-  --color-on-background: var(--foreground);
-  --color-on-surface: var(--foreground);
-  --color-on-surface-variant: var(--muted-foreground);
-  --color-on-primary: var(--primary-foreground);
-  --color-on-secondary: var(--secondary-foreground);
-  --color-error: var(--destructive);
-  --color-surface: var(--background);
-  --color-surface-bright: var(--background);
-  --color-surface-card: var(--card);
-  --color-surface-container-lowest: var(--background);
-  --color-surface-container-low: var(--card);
-  --color-surface-container: var(--muted);
-  --color-surface-container-high: var(--accent);
-  --color-surface-container-highest: var(--accent);
-  --color-surface-variant: var(--muted);
-  --color-surface-dim: var(--background);
-  --color-border-subtle: var(--border);
-  --color-outline: var(--muted-foreground);
-  --color-outline-variant: var(--border);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -439,10 +174,10 @@
   --secondary: oklch(0.97 0 0);
   --secondary-foreground: oklch(0.205 0 0);
   --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
+  --muted-foreground: oklch(0.47 0 0);
   --accent: oklch(0.97 0 0);
   --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  --destructive: oklch(0.495 0.215 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
   --ring: oklch(0.708 0 0);
@@ -464,26 +199,6 @@
 
 .dark {
   color-scheme: dark;
-  /* Keep legacy cafe components in sync with the shared theme. */
-  --color-on-background: var(--foreground);
-  --color-on-surface: var(--foreground);
-  --color-on-surface-variant: var(--muted-foreground);
-  --color-on-primary: var(--primary-foreground);
-  --color-on-secondary: var(--secondary-foreground);
-  --color-error: var(--destructive);
-  --color-surface: var(--background);
-  --color-surface-bright: var(--background);
-  --color-surface-card: var(--card);
-  --color-surface-container-lowest: var(--background);
-  --color-surface-container-low: var(--card);
-  --color-surface-container: var(--muted);
-  --color-surface-container-high: var(--accent);
-  --color-surface-container-highest: var(--accent);
-  --color-surface-variant: var(--muted);
-  --color-surface-dim: var(--background);
-  --color-border-subtle: var(--border);
-  --color-outline: var(--muted-foreground);
-  --color-outline-variant: var(--border);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -591,10 +306,6 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   }
 }
 
-.dark .skeleton-shimmer::after {
-  opacity: 0.12;
-}
-
 /* Native page controls need the same keyboard indicator as shared components. */
 :where(a[href], button, summary, input, select, textarea):not([data-slot]):focus-visible {
   outline: 2px solid var(--ring);
@@ -606,7 +317,7 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   overflow-wrap: anywhere;
 }
 
-/* ---------- Landing page theme ("เมนูกระดาษ") — scoped to the home page only ---------- */
+/* ---------- Landing page theme ("เมนูกระดาษ") — scoped to .landing routes ---------- */
 .landing {
   --l-bg: #f4ecdf;
   --l-ink: #2b1d12;
@@ -621,8 +332,6 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
   --l-btn-ink: #f4ecdf;
   --l-glow: transparent;
   --l-tint: #eee3d2;
-  /* Shared components (cards, inputs, dialogs, badges) inside .landing follow the same palette,
-     so customer and first-run pages can reuse shadcn components unchanged. */
   --background: var(--l-bg);
   --foreground: var(--l-ink);
   --card: var(--l-card);

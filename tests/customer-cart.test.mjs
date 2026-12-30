@@ -81,6 +81,7 @@ function customerPage(storage, { checkoutStatus = 201, valid = true, menuAvailab
   const ui = names => Object.fromEntries(names.map(name => [name, name]));
   const f = fixture("anonymous", {
     react,
+    "next/dynamic": { default: () => "CustomerChatbot" },
     "next/navigation": { useSearchParams: () => new URLSearchParams("token=round-one") },
     "@/components/theme-toggle": ui(["ThemeToggle"]),
     "@/components/customer-session-panel": ui(["CustomerSessionPanel"]),
@@ -105,10 +106,18 @@ function customerPage(storage, { checkoutStatus = 201, valid = true, menuAvailab
     },
   });
   const Page = f.load("app/r/[storeSlug]/table/[tableNumber]/page.tsx").default;
+  function expandStateless(tree) {
+    if (!tree || typeof tree !== "object") return tree;
+    if (Array.isArray(tree)) return tree.map(expandStateless);
+    if (typeof tree.type === "function" && ["CustomerCartDialog", "MenuItemDetailDialog"].includes(tree.type.name)) {
+      return expandStateless(tree.type(tree.props));
+    }
+    return tree.props ? { ...tree, props: { ...tree.props, children: expandStateless(tree.props.children) } } : tree;
+  }
   function render() {
     cursor = 0;
     const root = Page({ params: { storeSlug: "cafe", tableNumber: "3" } });
-    return root.type(root.props);
+    return expandStateless(root.type(root.props));
   }
   return { render, requests, async ready() { render(); effects.splice(0).forEach(fn => fn()); await new Promise(resolve => setTimeout(resolve, 10)); return render(); },
     dispose() { slots.forEach(slot => slot?.cleanup?.()); } };
@@ -338,7 +347,7 @@ test("missing or duplicate stored line identities are repaired without dropping 
 const savedCart = storage => lib.createCartStore(storage, key).getSnapshot().draft;
 const byLabel = (tree, label) => nodes(tree).filter(node => node.props?.["aria-label"] === label);
 function detailAdd(page, note) {
-  nodes(page.render()).find(node => node.type === "Card" && node.props.onClick).props.onClick();
+  nodes(page.render()).find(node => node.type === "button" && node.props?.["aria-label"]?.startsWith("ดูรายละเอียด ")).props.onClick();
   let tree = page.render();
   nodes(tree).find(node => node.props?.id === "item-detail-note").props.onChange({ target: { value: note } });
   tree = page.render();
@@ -454,7 +463,7 @@ test("menu cards show how many of each item are in the cart and the bottom bar w
     assert.doesNotMatch(textContent(tree), /ในตะกร้า/);
     byLabel(tree, "เพิ่ม กาแฟใหม่ ลงตะกร้า")[0].props.onClick(); tree = page.render();
     byLabel(tree, "เพิ่ม กาแฟใหม่ ลงตะกร้า")[0].props.onClick(); tree = page.render();
-    assert.match(textContent(nodes(tree).find(node => node.type === "Card" && node.props.onClick)), /2 ในตะกร้า/);
+    assert.match(textContent(nodes(tree).find(node => node.type === "button" && node.props?.["aria-label"] === "ดูรายละเอียด กาแฟใหม่")), /2 ในตะกร้า/);
     assert.equal(byLabel(tree, "เปิดตะกร้า 2 รายการ").length, 2, "bottom bar appears once something is in the cart");
   } finally { page.dispose(); }
 });

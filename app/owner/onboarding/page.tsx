@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
@@ -9,11 +8,10 @@ import { useState, useTransition, useEffect, useRef } from "react";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { LogoutButton } from "@/components/logout-button";
+import { SafeImage } from "@/components/safe-image";
+import { useSlugAvailability } from "@/hooks/use-slug-availability";
 import { useRouter } from "next/navigation";
-import {
-  createStoreOnboarding,
-  checkSlugAvailability,
-} from "@/app/actions/owner-auth";
+import { createStoreOnboarding } from "@/app/actions/owner-auth";
 import { createClient } from "@/utils/supabase/client";
 import {
   Store,
@@ -44,8 +42,7 @@ export default function OwnerOnboardingPage() {
   const [storeName, setStoreName] = useState("");
   const [slug, setSlug] = useState("");
   const [isSlugManuallyEdited, setIsSlugManuallyEdited] = useState(false);
-  const [slugStatus, setSlugStatus] = useState<"idle" | "checking" | "available" | "unavailable">("idle");
-  const [slugError, setSlugError] = useState<string | null>(null);
+  const { slugStatus, slugError, resetSlugCheck } = useSlugAvailability(slug);
 
   const [promptPayNumber, setPromptPayNumber] = useState("");
   const [openingTime, setOpeningTime] = useState("08:00");
@@ -125,10 +122,9 @@ export default function OwnerOnboardingPage() {
     setStoreName(val);
     if (!isSlugManuallyEdited) {
       const nextSlug = formatSlug(val);
-      setSlug(nextSlug);
-      if (!nextSlug) {
-        setSlugStatus("idle");
-        setSlugError(null);
+      if (nextSlug !== slug) {
+        setSlug(nextSlug);
+        resetSlugCheck();
       }
     }
   };
@@ -136,49 +132,28 @@ export default function OwnerOnboardingPage() {
   const handleSlugChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setIsSlugManuallyEdited(true);
     const nextSlug = formatSlug(e.target.value);
-    setSlug(nextSlug);
-    if (!nextSlug) {
-      setSlugStatus("idle");
-      setSlugError(null);
+    if (nextSlug !== slug) {
+      setSlug(nextSlug);
+      resetSlugCheck();
     }
   };
 
-  // Debounced check for slug availability
   useEffect(() => {
-    if (!slug) {
-      return;
-    }
-
-    const timeoutId = setTimeout(async () => {
-      setSlugStatus("checking");
-      try {
-        const res = await checkSlugAvailability(slug);
-        if (res.available) {
-          setSlugStatus("available");
-          setSlugError(null);
-        } else {
-          setSlugStatus("unavailable");
-          setSlugError(res.error || "ลิงก์ร้านนี้มีร้านอื่นใช้แล้ว");
-        }
-      } catch {
-        setSlugStatus("idle");
-      }
-    }, 450);
-
-    return () => clearTimeout(timeoutId);
-  }, [slug]);
-
-  useEffect(() => {
+    let cancelled = false;
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
-      if (data?.user?.email) {
+      if (!cancelled && data?.user?.email) {
         setCurrentUserEmail(data.user.email);
       }
     });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (slugStatus === "checking") return;
     if (!storeName.trim() || !slug.trim()) {
       setErrorMessage("กรุณาระบุชื่อร้านค้าและลิงก์ร้าน");
       return;
@@ -219,7 +194,7 @@ export default function OwnerOnboardingPage() {
   return (
     <div className={`landing ${notoSerifThai.variable} relative min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden`}>
 
-      <div className="max-w-xl w-full">
+      <main id="main-content" className="max-w-xl w-full">
         {/* Account Info & Sign Out Bar */}
         <div className="mb-3 flex justify-end"><ThemeToggle /></div>
         {currentUserEmail && (
@@ -258,8 +233,8 @@ export default function OwnerOnboardingPage() {
 
           <CardContent>
             {errorMessage && (
-              <div className="mb-6 p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-start gap-2.5 animate-shake">
-                <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" />
+              <div role="alert" className="mb-6 p-3.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-start gap-2.5 animate-shake">
+                <AlertCircle className="w-4 h-4 text-destructive shrink-0 mt-0.5" aria-hidden="true" />
                 <span className="flex-1">{errorMessage}</span>
               </div>
             )}
@@ -268,8 +243,8 @@ export default function OwnerOnboardingPage() {
               {/* Store Name */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Store className="w-3.5 h-3.5 text-primary" />
+                  <Label htmlFor="onboarding-store-name" className="flex items-center gap-1.5 text-xs font-semibold">
+                    <Store className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     ชื่อร้านค้า <span className="text-destructive">*</span>
                   </Label>
                   <span className="text-[11px] text-muted-foreground">
@@ -277,6 +252,7 @@ export default function OwnerOnboardingPage() {
                   </span>
                 </div>
                 <Input
+                  id="onboarding-store-name"
                   type="text"
                   required
                   maxLength={100}
@@ -293,23 +269,23 @@ export default function OwnerOnboardingPage() {
               {/* Store Slug */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Globe className="w-3.5 h-3.5 text-primary" />
+                  <Label htmlFor="onboarding-store-slug" className="flex items-center gap-1.5 text-xs font-semibold">
+                    <Globe className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     ลิงก์ร้าน <span className="text-destructive">*</span>
                   </Label>
                   {slugStatus === "checking" && (
                     <span className="text-xs text-muted-foreground flex items-center gap-1">
-                      <Loader2 className="w-3 h-3 animate-spin" /> กำลังตรวจสอบ...
+                      <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> กำลังตรวจสอบ...
                     </span>
                   )}
                   {slugStatus === "available" && (
-                    <Badge variant="outline" className="border-emerald-500/30 text-emerald-600 bg-emerald-50 text-[11px] py-0">
-                      <CheckCircle2 className="w-3 h-3 mr-1" /> ใช้ได้
+                    <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-[11px] py-0">
+                      <CheckCircle2 className="w-3 h-3 mr-1" aria-hidden="true" /> ใช้ได้
                     </Badge>
                   )}
                   {slugStatus === "unavailable" && (
                     <Badge variant="outline" className="border-destructive/30 text-destructive bg-destructive/10 text-[11px] py-0">
-                      <XCircle className="w-3 h-3 mr-1" /> {slugError || "ลิงก์นี้มีร้านอื่นใช้แล้ว"}
+                      <XCircle className="w-3 h-3 mr-1" aria-hidden="true" /> {slugError || "ลิงก์นี้มีร้านอื่นใช้แล้ว"}
                     </Badge>
                   )}
                 </div>
@@ -319,7 +295,7 @@ export default function OwnerOnboardingPage() {
                     slugStatus === "unavailable"
                       ? "border-destructive focus-within:border-destructive focus-within:ring-destructive/30"
                       : slugStatus === "available"
-                      ? "border-emerald-500 focus-within:border-emerald-500 focus-within:ring-emerald-500/30"
+                      ? "border-emerald-600 focus-within:border-emerald-600 focus-within:ring-emerald-600/30"
                       : ""
                   }`}
                 >
@@ -327,6 +303,7 @@ export default function OwnerOnboardingPage() {
                     {publicStoreUrlPrefix()}
                   </span>
                   <input
+                    id="onboarding-store-slug"
                     type="text"
                     required
                     maxLength={100}
@@ -344,11 +321,12 @@ export default function OwnerOnboardingPage() {
 
               {/* PromptPay Number */}
               <div className="space-y-1.5">
-                <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                  <CreditCard className="w-3.5 h-3.5 text-primary" />
+                <Label htmlFor="onboarding-promptpay" className="flex items-center gap-1.5 text-xs font-semibold">
+                  <CreditCard className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                   เบอร์พร้อมเพย์รับเงิน (PromptPay)
                 </Label>
                 <Input
+                  id="onboarding-promptpay"
                   type="text"
                   placeholder="เบอร์มือถือ หรือ เลขบัตรประชาชน 13 หลัก"
                   value={promptPayNumber}
@@ -363,11 +341,12 @@ export default function OwnerOnboardingPage() {
               {/* Opening & Closing Hours */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1 text-xs font-semibold">
-                    <Clock className="w-3.5 h-3.5 text-primary" />
+                  <Label htmlFor="onboarding-open-time" className="flex items-center gap-1 text-xs font-semibold">
+                    <Clock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     เวลาเปิดร้าน
                   </Label>
                   <Input
+                    id="onboarding-open-time"
                     type="time"
                     value={openingTime}
                     onChange={(e) => setOpeningTime(e.target.value)}
@@ -375,11 +354,12 @@ export default function OwnerOnboardingPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1 text-xs font-semibold">
-                    <Clock className="w-3.5 h-3.5 text-primary" />
+                  <Label htmlFor="onboarding-close-time" className="flex items-center gap-1 text-xs font-semibold">
+                    <Clock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     เวลาปิดร้าน
                   </Label>
                   <Input
+                    id="onboarding-close-time"
                     type="time"
                     value={closingTime}
                     onChange={(e) => setClosingTime(e.target.value)}
@@ -408,16 +388,17 @@ export default function OwnerOnboardingPage() {
                 {logoUrl ? (
                   <div className="p-3 rounded-xl bg-muted/40 border border-border flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-12 h-12 rounded-lg border border-border overflow-hidden bg-background shrink-0 flex items-center justify-center">
-                        <img
+                      <div className="relative w-12 h-12 rounded-lg border border-border overflow-hidden bg-background shrink-0 flex items-center justify-center">
+                        <SafeImage
                           src={logoUrl}
-                          alt="Logo Preview"
-                          className="w-full h-full object-cover"
+                          alt="โลโก้ร้านค้า"
+                          sizes="48px"
+                          fallback={<Store className="size-5 text-muted-foreground" aria-hidden="true" />}
                         />
                       </div>
                       <div className="min-w-0">
-                        <p className="text-xs font-medium text-emerald-600 flex items-center gap-1">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> อัปโหลดสำเร็จ
+                        <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> อัปโหลดสำเร็จ
                         </p>
                         <p className="text-[11px] text-muted-foreground truncate">
                           พร้อมแสดงบนหัวเว็บและใบเสร็จ
@@ -438,13 +419,14 @@ export default function OwnerOnboardingPage() {
                       <Button
                         type="button"
                         variant="ghost"
-                        size="icon-xs"
+                        size="icon"
                         onClick={handleRemoveLogo}
                         disabled={isUploadingLogo}
-                        className="text-destructive hover:text-destructive hover:bg-destructive/10"
+                        className="size-10 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        aria-label="ลบรูปภาพโลโก้"
                         title="ลบรูปภาพ"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </Button>
                     </div>
                   </div>
@@ -481,8 +463,8 @@ export default function OwnerOnboardingPage() {
                 )}
 
                 {logoUploadError && (
-                  <p className="text-[11px] text-destructive flex items-center gap-1">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" /> {logoUploadError}
+                  <p role="alert" className="text-[11px] text-destructive flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> {logoUploadError}
                   </p>
                 )}
               </div>
@@ -492,7 +474,7 @@ export default function OwnerOnboardingPage() {
                 <Button
                   type="submit"
                   size="lg"
-                  disabled={isPending || !storeName.trim() || !slug.trim() || slugStatus === "unavailable"}
+                  disabled={isPending || !storeName.trim() || !slug.trim() || slugStatus === "checking" || slugStatus === "unavailable"}
                   className="w-full h-11 text-sm font-medium justify-center cursor-pointer shadow-xs"
                 >
                   {isPending ? (
@@ -512,7 +494,7 @@ export default function OwnerOnboardingPage() {
             </form>
           </CardContent>
         </Card>
-      </div>
+      </main>
     </div>
   );
 }

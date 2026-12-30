@@ -3,35 +3,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { BOOLEAN_PREFERENCES, useStoredPreference } from "@/hooks/use-stored-preference";
 import type { CustomerRequest } from "@/lib/customer-session-view";
+import { playWebAudioNotes } from "@/lib/sound-effects";
 
 export type StaffRequest = Pick<CustomerRequest, "id" | "kind" | "createdAt"> & { tableNumber: number };
 
+const SERVICE_BELL_NOTES = [
+  { freq: 1567.98, offset: 0, duration: 0.65, gain: 0.28 },
+  { freq: 3135.96, offset: 0, duration: 0.45, gain: 0.1 },
+  { freq: 2093.00, offset: 0.15, duration: 1.0, gain: 0.32 },
+  { freq: 4186.01, offset: 0.15, duration: 0.6, gain: 0.12 },
+] as const;
+
 export function playServiceBellSound() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const playTone = (freq: number, start: number, duration: number, gainVal = 0.25) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, start);
-      gain.gain.setValueAtTime(gainVal, start);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(start);
-      osc.stop(start + duration);
-    };
-
-    // Crisp hotel frontdesk bell chime: Ding-Ding! (1568Hz G6 -> 2093Hz C7)
-    playTone(1567.98, now, 0.65, 0.28);
-    playTone(3135.96, now, 0.45, 0.1);
-    playTone(2093.00, now + 0.15, 1.0, 0.32);
-    playTone(4186.01, now + 0.15, 0.6, 0.12);
-  } catch {}
+  playWebAudioNotes(SERVICE_BELL_NOTES);
 }
 
 // Pending customer requests for the store (every 5 s) with a bell when a new one arrives.
@@ -43,8 +27,13 @@ export function useServiceRequests() {
   const [busy, setBusy] = useState<string[]>([]);
   const [soundPreference, setSoundPreference] = useStoredPreference("service_sound_enabled", "true", BOOLEAN_PREFERENCES);
   const soundEnabled = soundPreference === "true";
+  const soundEnabledRef = useRef(soundEnabled);
   const previousRequestsRef = useRef<Set<string> | null>(null);
   const working = useRef(new Set<string>()), mounted = useRef(false), version = useRef({ value: 0 });
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
 
   const toggleSound = () => {
     const next = !soundEnabled;
@@ -65,7 +54,7 @@ export function useServiceRequests() {
       if (response.status === 401 || response.status === 403) setRequests([]);
       if (!response.ok || !result.success) throw new Error(result.error || "โหลดคำขอไม่สำเร็จ");
       const list = (result.data || []) as StaffRequest[];
-      if (previousRequestsRef.current !== null && soundEnabled) {
+      if (previousRequestsRef.current !== null && soundEnabledRef.current) {
         const hasNewRequest = list.some((r) => !previousRequestsRef.current!.has(r.id));
         if (hasNewRequest) {
           playServiceBellSound();
@@ -79,7 +68,7 @@ export function useServiceRequests() {
       if (pendingRead.current === current) pendingRead.current = null;
       if (mounted.current && current === version.current.value) setLoading(false);
     }
-  }, [soundEnabled]);
+  }, []);
 
   useEffect(() => {
     const generation = version.current;

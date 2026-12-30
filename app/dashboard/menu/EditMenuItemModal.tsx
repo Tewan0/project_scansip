@@ -1,10 +1,7 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
-
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
-
 import { useState, useEffect, useRef } from "react";
 import {
   X,
@@ -21,7 +18,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { updateMenuItem } from "@/app/actions/menu";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { SafeImage } from "@/components/safe-image";
 
 interface EditMenuItemModalProps {
   isOpen: boolean;
@@ -44,12 +45,10 @@ export default function EditMenuItemModal({
   const [description, setDescription] = useState(item?.description || "");
   const [isAvailable, setIsAvailable] = useState(item?.isAvailable ?? true);
 
-  // Image states
   const [imagePreview, setImagePreview] = useState<string | null>(item?.imageUrl || null);
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
   const [removeImage, setRemoveImage] = useState(false);
 
-  // Status states
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -112,6 +111,7 @@ export default function EditMenuItemModal({
       setErrorMessage(MENU_DESCRIPTION_LENGTH_ERROR);
       return;
     }
+
     try {
       submitting.current = true;
       setIsSubmitting(true);
@@ -155,266 +155,264 @@ export default function EditMenuItemModal({
   };
 
   const hasImageChanged = newImageFile !== null || removeImage;
-
   const previewSrc = safeImagePreviewSrc(imagePreview);
 
   return (
-    <Dialog open={isOpen} onOpenChange={open => { if (!open && !submitting.current) onClose(); }}>
+    <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !submitting.current) onClose(); }}>
       <DialogContent showCloseButton={false} className="sm:max-w-lg p-0 gap-0 overflow-hidden flex flex-col">
-        {/* Modal Header */}
-        <div className="p-stack-md border-b border-border-subtle flex justify-between items-center bg-surface-bright shrink-0">
+        <div className="p-4 border-b border-border flex justify-between items-center bg-card shrink-0">
           <div className="flex items-center gap-2">
-            <Tag className="w-5 h-5 text-primary" />
-            <DialogTitle className="font-headline-md text-headline-md font-bold text-on-surface">
+            <Tag className="size-4 text-foreground" aria-hidden="true" />
+            <DialogTitle className="text-base font-bold text-foreground">
               แก้ไขเมนูอาหาร
             </DialogTitle>
           </div>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
             onClick={onClose}
             aria-label="ปิดหน้าต่างแก้ไขเมนู"
             disabled={isSubmitting}
-            className="text-on-surface-variant hover:text-on-surface size-11 shrink-0 inline-flex items-center justify-center rounded cursor-pointer disabled:opacity-50"
+            className="size-11 shrink-0"
           >
-            <X className="w-5 h-5" />
-          </button>
+            <X className="size-4" aria-hidden="true" />
+          </Button>
         </div>
-        <DialogDescription className="sr-only">แก้ไขข้อมูลเมนูแล้วกดบันทึก การยกเลิกจะไม่บันทึกการแก้ไข</DialogDescription>
+        <DialogDescription className="sr-only">
+          แก้ไขข้อมูลเมนูแล้วกดบันทึก การยกเลิกจะไม่บันทึกการแก้ไข
+        </DialogDescription>
 
-        {/* Modal Body / Form */}
         <form
           onSubmit={handleSubmit}
-          className="p-stack-md space-y-stack-md min-h-0 overflow-y-auto overscroll-contain flex-1"
+          className="p-4 space-y-4 min-h-0 overflow-y-auto overscroll-contain flex-1"
         >
-          {/* Alerts */}
           {errorMessage && (
-            <div role="alert" className="p-3 bg-error-container/20 border border-error/30 text-error rounded-lg text-sm flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+            <div role="alert" className="p-3 bg-destructive/10 border border-destructive/30 text-destructive rounded-lg text-sm flex items-start gap-2">
+              <AlertCircle className="size-4 mt-0.5 shrink-0" aria-hidden="true" />
               <span>{errorMessage}</span>
             </div>
           )}
 
           {successMessage && (
-            <div role="status" className="p-3 bg-status-success/15 border border-status-success/30 text-status-success rounded-lg text-sm flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <div role="status" className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 rounded-lg text-sm flex items-center gap-2">
+              <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
               <span>{successMessage}</span>
             </div>
           )}
 
-          {/* Photo Upload & Preview Section */}
-          <fieldset disabled={isSubmitting} className="min-w-0 space-y-stack-md">
-          <div>
-            <label className="flex items-center justify-between font-label-md text-label-md text-on-surface mb-unit">
-              <span className="flex items-center gap-1">
-                <ImagePlus className="w-3.5 h-3.5 text-on-surface-variant" />
-                รูปภาพเมนู
-              </span>
-              {hasImageChanged && (
-                <button
-                  type="button"
-                  onClick={handleResetImage}
-                  className="text-xs text-on-surface-variant hover:underline flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  คืนค่ารูปเดิม
-                </button>
-              )}
-            </label>
-
-            <div className="flex items-center gap-stack-md">
-              {previewSrc ? (
-                <div className="relative w-20 h-20 rounded-lg overflow-hidden border border-border-subtle bg-surface-container shrink-0 group">
-                  <img
-                    src={previewSrc}
-                    alt="Menu item preview"
-                    className="w-full h-full object-cover"
-                  />
-                  <button
+          <fieldset disabled={isSubmitting} className="min-w-0 space-y-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs flex items-center gap-1.5">
+                  <ImagePlus className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>รูปภาพเมนู</span>
+                </Label>
+                {hasImageChanged && (
+                  <Button
                     type="button"
-                    onClick={handleRemoveImage}
-                    disabled={isSubmitting}
-                    className="absolute top-1 right-1 bg-black/60 text-white rounded-full p-1 hover:bg-black/80 transition-colors"
-                    title="ลบรูปภาพ"
+                    variant="ghost"
+                    size="xs"
+                    onClick={handleResetImage}
+                    className="h-8 gap-1 text-xs text-muted-foreground hover:text-foreground"
                   >
-                    <Trash2 className="w-3.5 h-3.5 text-red-300" />
-                  </button>
-                  {newImageFile && (
-                    <span className="absolute bottom-0 inset-x-0 bg-primary/90 text-on-primary text-[10px] text-center py-0.5 font-medium">
-                      รูปใหม่
-                    </span>
-                  )}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => !isSubmitting && fileInputRef.current?.click()}
-                  className="w-20 h-20 rounded-lg border-2 border-dashed border-border-subtle flex flex-col items-center justify-center text-on-surface-variant bg-surface hover:bg-surface-container-low transition-colors shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-50"
-                >
-                  <Upload className="w-5 h-5 mb-0.5" />
-                  <span className="text-[10px]">เลือกรูป</span>
-                </button>
-              )}
+                    <RotateCcw className="size-3" aria-hidden="true" />
+                    คืนค่ารูปเดิม
+                  </Button>
+                )}
+              </div>
 
-              <div className="flex-1">
-                <p className="text-xs text-on-surface-variant mb-2">{IMAGE_UPLOAD_HINT}</p>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept={IMAGE_ACCEPT}
-                  className="hidden"
-                  onChange={handleImageFileChange}
-                />
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1.5 text-xs font-medium border border-border-subtle rounded-lg bg-surface hover:bg-surface-container-low text-on-surface transition-colors cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>
-                    {imagePreview
-                      ? "เปลี่ยนรูปภาพใหม่"
-                      : "อัปโหลดรูปภาพจากอุปกรณ์"}
-                  </span>
-                </button>
+              <div className="flex items-center gap-4">
+                {previewSrc ? (
+                  <div className="relative size-20 rounded-lg overflow-hidden border border-border bg-muted shrink-0">
+                    <SafeImage
+                      src={previewSrc}
+                      alt="ตัวอย่างรูปเมนู"
+                      sizes="80px"
+                      fallback={<ImagePlus className="size-5 text-muted-foreground" aria-hidden="true" />}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={handleRemoveImage}
+                      disabled={isSubmitting}
+                      aria-label="ลบรูปภาพเมนู"
+                      title="ลบรูปภาพ"
+                      className="absolute top-1 right-1 size-7 rounded-full bg-black/70 text-white hover:bg-black/85 hover:text-white"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden="true" />
+                    </Button>
+                    {newImageFile && (
+                      <span className="absolute bottom-0 inset-x-0 bg-primary/90 text-primary-foreground text-[10px] text-center py-0.5 font-medium">
+                        รูปใหม่
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={isSubmitting}
+                    onClick={() => !isSubmitting && fileInputRef.current?.click()}
+                    className="size-20 rounded-lg border-2 border-dashed border-border flex flex-col items-center justify-center gap-0.5 text-muted-foreground bg-muted/40 hover:bg-muted shrink-0"
+                  >
+                    <Upload className="size-5" aria-hidden="true" />
+                    <span className="text-[10px]">เลือกรูป</span>
+                  </Button>
+                )}
+
+                <div className="flex-1 space-y-2">
+                  <p className="text-xs text-muted-foreground">{IMAGE_UPLOAD_HINT}</p>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept={IMAGE_ACCEPT}
+                    className="hidden"
+                    onChange={handleImageFileChange}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSubmitting}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="h-9 text-xs"
+                  >
+                    <Upload data-icon="inline-start" aria-hidden="true" />
+                    <span>{imagePreview ? "เปลี่ยนรูปภาพใหม่" : "อัปโหลดรูปภาพจากอุปกรณ์"}</span>
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Menu Name */}
-          <div>
-            <label htmlFor="edit-menu-name" className="flex items-center gap-1 font-label-md text-label-md text-on-surface mb-unit">
-              <Tag className="w-3.5 h-3.5 text-on-surface-variant" />
-              ชื่อเมนู <span className="text-error">*</span>
-            </label>
-            <input
-              id="edit-menu-name"
-              required
-              className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-body-md font-body-md focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none transition-shadow text-on-surface"
-              placeholder="เช่น มัทฉะลาเต้เย็น"
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </div>
-
-          {/* Category & Price */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-stack-sm">
-            <div>
-              <label htmlFor="edit-menu-category" className="flex items-center gap-1 font-label-md text-label-md text-on-surface mb-unit">
-                <Layers className="w-3.5 h-3.5 text-on-surface-variant" />
-                หมวดหมู่
-              </label>
-              <select
-                id="edit-menu-category"
-                className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-body-md font-body-md focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none transition-shadow text-on-surface cursor-pointer"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-              >
-                <option value="">ไม่ระบุหมวดหมู่</option>
-                {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="edit-menu-price" className="flex items-center gap-1 font-label-md text-label-md text-on-surface mb-unit">
-                <span className="font-bold text-xs text-on-surface-variant">
-                  ฿
-                </span>
-                ราคา (บาท) <span className="text-error">*</span>
-              </label>
-              <input
-                id="edit-menu-price"
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-menu-name" className="text-xs flex items-center gap-1.5">
+                <Tag className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>ชื่อเมนู *</span>
+              </Label>
+              <Input
+                id="edit-menu-name"
                 required
-                className="w-full h-9 px-3 rounded-lg border border-border-subtle bg-surface text-body-md font-body-md focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none transition-shadow text-on-surface"
-                placeholder="เช่น 85.00"
-                type="number"
-                step="0.01"
-                min="0"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
+                placeholder="เช่น มัทฉะลาเต้เย็น"
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className="h-9 text-xs"
               />
             </div>
-          </div>
 
-          {/* Description */}
-          <div>
-            <label htmlFor="edit-menu-description" className="flex items-center gap-1 font-label-md text-label-md text-on-surface mb-unit">
-              <FileText className="w-3.5 h-3.5 text-on-surface-variant" />
-              คำอธิบายเมนู
-            </label>
-            <textarea
-              id="edit-menu-description"
-              maxLength={MENU_DESCRIPTION_MAX_LENGTH}
-              aria-describedby="edit-menu-description-count"
-              rows={2}
-              className="w-full p-2.5 rounded-lg border border-border-subtle bg-surface text-body-md font-body-md focus:border-secondary focus:ring-2 focus:ring-secondary/20 outline-none transition-shadow text-on-surface resize-none"
-              placeholder="รายละเอียด ส่วนผสม หรือรสชาติ..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <p id="edit-menu-description-count" className="text-xs text-muted-foreground text-right">
-              {description.length.toLocaleString("th-TH")} / 1,000 ตัวอักษร
-            </p>
-          </div>
-
-          {/* Availability Toggle */}
-          <div className="pt-2 border-t border-border-subtle flex items-center justify-between">
-            <div>
-              <span className="font-label-md text-label-md text-on-surface block">
-                สถานะการจำหน่าย
-              </span>
-              <span className="text-xs text-on-surface-variant">
-                {isAvailable
-                  ? "เมนูนี้เปิดจำหน่ายและแสดงให้ลูกค้าสั่งได้"
-                  : "ระงับการสั่งชั่วคราว (สินค้าหมด)"}
-              </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-menu-category" className="text-xs flex items-center gap-1.5">
+                  <Layers className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>หมวดหมู่</span>
+                </Label>
+                <select
+                  id="edit-menu-category"
+                  className="w-full h-9 px-3 rounded-lg border border-input bg-background text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 cursor-pointer"
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                >
+                  <option value="">ไม่ระบุหมวดหมู่</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-menu-price" className="text-xs flex items-center gap-1.5">
+                  <span className="font-bold text-xs text-muted-foreground" aria-hidden="true">฿</span>
+                  <span>ราคา (บาท) *</span>
+                </Label>
+                <Input
+                  id="edit-menu-price"
+                  required
+                  placeholder="เช่น 85.00"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={price}
+                  onChange={(e) => setPrice(e.target.value)}
+                  className="h-9 text-xs"
+                />
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setIsAvailable(!isAvailable)}
-              role="switch"
-              aria-checked={isAvailable}
-              aria-label="เปิดจำหน่ายเมนู"
-              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                isAvailable ? "bg-status-success" : "bg-surface-container-high"
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                  isAvailable ? "translate-x-5" : "translate-x-0"
+
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-menu-description" className="text-xs flex items-center gap-1.5">
+                <FileText className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>คำอธิบายเมนู</span>
+              </Label>
+              <textarea
+                id="edit-menu-description"
+                maxLength={MENU_DESCRIPTION_MAX_LENGTH}
+                aria-describedby="edit-menu-description-count"
+                rows={2}
+                className="w-full p-2.5 rounded-lg border border-input bg-background text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 resize-none"
+                placeholder="รายละเอียด ส่วนผสม หรือรสชาติ..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+              <p id="edit-menu-description-count" className="text-xs text-muted-foreground text-right">
+                {description.length.toLocaleString("th-TH")} / 1,000 ตัวอักษร
+              </p>
+            </div>
+
+            <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-semibold text-foreground block">
+                  สถานะการจำหน่าย
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {isAvailable
+                    ? "เมนูนี้เปิดจำหน่ายและแสดงให้ลูกค้าสั่งได้"
+                    : "ระงับการสั่งชั่วคราว (สินค้าหมด)"}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsAvailable(!isAvailable)}
+                role="switch"
+                aria-checked={isAvailable}
+                aria-label="เปิดจำหน่ายเมนู"
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${
+                  isAvailable ? "bg-emerald-700" : "bg-muted-foreground/40"
                 }`}
-              />
-            </button>
-          </div>
-
-          {/* Footer Buttons */}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    isAvailable ? "translate-x-5" : "translate-x-0"
+                  }`}
+                />
+              </button>
+            </div>
           </fieldset>
-          <div className="flex justify-end gap-stack-sm pt-stack-sm border-t border-border-subtle shrink-0">
-            <button
+
+          <div className="flex justify-end gap-2 pt-3 border-t border-border shrink-0">
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
               disabled={isSubmitting}
               onClick={onClose}
-              className="px-stack-md h-9 rounded-lg border border-border-subtle bg-surface text-on-surface font-label-md text-label-md hover:bg-surface-container-high transition-colors cursor-pointer disabled:opacity-50"
             >
               ยกเลิก
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
+              size="sm"
               disabled={isSubmitting}
-              className="px-stack-md h-9 rounded-lg bg-primary text-on-primary font-label-md text-label-md hover:bg-primary/90 transition-colors shadow-xs cursor-pointer flex items-center gap-1.5 disabled:opacity-60"
             >
               {isSubmitting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
               ) : (
-                <Save className="w-4 h-4" />
+                <Save className="size-4" data-icon="inline-start" aria-hidden="true" />
               )}
-              {isSubmitting ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}
-            </button>
+              <span>{isSubmitting ? "กำลังบันทึก..." : "บันทึกการแก้ไข"}</span>
+            </Button>
           </div>
         </form>
       </DialogContent>

@@ -72,7 +72,7 @@ function SheetContent({
           >
             <XIcon
             />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">ปิดหน้าต่าง</span>
           </SheetPrimitive.Close>
         )}
       </SheetPrimitive.Popup>

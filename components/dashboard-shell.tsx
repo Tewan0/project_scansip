@@ -1,4 +1,3 @@
-/* eslint-disable @next/next/no-img-element */
 "use client";
 
 import { useState, useEffect } from "react";
@@ -37,6 +36,7 @@ import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { LogoutButton } from "@/components/logout-button";
+import { SafeImage } from "@/components/safe-image";
 
 const navItems = [
   { name: "แดชบอร์ด", href: "/dashboard", icon: LayoutDashboard },
@@ -63,34 +63,39 @@ export default function DashboardLayout({
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const [currentUser, setCurrentUser] = useState<{
+  const [fetchedUser, setFetchedUser] = useState<{
     name: string;
     email: string;
     avatarUrl?: string;
-  } | null>(initialUser ?? null);
+  } | null>(null);
 
   useEffect(() => {
     if (initialUser) return;
+    let cancelled = false;
     const supabase = createClient();
     supabase.auth.getUser().then(({ data }) => {
-      if (data?.user) {
-        setCurrentUser({
-          name:
-            data.user.user_metadata?.full_name ||
-            data.user.user_metadata?.name ||
-            data.user.email?.split("@")[0] ||
-            "เจ้าของร้าน",
-          email: data.user.email || "",
-          avatarUrl:
-            data.user.user_metadata?.avatar_url ||
-            data.user.user_metadata?.picture,
-        });
-      }
+      if (cancelled || !data?.user) return;
+      setFetchedUser({
+        name:
+          data.user.user_metadata?.full_name ||
+          data.user.user_metadata?.name ||
+          data.user.email?.split("@")[0] ||
+          "เจ้าของร้าน",
+        email: data.user.email || "",
+        avatarUrl:
+          data.user.user_metadata?.avatar_url ||
+          data.user.user_metadata?.picture,
+      });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [initialUser]);
 
-  const [storeName, setStoreName] = useState<string>(initialStore?.name || "แดชบอร์ดเจ้าของร้าน");
-  const [storeLogoUrl, setStoreLogoUrl] = useState<string | null>(initialStore?.logoUrl ?? null);
+  const [fetchedStore, setFetchedStore] = useState<{
+    name: string;
+    logoUrl: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (initialStore) return;
@@ -106,20 +111,27 @@ export default function DashboardLayout({
         const json = await res.json();
         if (cancelled) return;
         if (json.success && json.data?.name) {
-          setStoreName(json.data.name);
-          setStoreLogoUrl(json.data.logoUrl || null);
+          setFetchedStore({
+            name: json.data.name,
+            logoUrl: json.data.logoUrl || null,
+          });
         } else if (json.success && !json.data) {
-          // If logged-in user doesn't have a store yet, redirect to onboarding
           router.push("/onboarding");
         }
       })
       .catch((err) => {
         console.error("Failed to load store summary:", err);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [initialStore, router]);
 
-  // Determine current page title
+  // Prefer server-provided props so router.refresh() after /dashboard/settings immediately syncs.
+  const currentUser = initialUser ?? fetchedUser;
+  const storeName = initialStore?.name ?? fetchedStore?.name ?? "แดชบอร์ดเจ้าของร้าน";
+  const storeLogoUrl = initialStore ? initialStore.logoUrl : fetchedStore?.logoUrl ?? null;
+
   const currentItem = navItems.find((item) => {
     if (item.href === "/dashboard") {
       return pathname === "/dashboard";
@@ -134,7 +146,6 @@ export default function DashboardLayout({
   return (
     <SidebarProvider className={`paper-soft ${notoSerifThai.variable}`}>
       <Sidebar collapsible="icon" className="border-r border-border font-sans">
-        {/* Sidebar Header with Brand info */}
         <SidebarHeader className="border-b border-border p-3">
           <SidebarMenu>
             <SidebarMenuItem>
@@ -143,11 +154,16 @@ export default function DashboardLayout({
                 render={<Link href="/dashboard" />}
                 className="hover:bg-sidebar-accent"
               >
-                <div className="size-8 rounded-lg overflow-hidden bg-primary flex items-center justify-center text-primary-foreground shadow-2xs shrink-0">
+                <div className="relative size-8 rounded-lg overflow-hidden bg-primary flex items-center justify-center text-primary-foreground shadow-2xs shrink-0">
                   {storeLogoUrl ? (
-                    <img src={storeLogoUrl} alt={storeName} className="w-full h-full object-cover" />
+                    <SafeImage
+                      src={storeLogoUrl}
+                      alt={storeName}
+                      sizes="32px"
+                      fallback={<Coffee className="size-4" aria-hidden="true" />}
+                    />
                   ) : (
-                    <Coffee className="size-4" />
+                    <Coffee className="size-4" aria-hidden="true" />
                   )}
                 </div>
                 <div className="grid flex-1 text-left text-sm leading-tight">
@@ -159,7 +175,6 @@ export default function DashboardLayout({
           </SidebarMenu>
         </SidebarHeader>
 
-        {/* Sidebar Navigation Items */}
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel className="text-xs font-semibold text-muted-foreground">
@@ -198,23 +213,27 @@ export default function DashboardLayout({
           </SidebarGroup>
         </SidebarContent>
 
-        {/* Sidebar Footer with User info & Signout */}
         <SidebarFooter className="border-t border-border p-2">
           <SidebarMenu>
             <SidebarMenuItem>
               <div className="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-sidebar-accent transition-colors group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
                 <div className="flex items-center gap-2 min-w-0 flex-1">
-                  {currentUser?.avatarUrl ? (
-                    <img
-                      src={currentUser.avatarUrl}
-                      alt={currentUser.name}
-                      className="size-8 rounded-full border border-border object-cover shrink-0"
-                    />
-                  ) : (
-                    <div className="size-8 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                      {currentUser?.name ? currentUser.name.slice(0, 2).toUpperCase() : "OW"}
-                    </div>
-                  )}
+                  <div className="relative size-8 rounded-full border border-border overflow-hidden bg-primary/10 text-primary flex items-center justify-center font-bold text-xs shrink-0">
+                    {currentUser?.avatarUrl ? (
+                      <SafeImage
+                        src={currentUser.avatarUrl}
+                        alt={currentUser.name}
+                        sizes="32px"
+                        fallback={
+                          <span>
+                            {currentUser.name ? currentUser.name.slice(0, 2).toUpperCase() : "OW"}
+                          </span>
+                        }
+                      />
+                    ) : (
+                      <span>{currentUser?.name ? currentUser.name.slice(0, 2).toUpperCase() : "OW"}</span>
+                    )}
+                  </div>
                   <div className="grid flex-1 text-left text-xs leading-tight min-w-0 group-data-[collapsible=icon]:hidden">
                     <span className="truncate font-medium text-foreground">
                       {currentUser?.name || "เจ้าของร้าน"}
@@ -226,12 +245,14 @@ export default function DashboardLayout({
                 </div>
 
                 <LogoutButton
+                  variant="ghost"
+                  size="icon"
                   title="ออกจากระบบ"
                   aria-label="ออกจากระบบ"
                   formClassName="shrink-0"
-                  className="inline-flex size-11 items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer group-data-[collapsible=icon]:size-8"
+                  className="size-11 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
                 >
-                  <LogOut className="size-4" />
+                  <LogOut className="size-4" aria-hidden="true" />
                 </LogoutButton>
               </div>
             </SidebarMenuItem>
@@ -239,23 +260,21 @@ export default function DashboardLayout({
         </SidebarFooter>
       </Sidebar>
 
-      {/* Main Content Inset with Header & Trigger */}
-      <SidebarInset className="min-w-0 bg-background">
+      {/* SidebarInset already renders <main>; keep a single <main> landmark and avoid duplicate <h1>. */}
+      <SidebarInset id="main-content" className="min-w-0 bg-background">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 bg-background sticky top-0 z-30">
           <SidebarTrigger className="-ml-1 size-10" aria-label="เปิดหรือปิดเมนู" />
           <Separator orientation="vertical" className="mr-2 h-4" />
-          <h1 className="min-w-0 flex-1 truncate text-sm font-bold text-foreground tracking-tight">
+          <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground tracking-tight">
             {pageTitle}
-          </h1>
+          </p>
           <ThemeToggle />
         </header>
 
-        {/* Height of the header above, for full-height screens such as the frontdesk board. */}
-        <main className="flex-1 overflow-y-auto [--shell-header:3.5rem]">
+        <div className="flex-1 overflow-y-auto [--shell-header:3.5rem]">
           {children}
-        </main>
+        </div>
       </SidebarInset>
     </SidebarProvider>
   );
 }
-

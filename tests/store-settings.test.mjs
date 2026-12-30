@@ -82,6 +82,7 @@ function settingsPage(fetch, { checkSlug = async () => ({ available: true }), gl
   };
   const ui=names=>Object.fromEntries(names.map(name=>[name,name]));
   const f=fixture("owner",{react,
+    "next/navigation":{useRouter:()=>({refresh(){},push(){}})},
     "@/app/actions/owner-auth":{checkSlugAvailability:checkSlug},
     "@/components/ui/button":ui(["Button"]),"@/components/ui/badge":ui(["Badge"]),
     "@/components/ui/card":ui(["Card","CardHeader","CardTitle","CardDescription","CardContent","CardFooter"]),

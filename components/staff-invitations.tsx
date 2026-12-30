@@ -40,7 +40,7 @@ export function StaffInvitations({ email, invitations }: { email: string; invita
 
   return (
     <div className={`landing ${notoSerifThai.variable} min-h-screen`}>
-    <main className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
+    <main id="main-content" className="mx-auto w-full max-w-2xl px-4 py-8 sm:py-12">
       <div className="mb-8 flex items-center justify-between gap-4">
         <Link href="/" className="font-display inline-flex min-h-11 items-center text-xl font-bold">ScanSip</Link>
         <div className="flex items-center gap-2">
