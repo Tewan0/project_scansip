@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, count, desc, eq, ilike, inArray, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { menuItems, orders, staff, stores, tables } from "@/db/schema";
+import { billPayments, menuItems, orders, staff, stores, tables } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
 import { apiError } from "@/lib/auth";
 import { PRIVATE_HEADERS } from "@/lib/http";
@@ -77,9 +77,10 @@ export async function GET(req: Request) {
     const tableCountByStore = new Map<string, number>();
     const menuCountByStore = new Map<string, number>();
     const orderCountByStore = new Map<string, number>();
+    const billPaymentCountByStore = new Map<string, number>();
 
     if (storeIds.length > 0) {
-      const [ownerRows, tableCounts, menuCounts, orderCounts] = await Promise.all([
+      const [ownerRows, tableCounts, menuCounts, orderCounts, billPaymentCounts] = await Promise.all([
         db
           .select({ storeId: staff.storeId, email: staff.email })
           .from(staff)
@@ -99,6 +100,11 @@ export async function GET(req: Request) {
           .from(orders)
           .where(inArray(orders.storeId, storeIds))
           .groupBy(orders.storeId),
+        db
+          .select({ storeId: billPayments.storeId, count: count() })
+          .from(billPayments)
+          .where(inArray(billPayments.storeId, storeIds))
+          .groupBy(billPayments.storeId),
       ]);
 
       for (const row of ownerRows) {
@@ -107,6 +113,7 @@ export async function GET(req: Request) {
       for (const row of tableCounts) tableCountByStore.set(row.storeId, Number(row.count) || 0);
       for (const row of menuCounts) menuCountByStore.set(row.storeId, Number(row.count) || 0);
       for (const row of orderCounts) orderCountByStore.set(row.storeId, Number(row.count) || 0);
+      for (const row of billPaymentCounts) billPaymentCountByStore.set(row.storeId, Number(row.count) || 0);
     }
 
     const data = storeRows.map((store) => ({
@@ -122,6 +129,10 @@ export async function GET(req: Request) {
       maxTables: effectiveMaxTables(store),
       dailyAiLimit: effectiveDailyAiLimit(store, 100),
       contactPhone: store.contactPhone ?? null,
+      address: store.address ?? null,
+      socialUrl: store.socialUrl ?? null,
+      hasStorefrontPhoto: Boolean(store.storefrontPhotoPath),
+      hasAdminNotes: Boolean(store.adminNotes?.trim()),
       statusReason: store.statusReason ?? null,
       reviewedBy: store.reviewedBy ?? null,
       reviewedAt: store.reviewedAt ?? null,
@@ -132,6 +143,7 @@ export async function GET(req: Request) {
       tableCount: tableCountByStore.get(store.id) ?? 0,
       menuCount: menuCountByStore.get(store.id) ?? 0,
       orderCount: orderCountByStore.get(store.id) ?? 0,
+      billPaymentCount: billPaymentCountByStore.get(store.id) ?? 0,
     }));
 
     return NextResponse.json({ success: true, data, counts }, { headers: PRIVATE_HEADERS });

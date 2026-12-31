@@ -8,7 +8,7 @@ import { pruneStaleRateLimits } from "@/lib/write-rate-limit";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const BUCKETS: readonly StorageBucket[] = ["restaurant-logos", "menu-photos"];
+const BUCKETS: readonly StorageBucket[] = ["restaurant-logos", "menu-photos", "store-verifications"];
 const DEADLINE_BUDGET_MS = 50_000;
 
 function hashToken(value: string) {

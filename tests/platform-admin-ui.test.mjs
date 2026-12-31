@@ -141,6 +141,10 @@ const SAMPLE_STORES = [
     maxTables: 15,
     dailyAiLimit: 100,
     contactPhone: "081-111-1111",
+    address: "ซอยอารีย์ 1 พญาไท กรุงเทพฯ",
+    socialUrl: "https://maps.google.com/?q=PendingRoasters",
+    hasStorefrontPhoto: true,
+    hasAdminNotes: true,
     statusReason: null,
     reviewedBy: null,
     reviewedAt: null,
@@ -151,6 +155,7 @@ const SAMPLE_STORES = [
     tableCount: 4,
     menuCount: 12,
     orderCount: 0,
+    billPaymentCount: 0,
   },
   {
     id: "22222222-2222-4222-8222-222222222222",
@@ -165,6 +170,10 @@ const SAMPLE_STORES = [
     maxTables: 25,
     dailyAiLimit: 200,
     contactPhone: "LINE @activedrip",
+    address: "ทองหล่อ ซอย 13 กรุงเทพฯ",
+    socialUrl: "https://facebook.com/activedrip",
+    hasStorefrontPhoto: false,
+    hasAdminNotes: false,
     statusReason: null,
     reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     reviewedAt: "2026-06-02T10:00:00Z",
@@ -175,6 +184,7 @@ const SAMPLE_STORES = [
     tableCount: 10,
     menuCount: 28,
     orderCount: 145,
+    billPaymentCount: 64,
   },
   {
     id: "33333333-3333-4333-8333-333333333333",
@@ -189,6 +199,10 @@ const SAMPLE_STORES = [
     maxTables: 15,
     dailyAiLimit: 0,
     contactPhone: null,
+    address: null,
+    socialUrl: null,
+    hasStorefrontPhoto: false,
+    hasAdminNotes: false,
     statusReason: "ค้างชำระค่าแพ็กเกจ",
     reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     reviewedAt: "2026-06-03T10:00:00Z",
@@ -199,6 +213,7 @@ const SAMPLE_STORES = [
     tableCount: 6,
     menuCount: 9,
     orderCount: 22,
+    billPaymentCount: 10,
   },
   {
     id: "44444444-4444-4444-8444-444444444444",
@@ -213,6 +228,10 @@ const SAMPLE_STORES = [
     maxTables: 15,
     dailyAiLimit: 100,
     contactPhone: null,
+    address: null,
+    socialUrl: null,
+    hasStorefrontPhoto: false,
+    hasAdminNotes: false,
     statusReason: "ไม่พบข้อมูลร้านจริง",
     reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     reviewedAt: "2026-05-25T10:00:00Z",
@@ -223,6 +242,7 @@ const SAMPLE_STORES = [
     tableCount: 0,
     menuCount: 0,
     orderCount: 0,
+    billPaymentCount: 0,
   },
 ];
 
@@ -255,6 +275,36 @@ const SAMPLE_LOGS = [
       dailyAiLimit: 200,
     }),
     createdAt: "2026-06-02T10:05:00Z",
+  },
+  {
+    id: "log-3",
+    actorUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorEmail: "admin@scansip.app",
+    action: "admin.update_notes",
+    targetStoreId: SAMPLE_STORES[0].id,
+    targetStoreName: "Pending Roasters",
+    targetStoreSlug: "pending-roasters",
+    detail: JSON.stringify({ hasNotes: true, length: 24 }),
+    createdAt: "2026-06-04T09:30:00Z",
+  },
+  {
+    id: "log-4",
+    actorUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorEmail: "admin@scansip.app",
+    action: "admin.delete_store",
+    targetStoreId: null,
+    targetStoreName: null,
+    targetStoreSlug: null,
+    detail: JSON.stringify({
+      deletedStoreId: "55555555-5555-4555-8555-555555555555",
+      name: "Spam Bot Coffee",
+      slug: "spam-bot",
+      previousStatus: "pending_review",
+      orderCount: 0,
+      billPaymentCount: 0,
+      reason: "ร้านสแปมจากบอท",
+    }),
+    createdAt: "2026-06-04T10:00:00Z",
   },
 ];
 
@@ -506,9 +556,575 @@ test("AdminConsole supports KPI summary, store actions (approve/reject/suspend/r
     const auditText = text(tree);
     assert.match(auditText, /อนุมัติเปิดร้าน/);
     assert.match(auditText, /ปรับแพ็กเกจ \/ โควตา/);
+    assert.match(auditText, /บันทึกโน้ตแอดมิน/);
+    assert.match(auditText, /ลบร้านค้าถาวร/);
+    assert.match(auditText, /Spam Bot Coffee/);
     assert.match(auditText, /Active Drip Bar/);
     assert.match(auditText, /admin@scansip\.app/);
     assert.match(auditText, /โต๊ะสูงสุด 25/);
+  } finally {
+    slots.forEach((slot) => slot?.cleanup?.());
+  }
+});
+
+test("AdminConsole Inspector modal fetches store detail, renders storefront photo, social link, masked PromptPay, menus, and saves adminNotes", async () => {
+  const slots = [];
+  const effects = [];
+  const requests = [];
+  let cursor = 0;
+
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (value) => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
+    },
+    useRef(value) {
+      return react.useState(() => ({ current: value }))[0];
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || !deps || deps.some((dep, n) => dep !== old.deps[n])) {
+        old?.cleanup?.();
+        slots[i] = { deps };
+        effects.push(() => {
+          slots[i].cleanup = fn();
+        });
+      }
+    },
+  };
+
+  let currentAdminNotes = "โทรเช็กเบอร์ร้านแล้ว";
+  const storefrontSignedUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front.jpg?token=sig123";
+  const detailUrl = `/api/admin/stores/${SAMPLE_STORES[0].id}`;
+
+  const f = fixture(
+    "owner",
+    {
+      react,
+      "next/link": { default: "Link" },
+      "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+      "@/components/theme-toggle": ui(["ThemeToggle"]),
+      "@/components/logout-button": ui(["LogoutButton"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/ui/label": ui(["Label"]),
+      "@/components/ui/skeleton": ui(["Skeleton"]),
+    },
+    {
+      fetch: async (url, options = {}) => {
+        const method = options.method || "GET";
+        requests.push({ url, method, body: options.body ? JSON.parse(options.body) : undefined });
+        if (url === detailUrl && method === "GET") {
+          return Response.json({
+            success: true,
+            data: {
+              store: {
+                ...SAMPLE_STORES[0],
+                storefrontPhotoPath: "owner-1/front.jpg",
+                storefrontPhotoUrl: storefrontSignedUrl,
+                adminNotes: currentAdminNotes,
+                hasPromptPay: true,
+                maskedPromptPay: "081***1111",
+              },
+              counts: { tableCount: 4, menuCount: 12, orderCount: 0, billPaymentCount: 0 },
+              staff: [
+                {
+                  id: "staff-1",
+                  name: "คุณต้น เจ้าของร้าน",
+                  email: "pending@example.com",
+                  role: "owner",
+                  accepted: true,
+                  createdAt: "2026-06-04T09:00:00Z",
+                },
+                {
+                  id: "staff-2",
+                  name: "บาริสต้าเอ",
+                  email: "barista@example.com",
+                  role: "kitchen",
+                  accepted: false,
+                  createdAt: "2026-06-04T09:10:00Z",
+                },
+              ],
+              sampleMenuItems: [
+                {
+                  id: "menu-1",
+                  name: "Dirty Matcha Latte",
+                  price: "115",
+                  imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/m1.jpg",
+                  isAvailable: true,
+                  createdAt: "2026-06-04T09:05:00Z",
+                },
+                {
+                  id: "menu-2",
+                  name: "Cold Brew Yuzu",
+                  price: "95",
+                  imageUrl: null,
+                  isAvailable: false,
+                  createdAt: "2026-06-04T09:06:00Z",
+                },
+              ],
+              recentAuditLogs: [
+                {
+                  id: "alog-1",
+                  actorUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+                  actorEmail: "admin@scansip.app",
+                  action: "admin.update_notes",
+                  targetStoreId: SAMPLE_STORES[0].id,
+                  detail: JSON.stringify({ hasNotes: true, length: 19 }),
+                  createdAt: "2026-06-04T09:30:00Z",
+                },
+              ],
+            },
+          });
+        }
+        if (url === detailUrl && method === "PATCH") {
+          const body = JSON.parse(options.body);
+          if (body.action === "update_notes") {
+            currentAdminNotes = body.notes?.trim() || null;
+            return Response.json({
+              success: true,
+              data: { id: SAMPLE_STORES[0].id, adminNotes: currentAdminNotes },
+            });
+          }
+          return Response.json({ success: true, data: { id: SAMPLE_STORES[0].id } });
+        }
+        if (url.startsWith("/api/admin/stores")) {
+          return Response.json({ success: true, data: SAMPLE_STORES, counts: SAMPLE_COUNTS });
+        }
+        throw new Error("Unexpected fetch: " + method + " " + url);
+      },
+    }
+  );
+
+  const { AdminConsole } = f.load("components/admin-console.tsx");
+  const render = () => {
+    cursor = 0;
+    return AdminConsole({
+      adminEmail: "admin@scansip.app",
+      adminRole: "super_admin",
+      ownStoreHome: null,
+      initialStores: SAMPLE_STORES,
+      initialCounts: SAMPLE_COUNTS,
+    });
+  };
+  const flush = async () => {
+    effects.splice(0).forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    return render();
+  };
+
+  try {
+    let tree = render();
+    // Card indicators visible on store cards
+    const cardText = text(tree);
+    assert.match(cardText, /มีรูปหน้าร้าน/);
+    assert.match(cardText, /มีลิงก์เพจ\/แผนที่/);
+    assert.match(cardText, /มีโน้ตแอดมิน/);
+    assert.match(cardText, /64 บิลชำระ/);
+
+    // Click "ตรวจสอบรายละเอียด" on first store
+    const inspectBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "ตรวจสอบรายละเอียด");
+    assert.ok(inspectBtn);
+    inspectBtn.props.onClick();
+    render();
+    tree = await flush();
+
+    assert.ok(requests.some((r) => r.method === "GET" && r.url === detailUrl));
+
+    const openDialog = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    assert.ok(openDialog, "Inspector dialog should be open");
+    const inspectorText = text(openDialog);
+    for (const expected of [
+      "ข้อมูลยืนยันตัวตนร้าน",
+      "เปิดรูปเต็ม",
+      "https://maps.google.com/?q=PendingRoasters",
+      "ซอยอารีย์ 1 พญาไท กรุงเทพฯ",
+      "081***1111",
+      "Dirty Matcha Latte",
+      "Cold Brew Yuzu",
+      "พร้อมขาย",
+      "หมดชั่วคราว",
+      "คุณต้น เจ้าของร้าน",
+      "บาริสต้าเอ",
+      "รอรับคำเชิญ",
+      "บันทึกโน้ตแอดมิน",
+    ]) {
+      assert.ok(inspectorText.includes(expected), `Inspector should display "${expected}"`);
+    }
+
+    const storefrontImg = nodes(openDialog).find(
+      (n) => n.type === "img" && n.props.src === storefrontSignedUrl
+    );
+    assert.ok(storefrontImg, "Storefront signed preview <img> should render");
+    const fullImgLink = nodes(openDialog).find(
+      (n) => n.type === "a" && n.props.href === storefrontSignedUrl && n.props.target === "_blank"
+    );
+    assert.ok(fullImgLink, "Full storefront image external link should render");
+    const socialLink = nodes(openDialog).find(
+      (n) => n.type === "a" && n.props.href === "https://maps.google.com/?q=PendingRoasters" && n.props.target === "_blank"
+    );
+    assert.ok(socialLink, "Social external https:// link should render");
+
+    // Edit admin notes and save via PATCH update_notes
+    const notesTextarea = nodes(openDialog).find((n) => n.props.id === "admin-inspector-notes");
+    assert.ok(notesTextarea);
+    assert.equal(notesTextarea.props.value, "โทรเช็กเบอร์ร้านแล้ว");
+    notesTextarea.props.onChange({ target: { value: "ตรวจหน้าร้านจริงผ่านแล้ว พร้อมอนุมัติ" } });
+    tree = render();
+    const saveNotesBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "บันทึกโน้ต");
+    assert.ok(saveNotesBtn);
+    await saveNotesBtn.props.onClick();
+    tree = await flush();
+
+    const patchReq = requests.find((r) => r.method === "PATCH" && r.url === detailUrl);
+    assert.deepEqual(patchReq, {
+      url: detailUrl,
+      method: "PATCH",
+      body: { action: "update_notes", notes: "ตรวจหน้าร้านจริงผ่านแล้ว พร้อมอนุมัติ" },
+    });
+    assert.match(text(tree), /บันทึกโน้ตภายในแอดมินเรียบร้อยแล้ว/);
+  } finally {
+    slots.forEach((slot) => slot?.cleanup?.());
+  }
+});
+
+test("AdminConsole Safe Hard-Delete dialog blocks active stores with orders/payments and requires reason + exact slug match", async () => {
+  const slots = [];
+  const effects = [];
+  const deleteCalls = [];
+  let cursor = 0;
+
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (value) => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
+    },
+    useRef(value) {
+      return react.useState(() => ({ current: value }))[0];
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || !deps || deps.some((dep, n) => dep !== old.deps[n])) {
+        old?.cleanup?.();
+        slots[i] = { deps };
+        effects.push(() => {
+          slots[i].cleanup = fn();
+        });
+      }
+    },
+  };
+
+  let remainingStores = [...SAMPLE_STORES];
+  const f = fixture(
+    "owner",
+    {
+      react,
+      "next/link": { default: "Link" },
+      "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+      "@/components/theme-toggle": ui(["ThemeToggle"]),
+      "@/components/logout-button": ui(["LogoutButton"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/ui/label": ui(["Label"]),
+      "@/components/ui/skeleton": ui(["Skeleton"]),
+    },
+    {
+      fetch: async (url, options = {}) => {
+        const method = options.method || "GET";
+        if (method === "DELETE") {
+          const body = JSON.parse(options.body);
+          deleteCalls.push({ url, body });
+          remainingStores = remainingStores.filter((s) => `/api/admin/stores/${s.id}` !== url);
+          return Response.json({
+            success: true,
+            data: {
+              deletedStoreId: SAMPLE_STORES[0].id,
+              name: SAMPLE_STORES[0].name,
+              slug: SAMPLE_STORES[0].slug,
+              orderCount: 0,
+              billPaymentCount: 0,
+              storageRemovedCount: 3,
+              storageCleanupFailed: true,
+            },
+          });
+        }
+        if (url.startsWith("/api/admin/stores")) {
+          return Response.json({
+            success: true,
+            data: remainingStores,
+            counts: { ...SAMPLE_COUNTS, all: remainingStores.length, pending_review: 0 },
+          });
+        }
+        if (url.startsWith("/api/admin/audit-logs")) {
+          return Response.json({ success: true, data: SAMPLE_LOGS });
+        }
+        throw new Error("Unexpected fetch: " + method + " " + url);
+      },
+    }
+  );
+
+  const { AdminConsole } = f.load("components/admin-console.tsx");
+  const render = () => {
+    cursor = 0;
+    return AdminConsole({
+      adminEmail: "admin@scansip.app",
+      adminRole: "super_admin",
+      ownStoreHome: null,
+      initialStores: SAMPLE_STORES,
+      initialCounts: SAMPLE_COUNTS,
+    });
+  };
+  const flush = async () => {
+    effects.splice(0).forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    return render();
+  };
+
+  try {
+    let tree = render();
+    const deleteBtns = nodes(tree).filter((n) => n.type === "Button" && text(n) === "ลบร้านถาวร");
+    assert.equal(deleteBtns.length, 4);
+
+    // 1. Active store with orders/payments (index 1: Active Drip Bar) -> guardrail blocks delete
+    deleteBtns[1].props.onClick();
+    tree = render();
+    let openDialog = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    assert.ok(openDialog);
+    assert.match(text(openDialog), /ร้านนี้มีประวัติออเดอร์\/การรับเงินแล้ว กรุณากด “ระงับชั่วคราว” ก่อนจึงจะลบถาวรได้/);
+    assert.match(text(openDialog), /145 ออเดอร์/);
+    assert.match(text(openDialog), /64 บิลชำระ/);
+    let confirmBtn = nodes(openDialog).find((n) => n.type === "Button" && text(n) === "ยืนยันลบร้านถาวร");
+    assert.equal(confirmBtn.props.disabled, true, "Confirm delete must be disabled when store needs suspend first");
+    // Close dialog via Cancel
+    nodes(openDialog).find((n) => n.type === "Button" && text(n) === "ยกเลิก").props.onClick();
+    tree = render();
+
+    // 2. Zero-order pending store (index 0: Pending Roasters) -> requires reason + exact slug match
+    nodes(tree).filter((n) => n.type === "Button" && text(n) === "ลบร้านถาวร")[0].props.onClick();
+    tree = render();
+    openDialog = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    assert.ok(openDialog);
+    assert.doesNotMatch(text(openDialog), /กรุณากด “ระงับชั่วคราว” ก่อน/);
+    confirmBtn = nodes(openDialog).find((n) => n.type === "Button" && text(n) === "ยืนยันลบร้านถาวร");
+    assert.equal(confirmBtn.props.disabled, true);
+
+    // Type reason + mismatched slug -> still disabled
+    nodes(openDialog).find((n) => n.props.id === "admin-delete-reason").props.onChange({ target: { value: "ร้านทดสอบซ้ำซ้อน" } });
+    nodes(openDialog).find((n) => n.props.id === "admin-delete-confirm-slug").props.onChange({ target: { value: "wrong-slug" } });
+    tree = render();
+    openDialog = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    assert.equal(nodes(openDialog).find((n) => n.type === "Button" && text(n) === "ยืนยันลบร้านถาวร").props.disabled, true);
+
+    // Type exact slug -> enabled and submits DELETE
+    nodes(openDialog).find((n) => n.props.id === "admin-delete-confirm-slug").props.onChange({ target: { value: "pending-roasters" } });
+    tree = render();
+    openDialog = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    assert.equal(nodes(openDialog).find((n) => n.type === "Button" && text(n) === "ยืนยันลบร้านถาวร").props.disabled, false);
+
+    await nodes(openDialog).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    tree = await flush();
+
+    assert.deepEqual(deleteCalls, [
+      {
+        url: `/api/admin/stores/${SAMPLE_STORES[0].id}`,
+        body: { reason: "ร้านทดสอบซ้ำซ้อน", confirmSlug: "pending-roasters" },
+      },
+    ]);
+    const finalContent = text(tree);
+    assert.match(finalContent, /ลบไฟล์รูปภาพใน Storage 3 ไฟล์/);
+    assert.match(finalContent, /ลบไฟล์รูปภาพบางส่วนใน Storage ไม่สำเร็จ/);
+    assert.equal(nodes(tree).some((n) => n.type === "Dialog" && n.props.open === true), false, "Delete dialog should close after success");
+  } finally {
+    slots.forEach((slot) => slot?.cleanup?.());
+  }
+});
+
+test("OwnerOnboardingPage renders onboarding-address, onboarding-social-url, and private storefront upload section", () => {
+  const env = fixture("owner", {
+    "next/navigation": { useRouter: () => ({ push() {}, replace() {}, refresh() {} }) },
+    "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+    "@/app/actions/owner-auth": {
+      checkSlugAvailability: async () => ({ available: true }),
+      createStoreOnboarding: async () => ({ success: true, redirectUrl: "/dashboard" }),
+    },
+    "@/utils/supabase/client": {
+      createClient: () => ({ auth: { getUser: async () => ({ data: { user: { email: "owner@example.com" } } }) } }),
+    },
+  });
+  const OwnerOnboardingPage = env.load("app/owner/onboarding/page.tsx").default;
+  const html = renderToStaticMarkup(React.createElement(OwnerOnboardingPage));
+  assert.match(html, /id="onboarding-address"/);
+  assert.match(html, /maxlength="300"/i);
+  assert.match(html, /id="onboarding-social-url"/);
+  assert.match(html, /type="url"/);
+  assert.match(html, /ต้องขึ้นต้นด้วย https:\/\//);
+  assert.match(html, /รูปหน้าร้านจริง \/ เคาน์เตอร์บาร์ \(ส่วนตัว\)/);
+  assert.match(html, /เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบเพื่อตรวจสอบตัวตน ไม่เผยแพร่บนหน้าสาธารณะ/);
+});
+
+test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath without premature DELETE, and submits updated verification fields", async () => {
+  const slots = [];
+  const effects = [];
+  let cursor = 0;
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (value) => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
+    },
+    useRef(value) {
+      return react.useState(() => ({ current: value }))[0];
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || deps.some((dep, n) => dep !== old.deps[n])) {
+        old?.cleanup?.();
+        slots[i] = { deps };
+        effects.push(() => {
+          slots[i].cleanup = fn();
+        });
+      }
+    },
+  };
+
+  const calls = [];
+  const signedInitialUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/old.jpg?token=t1";
+  const signedNewUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/new.jpg?token=t2";
+
+  const f = fixture(
+    "owner",
+    {
+      react,
+      "next/navigation": { useRouter: () => ({ refresh() {}, push() {} }) },
+      "@/app/actions/owner-auth": { checkSlugAvailability: async () => ({ available: true }) },
+      "@/components/table-count-settings": ui(["TableCountSettings"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardDescription", "CardContent", "CardFooter"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/ui/label": ui(["Label"]),
+      "@/components/ui/skeleton": ui(["Skeleton"]),
+      "@/components/ui/avatar": ui(["Avatar", "AvatarImage", "AvatarFallback"]),
+    },
+    {
+      fetch: async (url, options = {}) => {
+        const method = options.method || "GET";
+        calls.push({ url, method, body: options.body });
+        if (url === "/api/store" && method === "GET") {
+          return Response.json({
+            success: true,
+            data: {
+              name: "Cafe Verify",
+              slug: "cafe-verify",
+              logoUrl: "https://example.supabase.co/storage/v1/object/public/restaurant-logos/owner/logo.png",
+              openingTime: "08:00",
+              closingTime: "18:00",
+              currency: "THB",
+              address: "ซอยอารีย์ 1",
+              socialUrl: "https://maps.google.com/?q=ari",
+              storefrontPhotoPath: "owner/old.jpg",
+              storefrontPhotoUrl: signedInitialUrl,
+            },
+          });
+        }
+        if (url === "/api/upload" && method === "POST") {
+          assert.equal(options.body.get("bucket"), "store-verifications");
+          return Response.json(
+            { success: true, path: "owner/new.jpg", signedUrl: signedNewUrl, url: signedNewUrl },
+            { status: 201 }
+          );
+        }
+        if (url === "/api/store" && method === "PUT") {
+          const parsed = JSON.parse(options.body);
+          return Response.json({
+            success: true,
+            data: {
+              ...parsed,
+              storefrontPhotoUrl: parsed.storefrontPhotoPath ? signedNewUrl : null,
+            },
+          });
+        }
+        throw new Error("Unexpected fetch: " + method + " " + url);
+      },
+    }
+  );
+
+  const SettingsPage = f.load("app/dashboard/settings/page.tsx").default;
+  const render = () => {
+    cursor = 0;
+    return SettingsPage();
+  };
+
+  try {
+    render();
+    effects.splice(0).forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    let tree = render();
+
+    // Verify loaded values & initial preview
+    assert.equal(nodes(tree).find((n) => n.props.id === "store-address").props.value, "ซอยอารีย์ 1");
+    assert.equal(nodes(tree).find((n) => n.props.id === "store-social-url").props.value, "https://maps.google.com/?q=ari");
+    assert.ok(nodes(tree).some((n) => n.type === "img" && n.props.src === signedInitialUrl));
+
+    // Edit address and socialUrl
+    nodes(tree).find((n) => n.props.id === "store-address").props.onChange({ target: { value: "ซอยอารีย์ 2 กรุงเทพฯ" } });
+    nodes(tree).find((n) => n.props.id === "store-social-url").props.onChange({ target: { value: "https://facebook.com/cafeverify" } });
+    tree = render();
+
+    // Upload new storefront photo via file input (second file input after logo)
+    const fileInputs = nodes(tree).filter((n) => n.type === "input" && n.props.type === "file");
+    assert.equal(fileInputs.length, 2);
+    const mockFile = new File([new Uint8Array([1, 2, 3])], "front.jpg", { type: "image/jpeg" });
+    await fileInputs[1].props.onChange({ target: { files: [mockFile], value: "front.jpg" } });
+    tree = render();
+    assert.ok(nodes(tree).some((n) => n.type === "img" && n.props.src === signedNewUrl));
+
+    // Submit form -> sends updated address, socialUrl, storefrontPhotoPath
+    await nodes(tree).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    tree = render();
+    const putCall1 = calls.find((c) => c.url === "/api/store" && c.method === "PUT");
+    assert.ok(putCall1);
+    const putBody1 = JSON.parse(putCall1.body);
+    assert.equal(putBody1.address, "ซอยอารีย์ 2 กรุงเทพฯ");
+    assert.equal(putBody1.socialUrl, "https://facebook.com/cafeverify");
+    assert.equal(putBody1.storefrontPhotoPath, "owner/new.jpg");
+
+    // Removing storefront photo makes NO DELETE /api/upload request, and saving sends storefrontPhotoPath: null
+    const removeStorefrontBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "ลบรูปหน้าร้าน");
+    assert.ok(removeStorefrontBtn);
+    removeStorefrontBtn.props.onClick();
+    assert.equal(calls.some((c) => c.method === "DELETE"), false, "Removing storefront photo must not call DELETE /api/upload before save");
+    tree = render();
+    await nodes(tree).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    const putCalls = calls.filter((c) => c.url === "/api/store" && c.method === "PUT");
+    assert.equal(putCalls.length, 2);
+    assert.equal(JSON.parse(putCalls[1].body).storefrontPhotoPath, null);
   } finally {
     slots.forEach((slot) => slot?.cleanup?.());
   }
@@ -620,6 +1236,11 @@ test("Onboarding, Settings UI additions and docs/platform-admin-guide.md are in 
   const onboarding = read("app/owner/onboarding/page.tsx");
   assert.match(onboarding, /htmlFor="onboarding-contact-phone"/);
   assert.match(onboarding, /id="onboarding-contact-phone"/);
+  assert.match(onboarding, /htmlFor="onboarding-address"/);
+  assert.match(onboarding, /id="onboarding-address"/);
+  assert.match(onboarding, /htmlFor="onboarding-social-url"/);
+  assert.match(onboarding, /id="onboarding-social-url"/);
+  assert.match(onboarding, /store-verifications/);
   assert.match(onboarding, /maxLength=\{40\}/);
   assert.match(onboarding, /<TurnstileWidget/);
   assert.match(onboarding, /หลังสร้างร้าน คุณสามารถเตรียมเมนูและตั้งค่าร้านได้ทันที/);
@@ -627,6 +1248,11 @@ test("Onboarding, Settings UI additions and docs/platform-admin-guide.md are in 
   const settings = read("app/dashboard/settings/page.tsx");
   assert.match(settings, /htmlFor="contact-phone"/);
   assert.match(settings, /id="contact-phone"/);
+  assert.match(settings, /htmlFor="store-address"/);
+  assert.match(settings, /id="store-address"/);
+  assert.match(settings, /htmlFor="store-social-url"/);
+  assert.match(settings, /id="store-social-url"/);
+  assert.match(settings, /store-verifications/);
   assert.match(settings, /สถานะร้านและโควตาแพ็กเกจ/);
 
   const guidePath = path.join(root, "docs/platform-admin-guide.md");
@@ -639,6 +1265,11 @@ test("Onboarding, Settings UI additions and docs/platform-admin-guide.md are in 
     "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
     "TURNSTILE_SECRET_KEY",
     "ADMIN_NOTIFY_WEBHOOK_URL",
+    "store-verifications",
+    "0018_store_verification_and_admin_notes.sql",
+    "adminNotes",
+    "admin.update_notes",
+    "admin.delete_store",
   ]) {
     assert.ok(guide.includes(token), `docs/platform-admin-guide.md should document ${token}`);
   }

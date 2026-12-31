@@ -27,7 +27,8 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "status", "kind", "paymentStatus", "totalAmount", "createdAt", "updatedAt", "slug", "logoUrl",
     "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl",
     "price", "isAvailable", "requestKey", "categoryId", "lastUsedAt", "windowKey", "count",
-    "plan", "maxTables", "dailyAiLimit", "contactPhone", "statusReason", "reviewedBy", "reviewedAt",
+    "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "adminNotes",
+    "statusReason", "reviewedBy", "reviewedAt",
     "subscriptionEndsAt", "disabledAt", "actorUserId", "actorEmail", "action", "targetStoreId", "detail",
   ];
   const schema = Object.fromEntries(tableNames.map((name) => [name, Object.fromEntries([
@@ -174,7 +175,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
             ...(table.tableName === "serviceRequests" ? { status: "pending", createdAt: new Date(), resolvedAt: null } : {}),
             ...(table.tableName === "orderItems" ? { status: "pending" } : {}),
             ...(table.tableName === "orders" ? { status: "pending", paymentStatus: "unpaid", servingRequired: false, deliveredAt: null } : {}),
-            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Date(), updatedAt: new Date() } : {}),
+            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Date(), updatedAt: new Date() } : {}),
             ...(table.tableName === "platformAdmins" ? { role: "super_admin", disabledAt: null, createdAt: new Date() } : {}),
             ...(table.tableName === "platformAuditLogs" ? { detail: null, targetStoreId: null, createdAt: new Date() } : {}),
             ...row,
@@ -202,6 +203,27 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     };
   }
   const db = database(state), cache = new Map();
+  const normalizedOverrides = { ...overrides };
+  if (normalizedOverrides["@/utils/supabase/storage-io"]) {
+    normalizedOverrides["@/utils/supabase/storage-io"] = {
+      uploadPrivateStorageFile: async (_bucket, filePath) => filePath,
+      createSignedStorageUrl: async (bucket, filePath) =>
+        `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?token=mock`,
+      ...normalizedOverrides["@/utils/supabase/storage-io"],
+    };
+  }
+  if (normalizedOverrides["@/utils/supabase/storage"]) {
+    normalizedOverrides["@/utils/supabase/storage"] = {
+      uploadPrivateStorageFile: async (_bucket, filePath) => filePath,
+      createSignedStorageUrl: async (bucket, filePath) =>
+        `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?token=mock`,
+      validatePrivateStoragePath: (value) => (value ? String(value) : null),
+      deletePrivateStorageFile: async () => true,
+      isValidPrivateStoragePath: (filePath, ownerId) =>
+        typeof filePath === "string" && filePath.startsWith(`${ownerId}/`),
+      ...normalizedOverrides["@/utils/supabase/storage"],
+    };
+  }
   const dependencies = {
     "server-only": {}, "@/db": { db }, "@/db/schema": schema, "drizzle-orm": orm,
     // next/font only runs inside Next.js; pages importing app/fonts/* get a stand-in class name.
@@ -209,7 +231,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "next/cache": { revalidatePath() {} },
     "@/utils/supabase/server": { createClient: async () => ({ auth: { getUser: async () => ({ data: { user: context.user }, error: null }) } }) },
     "@/utils/supabase/admin": { createAdminClient() { throw new Error("Unexpected storage access in permission test"); } },
-    ...overrides,
+    ...normalizedOverrides,
   };
   function load(file) {
     if (!fs.existsSync(path.join(root, file)) && file.endsWith(".ts") && fs.existsSync(path.join(root, file + "x"))) file += "x";

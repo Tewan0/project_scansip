@@ -11,6 +11,8 @@ export function validateStoreSettings(input: unknown) {
     slug?: string;
     promptPayNumber?: string | null;
     contactPhone?: string | null;
+    address?: string | null;
+    socialUrl?: string | null;
     openingTime?: string;
     closingTime?: string;
     currency?: string;
@@ -61,6 +63,47 @@ export function validateStoreSettings(input: unknown) {
       values.contactPhone = trimmed || null;
     }
   }
+  if (body.address !== undefined) {
+    if (body.address === null || body.address === "") {
+      values.address = null;
+    } else {
+      if (typeof body.address !== "string" || body.address.length > 600) {
+        throw new AccessError("ที่อยู่ร้านต้องยาวไม่เกิน 300 ตัวอักษร", 400);
+      }
+      const trimmed = body.address.trim();
+      if (trimmed.length > 300) {
+        throw new AccessError("ที่อยู่ร้านต้องยาวไม่เกิน 300 ตัวอักษร", 400);
+      }
+      values.address = trimmed || null;
+    }
+  }
+  if (body.socialUrl !== undefined) {
+    if (body.socialUrl === null || body.socialUrl === "") {
+      values.socialUrl = null;
+    } else {
+      if (typeof body.socialUrl !== "string" || body.socialUrl.length > 600) {
+        throw new AccessError("ลิงก์เพจร้านหรือแผนที่ต้องขึ้นต้นด้วย https://", 400);
+      }
+      const trimmed = body.socialUrl.trim();
+      if (!trimmed) {
+        values.socialUrl = null;
+      } else {
+        if (trimmed.length > 300) {
+          throw new AccessError("ลิงก์เพจร้านหรือแผนที่ต้องยาวไม่เกิน 300 ตัวอักษร", 400);
+        }
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmed);
+        } catch {
+          throw new AccessError("ลิงก์เพจร้านหรือแผนที่ต้องขึ้นต้นด้วย https://", 400);
+        }
+        if (parsed.protocol !== "https:" || !parsed.hostname) {
+          throw new AccessError("ลิงก์เพจร้านหรือแผนที่ต้องขึ้นต้นด้วย https://", 400);
+        }
+        values.socialUrl = trimmed;
+      }
+    }
+  }
   if (body.currency !== undefined) {
     if (body.currency !== "THB") throw new AccessError("ระบบรองรับสกุลเงินบาท (THB) เท่านั้น", 400);
     values.currency = "THB";
@@ -76,6 +119,8 @@ export function validateStoreOnboarding(input: unknown) {
     name: body.name ?? "",
     promptPayNumber: body.promptpayNumber,
     contactPhone: body.contactPhone,
+    address: body.address,
+    socialUrl: body.socialUrl,
     openingTime: body.openingTime === undefined ? "08:00" : body.openingTime,
     closingTime: body.closingTime === undefined ? "18:00" : body.closingTime,
   });
@@ -91,8 +136,11 @@ export function validateStoreOnboarding(input: unknown) {
     slug,
     promptPayNumber: fields.promptPayNumber ?? null,
     contactPhone: fields.contactPhone ?? null,
+    address: fields.address ?? null,
+    socialUrl: fields.socialUrl ?? null,
     openingTime: fields.openingTime!,
     closingTime: fields.closingTime!,
     logoUrl: body.logoUrl,
+    storefrontPhotoPath: body.storefrontPhotoPath,
   };
 }

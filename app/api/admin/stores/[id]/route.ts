@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { platformAuditLogs, stores } from "@/db/schema";
+import {
+  billPayments,
+  chatRateLimits,
+  menuItems,
+  orders,
+  platformAuditLogs,
+  staff,
+  stores,
+  tables,
+} from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
-import { apiError, pgErrorCode } from "@/lib/auth";
+import { apiError, pgErrorCode, safeErrorMeta } from "@/lib/auth";
 import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { requirePlatformAdmin } from "@/lib/platform-admin";
@@ -12,12 +21,32 @@ import { assertSameOrigin } from "@/lib/request-origin";
 import { ownerStoreView } from "@/lib/services/store";
 import {
   buildRejectedSlug,
+  effectiveDailyAiLimit,
+  effectiveMaxTables,
   effectiveStoreStatus,
   type StorePlan,
 } from "@/lib/store-governance";
+import {
+  CATEGORY_WRITE_LIMITS,
+  ORDER_LIMITS,
+  STAFF_WRITE_LIMITS,
+} from "@/lib/write-rate-limit";
+import {
+  createSignedStorageUrl,
+  extractStoragePath,
+  isValidPrivateStoragePath,
+  removeStoragePaths,
+  type StorageBucket,
+} from "@/utils/supabase/storage";
 
 type Params = { params: Promise<{ id: string }> };
-type AdminStoreAction = "approve" | "reject" | "suspend" | "reactivate" | "update_quota";
+type AdminStoreAction =
+  | "approve"
+  | "reject"
+  | "suspend"
+  | "reactivate"
+  | "update_quota"
+  | "update_notes";
 
 const VALID_ACTIONS = new Set<AdminStoreAction>([
   "approve",
@@ -25,6 +54,7 @@ const VALID_ACTIONS = new Set<AdminStoreAction>([
   "suspend",
   "reactivate",
   "update_quota",
+  "update_notes",
 ]);
 const VALID_PLANS = new Set<StorePlan>(["free", "starter", "pro"]);
 const ISO_TIMESTAMP_RE =
@@ -54,6 +84,160 @@ function parseSubscriptionEndsAt(raw: unknown): Date | null | undefined {
   return parsed;
 }
 
+function parseAdminNotes(raw: unknown): string | null {
+  if (raw === null || raw === "") return null;
+  if (typeof raw !== "string") {
+    throw new AccessError("บันทึกผู้ดูแลต้องเป็นข้อความไม่เกิน 2,000 ตัวอักษร", 400);
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length > 2000) {
+    throw new AccessError("บันทึกผู้ดูแลต้องยาวไม่เกิน 2,000 ตัวอักษร", 400);
+  }
+  return trimmed || null;
+}
+
+function maskPromptPay(raw: string | null | undefined): string | null {
+  const clean = raw?.trim();
+  if (!clean) return null;
+  if (clean.length <= 7) {
+    return `${clean.slice(0, 2)}${"*".repeat(Math.max(1, clean.length - 4))}${clean.slice(-2)}`;
+  }
+  return `${clean.slice(0, 3)}${"*".repeat(clean.length - 7)}${clean.slice(-4)}`;
+}
+
+export async function GET(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/admin/stores/[id]");
+  try {
+    await requirePlatformAdmin();
+    const { id } = await params;
+    if (!UUID_RE.test(id)) {
+      throw new AccessError("รหัสร้านค้าไม่ถูกต้อง", 400);
+    }
+
+    const [store] = await db.select().from(stores).where(eq(stores.id, id)).limit(1);
+    if (!store) {
+      throw new AccessError("ไม่พบร้านค้า", 404);
+    }
+
+    const [
+      staffRows,
+      sampleMenuItems,
+      tableCount,
+      menuCount,
+      orderCount,
+      billPaymentCount,
+      recentAuditLogs,
+      storefrontPhotoUrl,
+    ] = await Promise.all([
+      db
+        .select({
+          id: staff.id,
+          name: staff.name,
+          email: staff.email,
+          role: staff.role,
+          userId: staff.userId,
+          createdAt: staff.createdAt,
+        })
+        .from(staff)
+        .where(eq(staff.storeId, store.id))
+        .orderBy(asc(staff.createdAt)),
+      db
+        .select({
+          id: menuItems.id,
+          name: menuItems.name,
+          price: menuItems.price,
+          imageUrl: menuItems.imageUrl,
+          isAvailable: menuItems.isAvailable,
+          createdAt: menuItems.createdAt,
+        })
+        .from(menuItems)
+        .where(eq(menuItems.storeId, store.id))
+        .orderBy(desc(menuItems.createdAt))
+        .limit(20),
+      db.$count(tables, eq(tables.storeId, store.id)),
+      db.$count(menuItems, eq(menuItems.storeId, store.id)),
+      db.$count(orders, eq(orders.storeId, store.id)),
+      db.$count(billPayments, eq(billPayments.storeId, store.id)),
+      db
+        .select({
+          id: platformAuditLogs.id,
+          actorUserId: platformAuditLogs.actorUserId,
+          actorEmail: platformAuditLogs.actorEmail,
+          action: platformAuditLogs.action,
+          targetStoreId: platformAuditLogs.targetStoreId,
+          detail: platformAuditLogs.detail,
+          createdAt: platformAuditLogs.createdAt,
+        })
+        .from(platformAuditLogs)
+        .where(eq(platformAuditLogs.targetStoreId, store.id))
+        .orderBy(desc(platformAuditLogs.createdAt))
+        .limit(20),
+      store.storefrontPhotoPath
+        ? createSignedStorageUrl("store-verifications", store.storefrontPhotoPath, 300)
+        : Promise.resolve(null),
+    ]);
+
+    const ownerEmail = staffRows.find((member) => member.role === "owner")?.email ?? null;
+    const maskedPromptPay = maskPromptPay(store.promptPayNumber);
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          store: {
+            id: store.id,
+            name: store.name,
+            slug: store.slug,
+            logoUrl: store.logoUrl,
+            openingTime: store.openingTime,
+            closingTime: store.closingTime,
+            currency: store.currency,
+            status: effectiveStoreStatus(store),
+            plan: store.plan ?? "free",
+            maxTables: effectiveMaxTables(store),
+            dailyAiLimit: effectiveDailyAiLimit(store, 100),
+            contactPhone: store.contactPhone ?? null,
+            address: store.address ?? null,
+            socialUrl: store.socialUrl ?? null,
+            storefrontPhotoPath: store.storefrontPhotoPath ?? null,
+            storefrontPhotoUrl,
+            hasStorefrontPhoto: Boolean(store.storefrontPhotoPath),
+            adminNotes: store.adminNotes ?? null,
+            statusReason: store.statusReason ?? null,
+            reviewedBy: store.reviewedBy ?? null,
+            reviewedAt: store.reviewedAt ?? null,
+            subscriptionEndsAt: store.subscriptionEndsAt ?? null,
+            createdAt: store.createdAt,
+            updatedAt: store.updatedAt,
+            ownerEmail,
+            hasPromptPay: Boolean(store.promptPayNumber?.trim()),
+            maskedPromptPay,
+          },
+          counts: {
+            tableCount,
+            menuCount,
+            orderCount,
+            billPaymentCount,
+          },
+          staff: staffRows.map((member) => ({
+            id: member.id,
+            name: member.name,
+            email: member.email,
+            role: member.role,
+            accepted: Boolean(member.userId),
+            createdAt: member.createdAt,
+          })),
+          sampleMenuItems,
+          recentAuditLogs,
+        },
+      },
+      { headers: PRIVATE_HEADERS }
+    );
+  } catch (error) {
+    return apiError(error, ctx);
+  }
+}
+
 export async function PATCH(req: Request, { params }: Params) {
   const ctx = createRequestContext(req, "/api/admin/stores/[id]");
   try {
@@ -75,12 +259,15 @@ export async function PATCH(req: Request, { params }: Params) {
     const action = payload.action as AdminStoreAction;
 
     let reason: string | undefined;
+    let notesUpdate: string | null | undefined;
     let quotaUpdate:
       | { plan: StorePlan; maxTables: number; dailyAiLimit: number; subscriptionEndsAt: Date | null | undefined }
       | undefined;
 
     if (action === "reject" || action === "suspend") {
       reason = parseRequiredReason(payload.reason);
+    } else if (action === "update_notes") {
+      notesUpdate = parseAdminNotes(payload.notes);
     } else if (action === "update_quota") {
       if (typeof payload.plan !== "string" || !VALID_PLANS.has(payload.plan as StorePlan)) {
         throw new AccessError("แพ็กเกจร้านค้าไม่ถูกต้อง (free, starter หรือ pro)", 400);
@@ -162,6 +349,15 @@ export async function PATCH(req: Request, { params }: Params) {
           updatedAt: now,
         };
         detailObj = { previousStatus, nextStatus: "active" };
+      } else if (action === "update_notes") {
+        updateValues = {
+          adminNotes: notesUpdate ?? null,
+          updatedAt: now,
+        };
+        detailObj = {
+          hasNotes: Boolean(notesUpdate),
+          length: notesUpdate?.length ?? 0,
+        };
       } else {
         const q = quotaUpdate!;
         updateValues = {
@@ -209,7 +405,13 @@ export async function PATCH(req: Request, { params }: Params) {
     });
 
     return NextResponse.json(
-      { success: true, data: ownerStoreView(updated) },
+      {
+        success: true,
+        data: {
+          ...ownerStoreView(updated),
+          adminNotes: updated.adminNotes ?? null,
+        },
+      },
       { headers: PRIVATE_HEADERS }
     );
   } catch (error) {
@@ -219,6 +421,194 @@ export async function PATCH(req: Request, { params }: Params) {
         { status: 409, headers: { ...PRIVATE_HEADERS, "X-Request-Id": ctx.requestId } }
       );
     }
+    return apiError(error, ctx);
+  }
+}
+
+export async function DELETE(req: Request, { params }: Params) {
+  const ctx = createRequestContext(req, "/api/admin/stores/[id]");
+  try {
+    assertSameOrigin(req);
+    const admin = await requirePlatformAdmin();
+    const { id } = await params;
+    if (!UUID_RE.test(id)) {
+      throw new AccessError("รหัสร้านค้าไม่ถูกต้อง", 400);
+    }
+
+    const body = await readLimitedJson(req, ADMIN_BODY_BYTES);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
+    }
+    const payload = body as Record<string, unknown>;
+    const reason = parseRequiredReason(payload.reason);
+    if (typeof payload.confirmSlug !== "string" || !payload.confirmSlug) {
+      throw new AccessError("กรุณาพิมพ์ลิงก์ร้านให้ตรงเพื่อยืนยันการลบถาวร", 400);
+    }
+    const confirmSlug = payload.confirmSlug;
+
+    const deleted = await db.transaction(async (tx) => {
+      const [existing] = await tx.select().from(stores).where(eq(stores.id, id)).for("update");
+      if (!existing) throw new AccessError("ไม่พบร้านค้า", 404);
+
+      if (!existing.slug || confirmSlug !== existing.slug) {
+        throw new AccessError("กรุณาพิมพ์ลิงก์ร้านให้ตรงเพื่อยืนยันการลบถาวร", 400);
+      }
+
+      const [orderCount, billPaymentCount] = await Promise.all([
+        tx.$count(orders, eq(orders.storeId, existing.id)),
+        tx.$count(billPayments, eq(billPayments.storeId, existing.id)),
+      ]);
+
+      const previousStatus = effectiveStoreStatus(existing);
+      if ((orderCount > 0 || billPaymentCount > 0) && previousStatus !== "suspended") {
+        throw new AccessError(
+          "ร้านนี้มีประวัติออเดอร์หรือการรับเงินแล้ว กรุณากดระงับร้านชั่วคราวก่อนจึงจะลบถาวรได้",
+          409
+        );
+      }
+
+      const [menuRows, tableRows] = await Promise.all([
+        tx
+          .select({ imageUrl: menuItems.imageUrl })
+          .from(menuItems)
+          .where(eq(menuItems.storeId, existing.id)),
+        tx
+          .select({ id: tables.id })
+          .from(tables)
+          .where(eq(tables.storeId, existing.id)),
+      ]);
+
+      const ownerPrefix = `${existing.ownerId}/`;
+      const logoPaths: string[] = [];
+      const extractedLogo = extractStoragePath(existing.logoUrl, "restaurant-logos");
+      if (extractedLogo?.startsWith(ownerPrefix)) {
+        logoPaths.push(extractedLogo);
+      }
+
+      const menuPhotoPathSet = new Set<string>();
+      for (const row of menuRows) {
+        const extracted = extractStoragePath(row.imageUrl, "menu-photos");
+        if (extracted?.startsWith(ownerPrefix)) {
+          menuPhotoPathSet.add(extracted);
+        }
+      }
+      const menuPhotoPaths = [...menuPhotoPathSet];
+
+      const storefrontPaths: string[] = [];
+      if (
+        existing.storefrontPhotoPath &&
+        isValidPrivateStoragePath(existing.storefrontPhotoPath, existing.ownerId)
+      ) {
+        storefrontPaths.push(existing.storefrontPhotoPath);
+      }
+
+      const auditDetail = {
+        deletedStoreId: existing.id,
+        name: existing.name,
+        slug: existing.slug,
+        previousStatus,
+        orderCount,
+        billPaymentCount,
+        reason,
+      };
+
+      await tx.insert(platformAuditLogs).values({
+        actorUserId: admin.user.id,
+        actorEmail: admin.user.email ?? admin.user.id,
+        action: "admin.delete_store",
+        targetStoreId: null,
+        detail: JSON.stringify(auditDetail),
+      });
+
+      const rateLimitIds: string[] = [
+        `store:${existing.id}`,
+        `write:categories:store:${existing.id}`,
+        ...CATEGORY_WRITE_LIMITS.map((l) => `write:categories:store:${existing.id}:${l.windowMs}`),
+        `write:staff:store:${existing.id}`,
+        ...STAFF_WRITE_LIMITS.map((l) => `write:staff:store:${existing.id}:${l.windowMs}`),
+      ];
+      for (const table of tableRows) {
+        rateLimitIds.push(
+          `table:${table.id}`,
+          `write:orders:table:${table.id}`,
+          ...ORDER_LIMITS.map((l) => `write:orders:table:${table.id}:${l.windowMs}`)
+        );
+      }
+      if (rateLimitIds.length > 0) {
+        await tx.delete(chatRateLimits).where(inArray(chatRateLimits.id, rateLimitIds));
+      }
+
+      // Remove orders before deleting the store so orders.payment_id -> bill_payments.id
+      // (ON DELETE NO ACTION) never blocks cascading deletion of bill_payments.
+      if (orderCount > 0) {
+        await tx.delete(orders).where(eq(orders.storeId, existing.id));
+      }
+
+      await tx.delete(stores).where(eq(stores.id, existing.id));
+
+      return {
+        deletedStoreId: existing.id,
+        name: existing.name,
+        slug: existing.slug,
+        orderCount,
+        billPaymentCount,
+        logoPaths,
+        menuPhotoPaths,
+        storefrontPaths,
+        auditDetail,
+      };
+    });
+
+    let storageRemovedCount = 0;
+    let storageCleanupFailed = false;
+    const bucketDeletions: Array<{ bucket: StorageBucket; paths: string[] }> = [
+      { bucket: "restaurant-logos", paths: deleted.logoPaths },
+      { bucket: "menu-photos", paths: deleted.menuPhotoPaths },
+      { bucket: "store-verifications", paths: deleted.storefrontPaths },
+    ];
+    for (const { bucket, paths } of bucketDeletions) {
+      if (paths.length === 0) continue;
+      try {
+        await removeStoragePaths(bucket, paths);
+        storageRemovedCount += paths.length;
+      } catch (error) {
+        storageCleanupFailed = true;
+        console.error("Admin store delete storage cleanup failed:", {
+          bucket,
+          count: paths.length,
+          ...safeErrorMeta(error),
+        });
+      }
+    }
+
+    logAuditEvent("admin.delete_store", {
+      requestId: ctx.requestId,
+      storeId: deleted.deletedStoreId,
+      actorId: admin.user.id,
+      targetId: deleted.deletedStoreId,
+      detail: {
+        ...deleted.auditDetail,
+        storageRemovedCount,
+        storageCleanupFailed,
+      },
+    });
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          deletedStoreId: deleted.deletedStoreId,
+          name: deleted.name,
+          slug: deleted.slug,
+          orderCount: deleted.orderCount,
+          billPaymentCount: deleted.billPaymentCount,
+          storageRemovedCount,
+          storageCleanupFailed,
+        },
+      },
+      { status: 200, headers: PRIVATE_HEADERS }
+    );
+  } catch (error) {
     return apiError(error, ctx);
   }
 }

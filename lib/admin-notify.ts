@@ -9,6 +9,9 @@ export type NewStoreNotification = {
   slug: string | null;
   contactPhone?: string | null;
   ownerEmail?: string | null;
+  address?: string | null;
+  socialUrl?: string | null;
+  hasStorefrontPhoto?: boolean;
 };
 
 export async function notifyAdminNewStore(store: NewStoreNotification): Promise<void> {
@@ -32,6 +35,9 @@ export async function notifyAdminNewStore(store: NewStoreNotification): Promise<
     `[ScanSip] มีร้านใหม่รอตรวจสอบ: ${store.name}`,
     `• Slug: ${store.slug ?? "-"}`,
     ...(store.contactPhone ? [`• เบอร์ติดต่อ: ${store.contactPhone}`] : []),
+    ...(store.address ? [`• ที่อยู่: ${store.address}`] : []),
+    ...(store.socialUrl ? [`• ลิงก์ร้าน: ${store.socialUrl}`] : []),
+    ...(store.hasStorefrontPhoto ? [`• รูปหน้าร้าน: แนบแล้ว (ตรวจสอบในหน้า /admin)`] : []),
     ...(store.ownerEmail ? [`• อีเมลเจ้าของร้าน: ${store.ownerEmail}`] : []),
     `• Store ID: ${store.id}`,
   ];

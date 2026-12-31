@@ -1,7 +1,18 @@
 import "server-only";
 import { AccessError } from "@/lib/access-error";
+import { safeErrorMeta } from "@/lib/auth";
 import { removeStoragePaths, type StorageBucket } from "@/utils/supabase/storage-io";
-export { uploadStorageFile, removeStoragePaths, listAllStorageEntries, type StorageBucket, type StorageListEntry } from "@/utils/supabase/storage-io";
+export {
+  uploadStorageFile,
+  uploadPrivateStorageFile,
+  createSignedStorageUrl,
+  removeStoragePaths,
+  listAllStorageEntries,
+  type StorageBucket,
+  type StorageListEntry,
+} from "@/utils/supabase/storage-io";
+
+const SAFE_PRIVATE_FILENAME_RE = /^[a-zA-Z0-9._-]+$/;
 
 export function extractStoragePath(url: string | null | undefined, bucket: StorageBucket = "restaurant-logos") {
   if (!url) return null;
@@ -33,7 +44,48 @@ export async function deleteStorageFile(url: string | null | undefined, bucket: 
     await removeStoragePaths(bucket, [path]);
     return true;
   } catch (error) {
-    console.error("Storage cleanup failed:", error instanceof Error ? error.message : String(error));
+    console.error("Storage cleanup failed:", safeErrorMeta(error));
+    return false;
+  }
+}
+
+export function isValidPrivateStoragePath(path: string, ownerId: string): boolean {
+  if (!path || !ownerId || path.length > 300) return false;
+  if (!path.startsWith(`${ownerId}/`)) return false;
+  const segments = path.split("/");
+  if (segments.length !== 2) return false;
+  const [prefix, filename] = segments;
+  if (prefix !== ownerId) return false;
+  if (!filename || filename === "." || filename === "..") return false;
+  if (!SAFE_PRIVATE_FILENAME_RE.test(filename)) return false;
+  return true;
+}
+
+export function validatePrivateStoragePath(
+  value: unknown,
+  ownerId: string,
+  existing?: string | null
+): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string") throw new AccessError("รูปภาพหน้าร้านไม่ถูกต้อง", 400);
+  if (value === existing) return value;
+  if (!isValidPrivateStoragePath(value, ownerId)) {
+    throw new AccessError("กรุณาอัปโหลดรูปหน้าร้านด้วยบัญชีของร้านนี้", 400);
+  }
+  return value;
+}
+
+export async function deletePrivateStorageFile(
+  path: string | null | undefined,
+  bucket: StorageBucket,
+  ownerId: string
+): Promise<boolean> {
+  if (!path || !isValidPrivateStoragePath(path, ownerId)) return false;
+  try {
+    await removeStoragePaths(bucket, [path]);
+    return true;
+  } catch (error) {
+    console.error("Private storage cleanup failed:", safeErrorMeta(error));
     return false;
   }
 }

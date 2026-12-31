@@ -44,14 +44,25 @@ export async function reconcileOrphanedUploads(
     };
   }
 
-  const liveUrls = bucket === "restaurant-logos"
-    ? (await db.select({ url: stores.logoUrl }).from(stores)).map((row) => row.url)
-    : (await db.select({ url: menuItems.imageUrl }).from(menuItems)).map((row) => row.url);
-
   const referenced = new Set<string>();
-  for (const url of liveUrls) {
-    const path = extractStoragePath(url, bucket);
-    if (path) referenced.add(path);
+  if (bucket === "store-verifications") {
+    const livePaths = await db
+      .select({ path: stores.storefrontPhotoPath })
+      .from(stores);
+    for (const row of livePaths) {
+      if (typeof row.path === "string" && row.path.trim()) {
+        referenced.add(row.path.trim());
+      }
+    }
+  } else {
+    const liveUrls = bucket === "restaurant-logos"
+      ? (await db.select({ url: stores.logoUrl }).from(stores)).map((row) => row.url)
+      : (await db.select({ url: menuItems.imageUrl }).from(menuItems)).map((row) => row.url);
+
+    for (const url of liveUrls) {
+      const path = extractStoragePath(url, bucket);
+      if (path) referenced.add(path);
+    }
   }
 
   if (pastDeadline()) {

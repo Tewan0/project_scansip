@@ -885,3 +885,744 @@ test("Migration 0017, server-only guards, and database-hardening.sql protect new
     assert.match(fs.readFileSync(path.join(root, rel), "utf8"), /import\s+["']server-only["']/, `Missing server-only in ${rel}`);
   }
 });
+
+// --- 5. Step 2.5A: Store Verification Fields, Private Storage, Admin Inspector, Notes & Hard-Delete ---
+
+function deleteReq(url, body, headers = {}) {
+  return new Request(url, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json", origin: "http://localhost", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+test("Step 2.5A: address, socialUrl (https only), and owner-scoped storefrontPhotoPath validation + onboarding webhook", async () => {
+  // Valid onboarding with address, socialUrl, and storefrontPhotoPath notifies admin without exposing private path
+  const webhookCalls = [];
+  const fOk = adminFixture(
+    "new-user",
+    { ADMIN_NOTIFY_WEBHOOK_URL: "https://hooks.example.com/notify" },
+    {},
+    {
+      fetch: async (url, options) => {
+        webhookCalls.push({ url, body: JSON.parse(options.body) });
+        return Response.json({ ok: true });
+      },
+    }
+  );
+  const created = await fOk.load("app/actions/owner-auth.ts").createStoreOnboarding({
+    name: "Verified Cafe",
+    slug: "verified-cafe",
+    contactPhone: "081-000-0000",
+    address: "  123 ถ.สุขุมวิท กรุงเทพฯ 10110  ",
+    socialUrl: "  https://maps.app.goo.gl/scansipCafe  ",
+    storefrontPhotoPath: "new-user/front-photo_1.webp",
+  });
+  assert.equal(created.success, true);
+  assert.equal(created.store.address, "123 ถ.สุขุมวิท กรุงเทพฯ 10110");
+  assert.equal(created.store.socialUrl, "https://maps.app.goo.gl/scansipCafe");
+  assert.equal(created.store.storefrontPhotoPath, "new-user/front-photo_1.webp");
+  assert.equal("adminNotes" in created.store, false);
+  assert.equal("ownerId" in created.store, false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(webhookCalls.length, 1);
+  assert.ok(webhookCalls[0].body.content.includes("123 ถ.สุขุมวิท กรุงเทพฯ 10110"));
+  assert.ok(webhookCalls[0].body.content.includes("https://maps.app.goo.gl/scansipCafe"));
+  assert.ok(webhookCalls[0].body.content.includes("แนบแล้ว"));
+  assert.equal(webhookCalls[0].body.content.includes("front-photo_1.webp"), false);
+
+  // Blank strings normalize to null
+  const fBlank = adminFixture("new-user");
+  const blankRes = await fBlank.load("app/actions/owner-auth.ts").createStoreOnboarding({
+    name: "Blank Fields Cafe",
+    slug: "blank-fields-cafe",
+    address: "   ",
+    socialUrl: "   ",
+    storefrontPhotoPath: "",
+  });
+  assert.equal(blankRes.success, true);
+  assert.equal(blankRes.store.address, null);
+  assert.equal(blankRes.store.socialUrl, null);
+  assert.equal(blankRes.store.storefrontPhotoPath, null);
+
+  // Invalid address (>300 chars, non-string, File)
+  for (const badAddress of ["ก".repeat(301), 12345, ["addr"], { a: 1 }]) {
+    const fBad = adminFixture("new-user");
+    const res = await fBad.load("app/actions/owner-auth.ts").createStoreOnboarding({
+      name: "Bad Addr",
+      slug: "bad-addr",
+      address: badAddress,
+    });
+    assert.equal(res.success, false, JSON.stringify(badAddress));
+    assert.equal(fBad.writes.length, 0);
+  }
+  const fdAddr = new FormData();
+  fdAddr.set("name", "Bad Addr File");
+  fdAddr.set("slug", "bad-addr-file");
+  fdAddr.set("address", new File(["x"], "addr.txt"));
+  const fBadFile = adminFixture("new-user");
+  assert.equal((await fBadFile.load("app/actions/owner-auth.ts").createStoreOnboarding(fdAddr)).success, false);
+  assert.equal(fBadFile.writes.length, 0);
+
+  // Invalid socialUrl (http://, javascript:, data:, malformed, >300 chars, non-string, File)
+  for (const badUrl of [
+    "http://facebook.com/cafe",
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "ftp://example.com/cafe",
+    "not-a-url",
+    "https://",
+    "https://example.com/" + "a".repeat(290),
+    12345,
+    ["https://example.com"],
+  ]) {
+    const fBad = adminFixture("new-user");
+    const res = await fBad.load("app/actions/owner-auth.ts").createStoreOnboarding({
+      name: "Bad Social",
+      slug: "bad-social",
+      socialUrl: badUrl,
+    });
+    assert.equal(res.success, false, JSON.stringify(badUrl));
+    assert.equal(fBad.writes.length, 0);
+  }
+  const fdSocial = new FormData();
+  fdSocial.set("name", "Bad Social File");
+  fdSocial.set("slug", "bad-social-file");
+  fdSocial.set("socialUrl", new File(["https://example.com"], "url.txt"));
+  const fBadSocialFile = adminFixture("new-user");
+  assert.equal((await fBadSocialFile.load("app/actions/owner-auth.ts").createStoreOnboarding(fdSocial)).success, false);
+  assert.equal(fBadSocialFile.writes.length, 0);
+
+  // Invalid storefrontPhotoPath (foreign user, traversal, nested segment, URL, bad chars, >300, non-string)
+  for (const badPath of [
+    "other-user/photo.png",
+    "new-user/../other/photo.png",
+    "new-user/..",
+    "new-user/.",
+    "new-user/sub/photo.png",
+    "new-user/photo with space.png",
+    "new-user/photo?x=1.png",
+    "https://example.supabase.co/storage/v1/object/public/store-verifications/new-user/a.png",
+    "new-user/" + "a".repeat(300) + ".png",
+    123,
+  ]) {
+    const fBad = adminFixture("new-user");
+    const res = await fBad.load("app/actions/owner-auth.ts").createStoreOnboarding({
+      name: "Bad Photo",
+      slug: "bad-photo",
+      storefrontPhotoPath: badPath,
+    });
+    assert.equal(res.success, false, JSON.stringify(badPath));
+    assert.equal(fBad.writes.length, 0);
+  }
+});
+
+test("Step 2.5A: POST/DELETE /api/upload for private store-verifications bucket (onboarding & owner allowed, staff blocked)", async () => {
+  for (const role of ["new-user", "owner"]) {
+    const uploaded = [];
+    const signed = [];
+    const removed = [];
+    let publicUrlCalled = false;
+
+    const f = adminFixture(role, {}, {
+      "@/utils/supabase/admin": {
+        createAdminClient: () => ({
+          storage: {
+            from: (bucket) => ({
+              async upload(filePath) {
+                uploaded.push({ bucket, path: filePath });
+                return { error: null };
+              },
+              getPublicUrl() {
+                publicUrlCalled = true;
+                return { data: { publicUrl: "should-never-be-called" } };
+              },
+              async createSignedUrl(filePath, expiresIn) {
+                signed.push({ bucket, path: filePath, expiresIn });
+                return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?token=tok` }, error: null };
+              },
+              async remove(paths) {
+                removed.push({ bucket, paths: Array.from(paths) });
+                return { error: null };
+              },
+            }),
+          },
+        }),
+      },
+    });
+
+    const fd = new FormData();
+    fd.set("bucket", "store-verifications");
+    fd.set("file", imageFile());
+    const uploadRoute = f.load("app/api/upload/route.ts");
+
+    const postRes = await uploadRoute.POST(new Request("http://localhost/api/upload", {
+      method: "POST",
+      headers: { origin: "http://localhost" },
+      body: fd,
+    }));
+    assert.equal(postRes.status, 201, role);
+    assert.equal(postRes.headers.get("cache-control"), "private, no-store");
+    const postJson = await postRes.json();
+    assert.equal(postJson.success, true);
+    assert.ok(postJson.path.startsWith(`${role}/`));
+    assert.equal(postJson.signedUrl, `https://example.supabase.co/storage/v1/object/sign/store-verifications/${postJson.path}?token=tok`);
+    assert.equal(postJson.url, postJson.signedUrl);
+    assert.equal(publicUrlCalled, false, "private upload must never call getPublicUrl");
+    assert.equal(signed[0].expiresIn, 600);
+    assert.equal(uploaded[0].bucket, "store-verifications");
+
+    // DELETE own private path succeeds
+    const delOk = await uploadRoute.DELETE(deleteReq("http://localhost/api/upload", {
+      bucket: "store-verifications",
+      path: postJson.path,
+    }));
+    assert.equal(delOk.status, 200);
+    assert.equal((await delOk.json()).success, true);
+    assert.deepEqual(removed, [{ bucket: "store-verifications", paths: [postJson.path] }]);
+
+    // DELETE foreign, traversal, or full URL fallback is rejected with 403 and no Storage call
+    for (const badPayload of [
+      { bucket: "store-verifications", path: "other-user/pic.png" },
+      { bucket: "store-verifications", path: `${role}/../other/pic.png` },
+      { bucket: "store-verifications", url: `https://example.supabase.co/storage/v1/object/public/store-verifications/${role}/pic.png` },
+    ]) {
+      const delBad = await uploadRoute.DELETE(deleteReq("http://localhost/api/upload", badPayload));
+      assert.equal(delBad.status, 403);
+    }
+    const delMissing = await uploadRoute.DELETE(deleteReq("http://localhost/api/upload", { bucket: "store-verifications" }));
+    assert.equal(delMissing.status, 400);
+    assert.equal(removed.length, 1);
+  }
+
+  // Non-owner staff and anonymous cannot upload or delete store-verifications
+  for (const role of ["anonymous", "cashier", "kitchen"]) {
+    const f = adminFixture(role);
+    const fd = new FormData();
+    fd.set("bucket", "store-verifications");
+    fd.set("file", imageFile());
+    const expected = role === "anonymous" ? 401 : 403;
+    const uploadRoute = f.load("app/api/upload/route.ts");
+    assert.equal((await uploadRoute.POST(new Request("http://localhost/api/upload", { method: "POST", headers: { origin: "http://localhost" }, body: fd }))).status, expected);
+    assert.equal((await uploadRoute.DELETE(deleteReq("http://localhost/api/upload", { bucket: "store-verifications", path: `${role}/a.png` }))).status, expected);
+  }
+});
+
+test("Step 2.5A: ownerStoreView & /api/store never leak adminNotes, return signed preview URL, and clean up replaced/removed storefront photo", async () => {
+  const removed = [];
+  const signedCalls = [];
+  const f = adminFixture("owner", {}, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async createSignedUrl(filePath, expiresIn) {
+              signedCalls.push({ bucket, path: filePath, expiresIn });
+              return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?exp=${expiresIn}` }, error: null };
+            },
+            async remove(paths) {
+              removed.push({ bucket, paths: Array.from(paths) });
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  Object.assign(f.state.stores[0], {
+    name: "Cafe A",
+    promptPayNumber: "0812345678",
+    address: "100 Main Rd",
+    socialUrl: "https://facebook.com/cafe-a",
+    storefrontPhotoPath: "owner/old-front.jpg",
+    adminNotes: "TOP SECRET INTERNAL REVIEW NOTE",
+  });
+
+  const storeRoute = f.load("app/api/store/route.ts");
+
+  // 1) Public GET ?store=cafe-a exposes none of adminNotes, storefrontPhotoPath, storefrontPhotoUrl, promptPayNumber, ownerId
+  const pubRes = await storeRoute.GET(new Request("http://localhost/api/store?store=cafe-a"));
+  assert.equal(pubRes.status, 200);
+  const pubData = (await pubRes.json()).data;
+  for (const forbidden of ["adminNotes", "storefrontPhotoPath", "storefrontPhotoUrl", "promptPayNumber", "ownerId", "address", "socialUrl"]) {
+    assert.equal(forbidden in pubData, false, `Public GET leaked ${forbidden}`);
+  }
+
+  // 2) Authenticated owner GET returns verification fields + fresh 5-min signed URL, NEVER adminNotes or ownerId
+  const ownerRes = await storeRoute.GET(new Request("http://localhost/api/store"));
+  assert.equal(ownerRes.status, 200);
+  const ownerData = (await ownerRes.json()).data;
+  assert.equal("adminNotes" in ownerData, false);
+  assert.equal("ownerId" in ownerData, false);
+  assert.equal(ownerData.address, "100 Main Rd");
+  assert.equal(ownerData.socialUrl, "https://facebook.com/cafe-a");
+  assert.equal(ownerData.storefrontPhotoPath, "owner/old-front.jpg");
+  assert.equal(ownerData.storefrontPhotoUrl, "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/old-front.jpg?exp=300");
+  assert.equal(signedCalls.length, 1);
+
+  // 3) PUT replaces storefrontPhotoPath -> updates DB then deletes old private file
+  const replaceRes = await storeRoute.PUT(new Request("http://localhost/api/store", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({
+      address: "200 New Rd",
+      socialUrl: "https://instagram.com/cafea",
+      storefrontPhotoPath: "owner/new-front.png",
+    }),
+  }));
+  assert.equal(replaceRes.status, 200);
+  const replaceData = (await replaceRes.json()).data;
+  assert.equal("adminNotes" in replaceData, false);
+  assert.equal(replaceData.address, "200 New Rd");
+  assert.equal(replaceData.socialUrl, "https://instagram.com/cafea");
+  assert.equal(replaceData.storefrontPhotoPath, "owner/new-front.png");
+  assert.equal(replaceData.storefrontPhotoUrl, "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/new-front.png?exp=300");
+  assert.deepEqual(removed, [{ bucket: "store-verifications", paths: ["owner/old-front.jpg"] }]);
+
+  // 4) PUT removes storefrontPhotoPath (null) -> deletes previous private file
+  const clearRes = await storeRoute.PUT(new Request("http://localhost/api/store", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({ storefrontPhotoPath: null }),
+  }));
+  assert.equal(clearRes.status, 200);
+  const clearData = (await clearRes.json()).data;
+  assert.equal(clearData.storefrontPhotoPath, null);
+  assert.equal(clearData.storefrontPhotoUrl, null);
+  assert.deepEqual(removed[1], { bucket: "store-verifications", paths: ["owner/new-front.png"] });
+
+  // 5) PUT rejects foreign storefrontPhotoPath or non-https socialUrl with 400 and 0 writes
+  const writesBefore = f.writes.length;
+  for (const badBody of [
+    { storefrontPhotoPath: "other-owner/hack.png" },
+    { socialUrl: "javascript:alert(1)" },
+  ]) {
+    const res = await storeRoute.PUT(new Request("http://localhost/api/store", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify(badBody),
+    }));
+    assert.equal(res.status, 400);
+  }
+  assert.equal(f.writes.length, writesBefore);
+});
+
+test("Step 2.5A: Admin Store Inspector (GET), Admin Notes (PATCH update_notes), and Enriched Store List", async () => {
+  // Auth guards on GET /api/admin/stores/[id]
+  for (const [role, expected] of [["anonymous", 401], ["owner", 403], ["cashier", 403]]) {
+    const fDenied = adminFixture(role);
+    assert.equal(
+      (await fDenied.load("app/api/admin/stores/[id]/route.ts").GET(
+        new Request(`http://localhost/api/admin/stores/${STORE_UUID_1}`),
+        params(STORE_UUID_1)
+      )).status,
+      expected
+    );
+  }
+
+  const f = adminFixture("admin-user", { PLATFORM_ADMIN_EMAILS: "admin@scansip.app" }, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async createSignedUrl(filePath, expiresIn) {
+              return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?exp=${expiresIn}` }, error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  f.state.stores = [
+    {
+      id: STORE_UUID_1,
+      ownerId: "owner-1",
+      name: "Inspect Cafe",
+      slug: "inspect-cafe",
+      logoUrl: "https://example.supabase.co/storage/v1/object/public/restaurant-logos/owner-1/logo.png",
+      promptPayNumber: "0812345678",
+      openingTime: "08:00",
+      closingTime: "20:00",
+      currency: "THB",
+      status: "pending_review",
+      plan: "starter",
+      maxTables: 25,
+      dailyAiLimit: 200,
+      contactPhone: "081-234-5678",
+      address: "99 ถ.พระราม 9",
+      socialUrl: "https://facebook.com/inspect-cafe",
+      storefrontPhotoPath: "owner-1/front.jpg",
+      adminNotes: "รอเช็ครูปหน้าร้าน",
+      statusReason: null,
+      reviewedBy: null,
+      reviewedAt: null,
+      subscriptionEndsAt: null,
+      createdAt: new Date("2026-06-05T10:00:00Z"),
+      updatedAt: new Date("2026-06-05T10:00:00Z"),
+    },
+  ];
+  f.state.staff.push(
+    { id: "st-owner", storeId: STORE_UUID_1, userId: "owner-1", name: "Owner One", email: "owner1@example.com", role: "owner", createdAt: new Date("2026-06-05T10:00:00Z") },
+    { id: "st-cashier", storeId: STORE_UUID_1, userId: null, name: "Pending Cashier", email: "cashier@example.com", role: "cashier", createdAt: new Date("2026-06-05T11:00:00Z") }
+  );
+  f.state.tables.push({ id: "t-1", storeId: STORE_UUID_1, tableNumber: 1 });
+  f.state.menuItems.push(
+    { id: "m-1", storeId: STORE_UUID_1, name: "Latte", price: "65.00", imageUrl: null, isAvailable: true, createdAt: new Date("2026-06-05T10:00:00Z") },
+    { id: "m-2", storeId: STORE_UUID_1, name: "Matcha", price: "80.00", imageUrl: null, isAvailable: true, createdAt: new Date("2026-06-05T12:00:00Z") }
+  );
+  f.state.orders.push({ id: "o-1", storeId: STORE_UUID_1, orderNumber: "#1" });
+  f.state.billPayments.push(
+    { id: "bp-1", storeId: STORE_UUID_1, billId: "b1", method: "cash", amountCents: 6500, receivedCents: 10000, changeCents: 3500 },
+    { id: "bp-2", storeId: STORE_UUID_1, billId: "b2", method: "transfer", amountCents: 8000, receivedCents: 8000, changeCents: 0 }
+  );
+  f.state.platformAuditLogs.push({
+    id: "log-1",
+    actorUserId: ADMIN_UUID,
+    actorEmail: "admin@scansip.app",
+    action: "admin.update_quota",
+    targetStoreId: STORE_UUID_1,
+    detail: JSON.stringify({ plan: "starter" }),
+    createdAt: new Date("2026-06-05T12:30:00Z"),
+  });
+
+  // Enriched GET /api/admin/stores list includes billPaymentCount, address, socialUrl, hasStorefrontPhoto, hasAdminNotes
+  const listRes = await f.load("app/api/admin/stores/route.ts").GET(new Request("http://localhost/api/admin/stores"));
+  assert.equal(listRes.status, 200);
+  const listItem = (await listRes.json()).data[0];
+  assert.equal(listItem.billPaymentCount, 2);
+  assert.equal(listItem.address, "99 ถ.พระราม 9");
+  assert.equal(listItem.socialUrl, "https://facebook.com/inspect-cafe");
+  assert.equal(listItem.hasStorefrontPhoto, true);
+  assert.equal(listItem.hasAdminNotes, true);
+
+  // GET /api/admin/stores/[id] validation (400 bad UUID, 404 not found)
+  const storeAdminRoute = f.load("app/api/admin/stores/[id]/route.ts");
+  assert.equal((await storeAdminRoute.GET(new Request("http://localhost/api/admin/stores/bad"), params("bad"))).status, 400);
+  assert.equal((await storeAdminRoute.GET(new Request(`http://localhost/api/admin/stores/${STORE_UUID_2}`), params(STORE_UUID_2))).status, 404);
+
+  // GET /api/admin/stores/[id] returns full inspector payload with masked PromptPay and staff without userId
+  const inspectRes = await storeAdminRoute.GET(
+    new Request(`http://localhost/api/admin/stores/${STORE_UUID_1}`),
+    params(STORE_UUID_1)
+  );
+  assert.equal(inspectRes.status, 200);
+  assert.equal(inspectRes.headers.get("cache-control"), "private, no-store");
+  const inspect = (await inspectRes.json()).data;
+  assert.equal(inspect.store.ownerEmail, "owner1@example.com");
+  assert.equal(inspect.store.hasPromptPay, true);
+  assert.equal(inspect.store.maskedPromptPay, "081***5678");
+  assert.equal("promptPayNumber" in inspect.store, false);
+  assert.equal("ownerId" in inspect.store, false);
+  assert.equal(inspect.store.adminNotes, "รอเช็ครูปหน้าร้าน");
+  assert.equal(inspect.store.storefrontPhotoUrl, "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front.jpg?exp=300");
+  assert.deepEqual(inspect.counts, { tableCount: 1, menuCount: 2, orderCount: 1, billPaymentCount: 2 });
+  assert.equal(inspect.staff.length, 2);
+  assert.equal(inspect.staff[0].accepted, true);
+  assert.equal(inspect.staff[1].accepted, false);
+  assert.ok(inspect.staff.every((s) => !("userId" in s)));
+  assert.deepEqual(inspect.sampleMenuItems.map((m) => m.name), ["Matcha", "Latte"]);
+  assert.equal(inspect.recentAuditLogs.length, 1);
+
+  // PATCH update_notes validation (rejects missing, non-string, >2000 chars)
+  for (const badNotes of [undefined, 123, ["x"], "x".repeat(2001)]) {
+    const res = await storeAdminRoute.PATCH(
+      patchReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { action: "update_notes", notes: badNotes }),
+      params(STORE_UUID_1)
+    );
+    assert.equal(res.status, 400);
+  }
+
+  // PATCH update_notes saves trimmed note and logs metadata-only audit entry
+  const saveNotesRes = await storeAdminRoute.PATCH(
+    patchReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, {
+      action: "update_notes",
+      notes: "  โทรยืนยันกับเจ้าของร้านแล้ว ผ่าน  ",
+    }),
+    params(STORE_UUID_1)
+  );
+  assert.equal(saveNotesRes.status, 200);
+  assert.equal((await saveNotesRes.json()).data.adminNotes, "โทรยืนยันกับเจ้าของร้านแล้ว ผ่าน");
+  const noteLog = f.state.platformAuditLogs.at(-1);
+  assert.equal(noteLog.action, "admin.update_notes");
+  assert.deepEqual(JSON.parse(noteLog.detail), { hasNotes: true, length: "โทรยืนยันกับเจ้าของร้านแล้ว ผ่าน".length });
+
+  // Clearing notes to null/empty works
+  const clearNotesRes = await storeAdminRoute.PATCH(
+    patchReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { action: "update_notes", notes: "   " }),
+    params(STORE_UUID_1)
+  );
+  assert.equal(clearNotesRes.status, 200);
+  assert.equal((await clearNotesRes.json()).data.adminNotes, null);
+  assert.deepEqual(JSON.parse(f.state.platformAuditLogs.at(-1).detail), { hasNotes: false, length: 0 });
+});
+
+test("Step 2.5A: DELETE /api/admin/stores/[id] enforces auth, confirmSlug, 2-layer guardrail, rate-limit cleanup, and 3-bucket storage cleanup", async () => {
+  // 1) Auth & CSRF checks
+  for (const [role, expected] of [["anonymous", 401], ["owner", 403], ["cashier", 403]]) {
+    const fDenied = adminFixture(role);
+    const res = await fDenied.load("app/api/admin/stores/[id]/route.ts").DELETE(
+      deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "spam-shop", reason: "spam" }),
+      params(STORE_UUID_1)
+    );
+    assert.equal(res.status, expected);
+  }
+
+  const removedCalls = [];
+  const f = adminFixture("admin-user", { PLATFORM_ADMIN_EMAILS: "admin@scansip.app" }, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async remove(paths) {
+              removedCalls.push({ bucket, paths: Array.from(paths) });
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  f.state.stores = [
+    {
+      id: STORE_UUID_1,
+      ownerId: "spam-owner",
+      name: "Spam Shop",
+      slug: "spam-shop",
+      logoUrl: "https://example.supabase.co/storage/v1/object/public/restaurant-logos/spam-owner/logo.png",
+      storefrontPhotoPath: "spam-owner/front.jpg",
+      status: "pending_review",
+      plan: "free",
+      maxTables: 15,
+      dailyAiLimit: 100,
+    },
+    {
+      id: STORE_UUID_2,
+      ownerId: "active-owner",
+      name: "Busy Cafe",
+      slug: "busy-cafe",
+      logoUrl: "https://example.supabase.co/storage/v1/object/public/restaurant-logos/active-owner/logo.png",
+      storefrontPhotoPath: "active-owner/front.png",
+      status: "active",
+      plan: "pro",
+      maxTables: 40,
+      dailyAiLimit: 500,
+    },
+    {
+      id: STORE_UUID_3,
+      ownerId: "pay-owner",
+      name: "Paid Only Cafe",
+      slug: "paid-only-cafe",
+      logoUrl: null,
+      storefrontPhotoPath: null,
+      status: "active",
+      plan: "free",
+      maxTables: 15,
+      dailyAiLimit: 100,
+    },
+  ];
+  f.state.tables.push(
+    { id: "tbl-spam-1", storeId: STORE_UUID_1, tableNumber: 1 },
+    { id: "tbl-keep", storeId: STORE_UUID_2, tableNumber: 1 }
+  );
+  f.state.menuItems.push(
+    {
+      id: "m-spam-1",
+      storeId: STORE_UUID_1,
+      name: "Owned photo",
+      price: "10.00",
+      imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/spam-owner/m1.png",
+    },
+    {
+      id: "m-spam-foreign",
+      storeId: STORE_UUID_1,
+      name: "Foreign photo must never be deleted",
+      price: "10.00",
+      imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/other-owner/keep.png",
+    }
+  );
+  f.state.orders.push({ id: "ord-busy-1", storeId: STORE_UUID_2, orderNumber: "#1" });
+  f.state.billPayments.push({ id: "bp-pay-1", storeId: STORE_UUID_3, billId: "b-1", method: "cash", amountCents: 1000, receivedCents: 1000, changeCents: 0 });
+  f.state.chatRateLimits.push(
+    { id: `store:${STORE_UUID_1}`, windowKey: "2026-06-05", count: 3, lastUsedAt: new Date() },
+    { id: "table:tbl-spam-1", windowKey: "h", count: 2, lastUsedAt: new Date() },
+    { id: "write:orders:table:tbl-spam-1:60000", windowKey: "1", count: 1, lastUsedAt: new Date() },
+    { id: `write:categories:store:${STORE_UUID_1}:60000`, windowKey: "1", count: 1, lastUsedAt: new Date() },
+    { id: `write:staff:store:${STORE_UUID_1}:86400000`, windowKey: "1", count: 1, lastUsedAt: new Date() },
+    { id: `store:${STORE_UUID_2}`, windowKey: "2026-06-05", count: 5, lastUsedAt: new Date() },
+    { id: "write:store-create:user:spam-owner:3600000", windowKey: "1", count: 1, lastUsedAt: new Date() }
+  );
+
+  const route = f.load("app/api/admin/stores/[id]/route.ts");
+
+  // 2) Validation & CSRF rejections leave DB and Storage untouched
+  assert.equal((await route.DELETE(deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "spam-shop", reason: "spam" }, { origin: "https://evil.example" }), params(STORE_UUID_1))).status, 403);
+  assert.equal((await route.DELETE(deleteReq("http://localhost/api/admin/stores/bad", { confirmSlug: "spam-shop", reason: "spam" }), params("bad"))).status, 400);
+  assert.equal((await route.DELETE(deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "wrong-slug", reason: "spam" }), params(STORE_UUID_1))).status, 400);
+  assert.equal((await route.DELETE(deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "spam-shop", reason: "   " }), params(STORE_UUID_1))).status, 400);
+  assert.equal((await route.DELETE(deleteReq(`http://localhost/api/admin/stores/99999999-9999-4999-8999-999999999999`, { confirmSlug: "spam-shop", reason: "spam" }), params("99999999-9999-4999-8999-999999999999"))).status, 404);
+  assert.equal(f.writes.length, 0);
+  assert.equal(removedCalls.length, 0);
+
+  // 3) Zero-order pending_review spam store deletes immediately, logs permanent audit, cleans chat_rate_limits & 3 buckets (owner-scoped only)
+  const spamDelRes = await route.DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "spam-shop", reason: "ร้านสแปมทดสอบซ้ำ" }),
+    params(STORE_UUID_1)
+  );
+  assert.equal(spamDelRes.status, 200);
+  assert.equal(spamDelRes.headers.get("cache-control"), "private, no-store");
+  const spamDel = (await spamDelRes.json()).data;
+  assert.equal(spamDel.deletedStoreId, STORE_UUID_1);
+  assert.equal(spamDel.slug, "spam-shop");
+  assert.equal(spamDel.orderCount, 0);
+  assert.equal(spamDel.billPaymentCount, 0);
+  assert.equal(spamDel.storageRemovedCount, 3);
+  assert.equal(spamDel.storageCleanupFailed, false);
+  assert.equal(f.state.stores.some((s) => s.id === STORE_UUID_1), false);
+
+  const deleteAudit = f.state.platformAuditLogs.at(-1);
+  assert.equal(deleteAudit.action, "admin.delete_store");
+  assert.equal(deleteAudit.targetStoreId, null);
+  const deleteDetail = JSON.parse(deleteAudit.detail);
+  assert.equal(deleteDetail.deletedStoreId, STORE_UUID_1);
+  assert.equal(deleteDetail.slug, "spam-shop");
+  assert.equal(deleteDetail.previousStatus, "pending_review");
+  assert.equal(deleteDetail.reason, "ร้านสแปมทดสอบซ้ำ");
+
+  // Store/table rate limits removed; other store & user-level anti-abuse counter preserved
+  assert.deepEqual(
+    f.state.chatRateLimits.map((r) => r.id).sort(),
+    [`store:${STORE_UUID_2}`, "write:store-create:user:spam-owner:3600000"]
+  );
+
+  // All 3 buckets cleaned; foreign-owner menu photo skipped
+  assert.deepEqual(removedCalls, [
+    { bucket: "restaurant-logos", paths: ["spam-owner/logo.png"] },
+    { bucket: "menu-photos", paths: ["spam-owner/m1.png"] },
+    { bucket: "store-verifications", paths: ["spam-owner/front.jpg"] },
+  ]);
+
+  // 4) 2-Layer Guardrail: active store with orders > 0 OR billPayments > 0 returns 409
+  const writesBeforeGuard = f.writes.length;
+  const blockedOrders = await route.DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_2}`, { confirmSlug: "busy-cafe", reason: "ปิดกิจการ" }),
+    params(STORE_UUID_2)
+  );
+  assert.equal(blockedOrders.status, 409);
+  const blockedPayments = await route.DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_3}`, { confirmSlug: "paid-only-cafe", reason: "ปิดกิจการ" }),
+    params(STORE_UUID_3)
+  );
+  assert.equal(blockedPayments.status, 409);
+  assert.equal(f.writes.length, writesBeforeGuard);
+  assert.equal(f.state.stores.some((s) => s.id === STORE_UUID_2), true);
+  assert.equal(f.state.stores.some((s) => s.id === STORE_UUID_3), true);
+
+  // 5) After suspending busy-cafe first, hard-delete SUCCEEDS and cleans orders + store + storage
+  const suspendRes = await route.PATCH(
+    patchReq(`http://localhost/api/admin/stores/${STORE_UUID_2}`, { action: "suspend", reason: "เตรียมลบถาวร" }),
+    params(STORE_UUID_2)
+  );
+  assert.equal(suspendRes.status, 200);
+
+  const busyDelRes = await route.DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_2}`, { confirmSlug: "busy-cafe", reason: "เจ้าของร้านขอลบบัญชี" }),
+    params(STORE_UUID_2)
+  );
+  assert.equal(busyDelRes.status, 200);
+  const busyDel = (await busyDelRes.json()).data;
+  assert.equal(busyDel.deletedStoreId, STORE_UUID_2);
+  assert.equal(busyDel.orderCount, 1);
+  assert.equal(busyDel.storageRemovedCount, 2);
+  assert.equal(busyDel.storageCleanupFailed, false);
+  assert.equal(f.state.stores.some((s) => s.id === STORE_UUID_2), false);
+  assert.equal(f.state.orders.some((o) => o.storeId === STORE_UUID_2), false);
+
+  // 6) Partial storage cleanup failure still returns 200 with storageCleanupFailed: true
+  const fFailStorage = adminFixture("admin-user", { PLATFORM_ADMIN_EMAILS: "admin@scansip.app" }, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async remove() {
+              if (bucket === "restaurant-logos") return { error: new Error("temporary storage outage") };
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  fFailStorage.state.stores = [{
+    id: STORE_UUID_1,
+    ownerId: "u-fail",
+    name: "Partial Fail",
+    slug: "partial-fail",
+    logoUrl: "https://example.supabase.co/storage/v1/object/public/restaurant-logos/u-fail/logo.png",
+    storefrontPhotoPath: "u-fail/front.png",
+    status: "pending_review",
+  }];
+  const partialRes = await fFailStorage.load("app/api/admin/stores/[id]/route.ts").DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "partial-fail", reason: "cleanup test" }),
+    params(STORE_UUID_1)
+  );
+  assert.equal(partialRes.status, 200);
+  const partialData = (await partialRes.json()).data;
+  assert.equal(partialData.storageCleanupFailed, true);
+  assert.equal(partialData.storageRemovedCount, 1);
+});
+
+test("Step 2.5A: reconcileOrphanedUploads('store-verifications') protects referenced private paths and deletes stale orphans + Migration 0018", async () => {
+  const now = Date.parse("2026-06-15T12:00:00Z");
+  const removed = [];
+  const f = adminFixture("owner", {}, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async list(prefix) {
+              assert.equal(bucket, "store-verifications");
+              if (!prefix) return { data: [{ name: "owner", id: null }], error: null };
+              return {
+                data: [
+                  { name: "referenced.jpg", id: "1", updated_at: "2026-06-01T00:00:00Z" },
+                  { name: "recent-orphan.jpg", id: "2", updated_at: "2026-06-15T06:00:00Z" },
+                  { name: "stale-orphan.jpg", id: "3", updated_at: "2026-06-10T00:00:00Z" },
+                ],
+                error: null,
+              };
+            },
+            async remove(paths) {
+              removed.push(...paths);
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  f.state.stores[0].storefrontPhotoPath = "owner/referenced.jpg";
+
+  const summary = await f.load("lib/storage-reconcile.ts").reconcileOrphanedUploads("store-verifications", { now });
+  assert.equal(summary.bucket, "store-verifications");
+  assert.equal(summary.referencedCount, 1);
+  assert.equal(summary.orphanCount, 1);
+  assert.equal(summary.removed, 1);
+  assert.deepEqual(Array.from(summary.orphans), ["owner/stale-orphan.jpg"]);
+  assert.deepEqual(removed, ["owner/stale-orphan.jpg"]);
+
+  // Migration 0018 SQL checks
+  const sql0018 = fs.readFileSync(path.join(root, "drizzle/0018_store_verification_and_admin_notes.sql"), "utf8");
+  for (const token of [
+    "SET LOCAL lock_timeout = '3s'",
+    "SET LOCAL statement_timeout = '30s'",
+    'ADD COLUMN IF NOT EXISTS "address" text',
+    'ADD COLUMN IF NOT EXISTS "social_url" text',
+    'ADD COLUMN IF NOT EXISTS "storefront_photo_path" text',
+    'ADD COLUMN IF NOT EXISTS "admin_notes" text',
+    "to_regclass('storage.buckets') IS NOT NULL",
+    "'store-verifications'",
+    "ON CONFLICT (id) DO NOTHING",
+  ]) {
+    assert.ok(sql0018.includes(token), `Missing ${token} in migration 0018`);
+  }
+});

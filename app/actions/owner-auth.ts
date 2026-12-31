@@ -16,6 +16,9 @@ export interface CreateStoreInput {
   slug: string;
   promptpayNumber?: string | null;
   contactPhone?: string | null;
+  address?: string | null;
+  socialUrl?: string | null;
+  storefrontPhotoPath?: string | null;
   openingTime?: string;
   closingTime?: string;
   logoUrl?: string | null;

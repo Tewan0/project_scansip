@@ -1,7 +1,7 @@
 import "server-only";
 import { createAdminClient } from "@/utils/supabase/admin";
 
-export type StorageBucket = "menu-photos" | "restaurant-logos";
+export type StorageBucket = "menu-photos" | "restaurant-logos" | "store-verifications";
 
 export const REMOVE_BATCH_SIZE = 100;
 
@@ -22,6 +22,33 @@ export async function uploadStorageFile(
   const { error } = await storage.upload(path, bytes, { contentType, upsert: false });
   if (error) throw error;
   return storage.getPublicUrl(path).data.publicUrl;
+}
+
+export async function uploadPrivateStorageFile(
+  bucket: StorageBucket,
+  path: string,
+  bytes: Buffer | Uint8Array,
+  contentType: string
+): Promise<string> {
+  const storage = createAdminClient().storage.from(bucket);
+  const { error } = await storage.upload(path, bytes, { contentType, upsert: false });
+  if (error) throw error;
+  return path;
+}
+
+export async function createSignedStorageUrl(
+  bucket: StorageBucket,
+  path: string,
+  expiresInSeconds = 300
+): Promise<string | null> {
+  try {
+    const storage = createAdminClient().storage.from(bucket);
+    const { data, error } = await storage.createSignedUrl(path, expiresInSeconds);
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl;
+  } catch {
+    return null;
+  }
 }
 
 export async function removeStoragePaths(bucket: StorageBucket, paths: string[]): Promise<void> {

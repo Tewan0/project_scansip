@@ -173,7 +173,11 @@ test("AFND-03: storage reconciliation paginates >pageSize entries, chunks remove
   assert.equal(dryRes.headers.get("cache-control"), "private, no-store");
   const dryJson = await dryRes.json();
   assert.equal(dryJson.dryRun, true);
-  assert.equal(dryJson.results.length, 2);
+  assert.equal(dryJson.results.length, 3);
+  assert.deepEqual(
+    dryJson.results.map((r) => r.bucket),
+    ["restaurant-logos", "menu-photos", "store-verifications"]
+  );
   assert.equal(removedInCron.length, 0);
 
   // vercel.json schedules the reconciliation cron via Vercel Schedules (not legacy crons).
@@ -401,7 +405,7 @@ test("BFND-14 & BFND-17: stale rate-limit pruning, folder error visibility, and 
   assert.equal(cronRes.status, 200);
   const cronJson = await cronRes.json();
   assert.equal(cronJson.degraded, true);
-  assert.equal(cronJson.skippedFolders, 2);
+  assert.equal(cronJson.skippedFolders, 3);
   assert.equal(cronJson.incomplete, false);
   assert.equal(cronJson.rateLimitsPruned, 1);
 });

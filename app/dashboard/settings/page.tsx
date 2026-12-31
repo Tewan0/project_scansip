@@ -41,6 +41,10 @@ import {
   ShieldCheck,
   Armchair,
   Sparkles,
+  MapPin,
+  Link2,
+  Camera,
+  Lock,
 } from "lucide-react";
 import { useSlugAvailability } from "@/hooks/use-slug-availability";
 import { TableCountSettings } from "@/components/table-count-settings";
@@ -51,15 +55,31 @@ import {
   type StoreStatus,
 } from "@/lib/store-governance";
 
+function safeHttpsUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || !trimmed.startsWith("https://")) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.hostname ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function SettingsPage() {
   const router = useRouter();
   const [storeName, setStoreName] = useState("");
   const [promptPayNumber, setPromptPayNumber] = useState("");
   const [contactPhone, setContactPhone] = useState("");
+  const [address, setAddress] = useState("");
+  const [socialUrl, setSocialUrl] = useState("");
   const [openingTime, setOpeningTime] = useState("08:00");
   const [closingTime, setClosingTime] = useState("18:00");
   const [currency, setCurrency] = useState("THB");
   const [logoUrl, setLogoUrl] = useState("");
+  const [storefrontPhotoPath, setStorefrontPhotoPath] = useState("");
+  const [storefrontPhotoUrl, setStorefrontPhotoUrl] = useState("");
   const [storeMeta, setStoreMeta] = useState<{
     status?: StoreStatus;
     plan?: StorePlan;
@@ -69,6 +89,9 @@ export default function SettingsPage() {
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingStorefront, setIsUploadingStorefront] = useState(false);
+  const [storefrontUploadError, setStorefrontUploadError] = useState<string | null>(null);
+  const storefrontFileInputRef = useRef<HTMLInputElement>(null);
 
   // Slug states
   const [slug, setSlug] = useState("");
@@ -101,10 +124,14 @@ export default function SettingsPage() {
           setStoreName(json.data.name || "");
           setPromptPayNumber(json.data.promptPayNumber || "");
           setContactPhone(json.data.contactPhone || "");
+          setAddress(json.data.address || "");
+          setSocialUrl(json.data.socialUrl || "");
           setOpeningTime(json.data.openingTime || "08:00");
           setClosingTime(json.data.closingTime || "18:00");
           setCurrency(json.data.currency || "THB");
           setLogoUrl(json.data.logoUrl || "");
+          setStorefrontPhotoPath(json.data.storefrontPhotoPath || "");
+          setStorefrontPhotoUrl(safeHttpsUrl(json.data.storefrontPhotoUrl) || "");
           const initialSlug = json.data.slug || "";
           setSlug(initialSlug);
           setOriginalSlug(initialSlug);
@@ -193,11 +220,68 @@ export default function SettingsPage() {
 
   };
 
+  const handleStorefrontFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (busy.current || loadError || isLoading) return;
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const problem = imageUploadProblem(file);
+    if (problem) {
+      setStorefrontUploadError(problem);
+      e.target.value = "";
+      return;
+    }
+
+    busy.current = true;
+    try {
+      setIsUploadingStorefront(true);
+      setStorefrontUploadError(null);
+
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("bucket", "store-verifications");
+
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: formData,
+      });
+
+      const data = await res.json();
+      if (res.ok && data.success && data.path) {
+        setStorefrontPhotoPath(data.path);
+        setStorefrontPhotoUrl(safeHttpsUrl(data.signedUrl || data.url) || "");
+      } else {
+        setStorefrontUploadError(data.error || "เกิดข้อผิดพลาดในการอัปโหลดรูปหน้าร้าน");
+      }
+    } catch (err) {
+      console.error("Storefront photo upload error:", err);
+      setStorefrontUploadError("ไม่สามารถอัปโหลดรูปหน้าร้านได้ กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      busy.current = false;
+      setIsUploadingStorefront(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveStorefrontPhoto = () => {
+    if (busy.current || loadError || isLoading) return;
+    setStorefrontPhotoPath("");
+    setStorefrontPhotoUrl("");
+    setStorefrontUploadError(null);
+    if (storefrontFileInputRef.current) {
+      storefrontFileInputRef.current.value = "";
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy.current || isLoading || loadError || slugStatus === "checking") return;
     if (slugStatus === "unavailable") {
       setErrorMessage("กรุณาเปลี่ยนลิงก์ร้านให้ไม่ซ้ำกับร้านอื่นก่อนบันทึก");
+      return;
+    }
+    if (socialUrl.trim() && !safeHttpsUrl(socialUrl)) {
+      setErrorMessage("ลิงก์เพจร้านหรือแผนที่ต้องขึ้นต้นด้วย https://");
       return;
     }
 
@@ -213,10 +297,13 @@ export default function SettingsPage() {
           name: storeName.trim(),
           promptPayNumber: promptPayNumber.trim(),
           contactPhone: contactPhone.trim() || null,
+          address: address.trim() || null,
+          socialUrl: socialUrl.trim() || null,
           openingTime,
           closingTime,
           currency,
           logoUrl: logoUrl.trim() || null,
+          storefrontPhotoPath: storefrontPhotoPath.trim() || null,
           slug: slug.trim(),
         }),
       });
@@ -231,6 +318,18 @@ export default function SettingsPage() {
         }
         if (json.data?.contactPhone !== undefined) {
           setContactPhone(json.data.contactPhone || "");
+        }
+        if (json.data?.address !== undefined) {
+          setAddress(json.data.address || "");
+        }
+        if (json.data?.socialUrl !== undefined) {
+          setSocialUrl(json.data.socialUrl || "");
+        }
+        if (json.data?.storefrontPhotoPath !== undefined) {
+          setStorefrontPhotoPath(json.data.storefrontPhotoPath || "");
+        }
+        if (json.data?.storefrontPhotoUrl !== undefined) {
+          setStorefrontPhotoUrl(safeHttpsUrl(json.data.storefrontPhotoUrl) || "");
         }
         router.refresh();
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -351,7 +450,7 @@ export default function SettingsPage() {
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
-        <fieldset disabled={isSaving || isUploadingLogo} className="min-w-0 space-y-6">
+        <fieldset disabled={isSaving || isUploadingLogo || isUploadingStorefront} className="min-w-0 space-y-6">
         {/* Section 1: Logo & Visual Identity */}
         <Card className="border-border">
           <CardHeader className="pb-3">
@@ -535,6 +634,150 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
 
+        {/* Section 2.5: Store Verification Details (Private) */}
+        <Card className="border-border">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-bold flex items-center gap-2">
+              <Lock className="size-4 text-muted-foreground" aria-hidden="true" />
+              <span>ข้อมูลยืนยันตัวตนร้าน (ส่วนตัว)</span>
+            </CardTitle>
+            <CardDescription className="text-xs">
+              เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบเพื่อตรวจสอบตัวตน ไม่เผยแพร่บนหน้าสาธารณะ
+            </CardDescription>
+          </CardHeader>
+
+          <CardContent className="space-y-4">
+            {/* Store Address */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="store-address" className="text-xs flex items-center gap-1.5">
+                  <MapPin className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>ที่อยู่ร้าน / ย่านที่ตั้ง</span>
+                </Label>
+                <span className="text-[11px] text-muted-foreground">
+                  {address.length}/300 ตัวอักษร
+                </span>
+              </div>
+              <Input
+                id="store-address"
+                maxLength={300}
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="เช่น ซอยอารีย์ 1 พญาไท กรุงเทพฯ"
+                className="h-9 text-xs"
+              />
+            </div>
+
+            {/* Store Social / Google Maps URL */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="store-social-url" className="text-xs flex items-center gap-1.5">
+                  <Link2 className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>ลิงก์เพจร้าน หรือ Google Maps</span>
+                </Label>
+                <span className="text-[11px] text-muted-foreground">
+                  {socialUrl.length}/300 ตัวอักษร
+                </span>
+              </div>
+              <Input
+                id="store-social-url"
+                type="url"
+                maxLength={300}
+                value={socialUrl}
+                onChange={(e) => setSocialUrl(e.target.value)}
+                placeholder="https://maps.google.com/... หรือ https://facebook.com/..."
+                className="h-9 text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                ต้องขึ้นต้นด้วย https://
+              </p>
+            </div>
+
+            {/* Private Storefront Photo */}
+            <div className="space-y-2">
+              <Label className="text-xs flex items-center gap-1.5">
+                <Camera className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <span>รูปหน้าร้านจริง / เคาน์เตอร์บาร์ (ส่วนตัว)</span>
+              </Label>
+
+              <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                <div className="w-36 h-24 rounded-xl border border-border bg-muted/40 overflow-hidden shrink-0 flex items-center justify-center">
+                  {storefrontPhotoUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={storefrontPhotoUrl}
+                      alt="รูปหน้าร้านจริงสำหรับยืนยันตัวตน"
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1 text-muted-foreground px-2 text-center">
+                      <Camera className="size-6 opacity-50" aria-hidden="true" />
+                      <span className="text-[11px]">
+                        {storefrontPhotoPath ? "อัปโหลดแล้ว" : "ยังไม่มีรูปหน้าร้าน"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2 flex-1">
+                  <input
+                    ref={storefrontFileInputRef}
+                    type="file"
+                    accept={IMAGE_ACCEPT}
+                    className="hidden"
+                    onChange={handleStorefrontFileChange}
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      onClick={() => storefrontFileInputRef.current?.click()}
+                      disabled={isUploadingStorefront}
+                      variant="outline"
+                      className="h-10 text-sm"
+                    >
+                      {isUploadingStorefront ? (
+                        <RotateCw className="size-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Upload data-icon="inline-start" />
+                      )}
+                      <span>{storefrontPhotoPath ? "เปลี่ยนรูปหน้าร้าน" : "อัปโหลดรูปหน้าร้าน"}</span>
+                    </Button>
+
+                    {storefrontPhotoPath && (
+                      <Button
+                        type="button"
+                        onClick={handleRemoveStorefrontPhoto}
+                        disabled={isUploadingStorefront}
+                        variant="outline"
+                        className="h-10 text-sm text-destructive hover:border-destructive/40"
+                      >
+                        <Trash2 data-icon="inline-start" />
+                        <span>ลบรูปหน้าร้าน</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  <p className="text-[11px] text-muted-foreground">
+                    {IMAGE_UPLOAD_HINT} · เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบ
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    การเปลี่ยนหรือลบรูปหน้าร้านจะมีผลเมื่อกดบันทึกการตั้งค่า
+                  </p>
+
+                  {storefrontUploadError && (
+                    <p role="alert" className="text-xs text-destructive flex items-center gap-1">
+                      <AlertCircle className="size-3" aria-hidden="true" />
+                      <span>{storefrontUploadError}</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
         {/* Section 3: Operating Hours & PromptPay */}
         <Card className="border-border">
           <CardHeader className="pb-3">
@@ -598,7 +841,13 @@ export default function SettingsPage() {
           <CardFooter className="p-4 border-t border-border flex justify-end">
             <Button
               type="submit"
-              disabled={isSaving || isUploadingLogo || slugStatus === "checking" || slugStatus === "unavailable"}
+              disabled={
+                isSaving ||
+                isUploadingLogo ||
+                isUploadingStorefront ||
+                slugStatus === "checking" ||
+                slugStatus === "unavailable"
+              }
               className="min-h-11 px-5 text-sm font-semibold"
             >
               {isSaving ? (

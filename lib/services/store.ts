@@ -12,7 +12,7 @@ import { DEFAULT_STORE_CATEGORIES } from "@/lib/store-defaults";
 import { effectiveStoreStatus, resolveInitialStoreStatus } from "@/lib/store-governance";
 import { validateStoreOnboarding } from "@/lib/store-validation";
 import { consumeWriteQuota, STORE_CREATE_LIMITS } from "@/lib/write-rate-limit";
-import { validateImageUrl } from "@/utils/supabase/storage";
+import { validateImageUrl, validatePrivateStoragePath } from "@/utils/supabase/storage";
 
 export class AlreadyOwnsStoreError extends AccessError {
   constructor(public store: typeof stores.$inferSelect) {
@@ -35,6 +35,9 @@ export function ownerStoreView(store: typeof stores.$inferSelect) {
     maxTables: store.maxTables ?? 15,
     dailyAiLimit: store.dailyAiLimit ?? 100,
     contactPhone: store.contactPhone ?? null,
+    address: store.address ?? null,
+    socialUrl: store.socialUrl ?? null,
+    storefrontPhotoPath: store.storefrontPhotoPath ?? null,
     statusReason: store.statusReason ?? null,
     reviewedAt: store.reviewedAt ?? null,
     subscriptionEndsAt: store.subscriptionEndsAt ?? null,
@@ -63,9 +66,20 @@ export async function createStoreForUser(user: User, input: unknown) {
         }
       : input;
 
-  const { name, slug, promptPayNumber, contactPhone, openingTime, closingTime, logoUrl: rawLogoUrl } =
-    validateStoreOnboarding(normalizedInput);
+  const {
+    name,
+    slug,
+    promptPayNumber,
+    contactPhone,
+    address,
+    socialUrl,
+    openingTime,
+    closingTime,
+    logoUrl: rawLogoUrl,
+    storefrontPhotoPath: rawStorefrontPath,
+  } = validateStoreOnboarding(normalizedInput);
   const logoUrl = validateImageUrl(rawLogoUrl, "restaurant-logos", user.id);
+  const storefrontPhotoPath = validatePrivateStoragePath(rawStorefrontPath, user.id);
 
   const turnstileToken =
     normalizedInput && typeof normalizedInput === "object" && !Array.isArray(normalizedInput)
@@ -114,6 +128,9 @@ export async function createStoreForUser(user: User, input: unknown) {
           logoUrl: logoUrl?.trim() || null,
           promptPayNumber,
           contactPhone,
+          address,
+          socialUrl,
+          storefrontPhotoPath,
           openingTime,
           closingTime,
           currency: "THB",
@@ -154,6 +171,9 @@ export async function createStoreForUser(user: User, input: unknown) {
       name: created.name,
       slug: created.slug,
       contactPhone: created.contactPhone,
+      address: created.address,
+      socialUrl: created.socialUrl,
+      hasStorefrontPhoto: Boolean(created.storefrontPhotoPath),
       ownerEmail: user.email ?? null,
     });
   }

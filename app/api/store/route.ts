@@ -10,7 +10,13 @@ import { validateStoreSettings } from "@/lib/store-validation";
 import { assertStoreAllowsCustomerAccess, assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 import { createStoreForUser, ownerStoreView } from "@/lib/services/store";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
-import { deleteStorageFile, validateImageUrl } from "@/utils/supabase/storage";
+import {
+  createSignedStorageUrl,
+  deletePrivateStorageFile,
+  deleteStorageFile,
+  validateImageUrl,
+  validatePrivateStoragePath,
+} from "@/utils/supabase/storage";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STORE_BODY_BYTES } from "@/lib/request-body";
@@ -45,7 +51,13 @@ export async function GET(req: Request) {
     }
 
     const { store } = await requireStoreAccess(["owner"]);
-    return NextResponse.json({ success: true, data: ownerStoreView(store) }, { headers: PRIVATE_HEADERS });
+    const storefrontPhotoUrl = store.storefrontPhotoPath
+      ? await createSignedStorageUrl("store-verifications", store.storefrontPhotoPath, 300)
+      : null;
+    return NextResponse.json(
+      { success: true, data: { ...ownerStoreView(store), storefrontPhotoUrl } },
+      { headers: PRIVATE_HEADERS }
+    );
   } catch (error) { return apiError(error, ctx); }
 }
 
@@ -81,13 +93,18 @@ export async function PUT(req: Request) {
     const values = validateStoreSettings(body);
     const logoUrl = body.logoUrl === undefined ? undefined
       : validateImageUrl(body.logoUrl, "restaurant-logos", user.id, store.logoUrl);
+    const storefrontPhotoPath = body.storefrontPhotoPath === undefined ? undefined
+      : validatePrivateStoragePath(body.storefrontPhotoPath, user.id, store.storefrontPhotoPath);
     if (values.slug !== undefined && values.slug !== store.slug) {
       const existing = await db.query.stores.findFirst({ where: eq(stores.slug, values.slug) });
       if (existing && existing.id !== store.id) throw new AccessError("URL ร้านนี้มีผู้ใช้งานแล้ว กรุณาเลือกชื่อใหม่", 409);
     }
     // Patch supplied fields only, so saving one setting does not restore stale values.
     const [updatedStore] = await db.update(stores).set({
-      ...values, ...(logoUrl !== undefined ? { logoUrl } : {}), updatedAt: new Date(),
+      ...values,
+      ...(logoUrl !== undefined ? { logoUrl } : {}),
+      ...(storefrontPhotoPath !== undefined ? { storefrontPhotoPath } : {}),
+      updatedAt: new Date(),
     }).where(eq(stores.id, store.id)).returning();
     if (!updatedStore) throw new AccessError("ไม่พบร้านค้า", 404);
 
@@ -96,6 +113,10 @@ export async function PUT(req: Request) {
     if (logoUrl !== undefined && store.logoUrl && store.logoUrl !== logoUrl) {
       try { await deleteStorageFile(store.logoUrl, "restaurant-logos", user.id); }
       catch (error) { console.error("Store logo cleanup failed:", safeErrorMeta(error)); }
+    }
+    if (storefrontPhotoPath !== undefined && store.storefrontPhotoPath && store.storefrontPhotoPath !== storefrontPhotoPath) {
+      try { await deletePrivateStorageFile(store.storefrontPhotoPath, "store-verifications", user.id); }
+      catch (error) { console.error("Storefront photo cleanup failed:", safeErrorMeta(error)); }
     }
 
     logAuditEvent("store.updated", {
@@ -107,11 +128,19 @@ export async function PUT(req: Request) {
         updatedFields: [
           ...Object.keys(values),
           ...(logoUrl !== undefined ? ["logoUrl"] : []),
+          ...(storefrontPhotoPath !== undefined ? ["storefrontPhotoPath"] : []),
         ],
       },
     });
 
-    return NextResponse.json({ success: true, data: ownerStoreView(updatedStore) }, { headers: PRIVATE_HEADERS });
+    const storefrontPhotoUrl = updatedStore.storefrontPhotoPath
+      ? await createSignedStorageUrl("store-verifications", updatedStore.storefrontPhotoPath, 300)
+      : null;
+
+    return NextResponse.json(
+      { success: true, data: { ...ownerStoreView(updatedStore), storefrontPhotoUrl } },
+      { headers: PRIVATE_HEADERS }
+    );
   } catch (error) {
     if (pgErrorCode(error) === "23505") {
       return NextResponse.json(

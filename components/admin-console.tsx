@@ -4,23 +4,34 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  AlertTriangle,
   Armchair,
   Ban,
   Calendar,
+  Camera,
   CheckCircle2,
   ClipboardList,
   Clock,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  Link2,
   LogOut,
   Mail,
+  MapPin,
   Phone,
   Receipt,
   RefreshCw,
   RotateCw,
+  Save,
   Search,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  StickyNote,
   Store,
+  Trash2,
+  Users,
   UtensilsCrossed,
   X,
   XCircle,
@@ -66,6 +77,10 @@ export interface AdminStoreRow {
   maxTables: number;
   dailyAiLimit: number;
   contactPhone: string | null;
+  address: string | null;
+  socialUrl: string | null;
+  hasStorefrontPhoto: boolean;
+  hasAdminNotes: boolean;
   statusReason: string | null;
   reviewedBy: string | null;
   reviewedAt: string | null;
@@ -76,6 +91,72 @@ export interface AdminStoreRow {
   tableCount: number;
   menuCount: number;
   orderCount: number;
+  billPaymentCount: number;
+}
+
+export type AdminStore = AdminStoreRow;
+
+export interface AdminStoreDetail {
+  store: {
+    id: string;
+    name: string;
+    slug: string | null;
+    logoUrl: string | null;
+    openingTime: string | null;
+    closingTime: string | null;
+    currency: string | null;
+    status: StoreStatus;
+    plan: StorePlan;
+    maxTables: number;
+    dailyAiLimit: number;
+    contactPhone: string | null;
+    address: string | null;
+    socialUrl: string | null;
+    storefrontPhotoPath: string | null;
+    storefrontPhotoUrl: string | null;
+    hasStorefrontPhoto: boolean;
+    adminNotes: string | null;
+    statusReason: string | null;
+    reviewedBy: string | null;
+    reviewedAt: string | null;
+    subscriptionEndsAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    ownerEmail: string | null;
+    hasPromptPay: boolean;
+    maskedPromptPay: string | null;
+  };
+  counts: {
+    tableCount: number;
+    menuCount: number;
+    orderCount: number;
+    billPaymentCount: number;
+  };
+  staff: Array<{
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    accepted: boolean;
+    createdAt: string;
+  }>;
+  sampleMenuItems: Array<{
+    id: string;
+    name: string;
+    price: string | number;
+    imageUrl: string | null;
+    isAvailable: boolean;
+    createdAt: string;
+  }>;
+  recentAuditLogs: Array<{
+    id: string;
+    actorUserId: string;
+    actorEmail: string;
+    action: string;
+    targetStoreId: string | null;
+    detail: string | null;
+    createdAt: string;
+  }>;
 }
 
 export type AdminStoreCounts = Record<"all" | StoreStatus, number>;
@@ -131,9 +212,75 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "admin.suspend": "ระงับร้านชั่วคราว",
   "admin.reactivate": "เปิดใช้งานอีกครั้ง",
   "admin.update_quota": "ปรับแพ็กเกจ / โควตา",
+  "admin.update_notes": "บันทึกโน้ตแอดมิน",
+  "admin.delete_store": "ลบร้านค้าถาวร",
+};
+
+const STAFF_ROLE_LABELS: Record<string, string> = {
+  owner: "เจ้าของร้าน",
+  cashier: "แคชเชียร์",
+  kitchen: "ครัว",
 };
 
 const PLANS: StorePlan[] = ["free", "starter", "pro"];
+
+function safeHttpsUrl(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || !trimmed.startsWith("https://")) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "https:" && parsed.hostname ? parsed.href : null;
+  } catch {
+    return null;
+  }
+}
+
+function extractDeletedStoreSummary(raw: string | null): { name: string | null; slug: string | null } {
+  if (!raw) return { name: null, slug: null };
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { name: null, slug: null };
+    return {
+      name: typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : null,
+      slug: typeof parsed.slug === "string" && parsed.slug.trim() ? parsed.slug.trim() : null,
+    };
+  } catch {
+    return { name: null, slug: null };
+  }
+}
+
+function storeRowFromDetail(detail: AdminStoreDetail): AdminStoreRow {
+  return {
+    id: detail.store.id,
+    name: detail.store.name,
+    slug: detail.store.slug,
+    logoUrl: detail.store.logoUrl,
+    openingTime: detail.store.openingTime,
+    closingTime: detail.store.closingTime,
+    currency: detail.store.currency,
+    status: detail.store.status,
+    plan: detail.store.plan,
+    maxTables: detail.store.maxTables,
+    dailyAiLimit: detail.store.dailyAiLimit,
+    contactPhone: detail.store.contactPhone,
+    address: detail.store.address,
+    socialUrl: detail.store.socialUrl,
+    hasStorefrontPhoto: detail.store.hasStorefrontPhoto,
+    hasAdminNotes: Boolean(detail.store.adminNotes?.trim()),
+    statusReason: detail.store.statusReason,
+    reviewedBy: detail.store.reviewedBy,
+    reviewedAt: detail.store.reviewedAt,
+    subscriptionEndsAt: detail.store.subscriptionEndsAt,
+    createdAt: detail.store.createdAt,
+    updatedAt: detail.store.updatedAt,
+    ownerEmail: detail.store.ownerEmail,
+    tableCount: detail.counts.tableCount,
+    menuCount: detail.counts.menuCount,
+    orderCount: detail.counts.orderCount,
+    billPaymentCount: detail.counts.billPaymentCount,
+  };
+}
 
 function formatBangkokDateTime(value: string | null | undefined): string {
   if (!value) return "-";
@@ -188,10 +335,29 @@ function formatAuditDetail(raw: string | null): string {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return raw;
     const parts: string[] = [];
 
+    if (typeof parsed.deletedStoreId === "string") {
+      if (typeof parsed.name === "string" && parsed.name.trim()) {
+        const slugText = typeof parsed.slug === "string" && parsed.slug ? ` (/r/${parsed.slug})` : "";
+        parts.push(`ร้าน: ${parsed.name.trim()}${slugText}`);
+      }
+      if (typeof parsed.orderCount === "number" || typeof parsed.billPaymentCount === "number") {
+        const oCount = typeof parsed.orderCount === "number" ? parsed.orderCount : 0;
+        const bCount = typeof parsed.billPaymentCount === "number" ? parsed.billPaymentCount : 0;
+        parts.push(`ออเดอร์ ${oCount.toLocaleString("th-TH")} · บิลชำระ ${bCount.toLocaleString("th-TH")}`);
+      }
+    }
     if (typeof parsed.previousStatus === "string" && typeof parsed.nextStatus === "string") {
       const prevLabel = STORE_STATUS_LABELS[parsed.previousStatus as StoreStatus] ?? parsed.previousStatus;
       const nextLabel = STORE_STATUS_LABELS[parsed.nextStatus as StoreStatus] ?? parsed.nextStatus;
       parts.push(`สถานะ: ${prevLabel} → ${nextLabel}`);
+    }
+    if (typeof parsed.hasNotes === "boolean") {
+      if (parsed.hasNotes) {
+        const len = typeof parsed.length === "number" ? parsed.length : 0;
+        parts.push(`บันทึกโน้ต (${len.toLocaleString("th-TH")} ตัวอักษร)`);
+      } else {
+        parts.push("ล้างโน้ตแอดมิน");
+      }
     }
     if (typeof parsed.reason === "string" && parsed.reason.trim()) {
       parts.push(`เหตุผล: ${parsed.reason.trim()}`);
@@ -272,9 +438,26 @@ export function AdminConsole({
   const [quotaSubEnd, setQuotaSubEnd] = useState("");
   const [quotaError, setQuotaError] = useState<string | null>(null);
 
+  // Inspector dialog state
+  const [inspectorStore, setInspectorStore] = useState<AdminStoreRow | null>(null);
+  const [inspectorDetail, setInspectorDetail] = useState<AdminStoreDetail | null>(null);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorError, setInspectorError] = useState<string | null>(null);
+  const [inspectorRefreshTick, setInspectorRefreshTick] = useState(0);
+  const [notesDraft, setNotesDraft] = useState("");
+  const [notesSaving, setNotesSaving] = useState(false);
+  const [notesFeedback, setNotesFeedback] = useState<{ kind: "success" | "error"; message: string } | null>(null);
+
+  // 2-Layer Safe Hard-Delete dialog state
+  const [deleteStore, setDeleteStore] = useState<AdminStoreRow | null>(null);
+  const [deleteReason, setDeleteReason] = useState("");
+  const [deleteConfirmSlug, setDeleteConfirmSlug] = useState("");
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const skipInitialStoreFetchRef = useRef(Boolean(initialStores));
   const storeFetchSeqRef = useRef(0);
   const auditFetchSeqRef = useRef(0);
+  const inspectorFetchSeqRef = useRef(0);
 
   // Debounce search query changes
   useEffect(() => {
@@ -368,6 +551,44 @@ export function AdminConsole({
     };
   }, [activeTab, auditLoaded, auditRefreshTick]);
 
+  // Fetch store inspector details when Inspector dialog is open
+  const inspectorStoreId = inspectorStore?.id ?? null;
+  useEffect(() => {
+    if (!inspectorStoreId) return;
+    const seq = ++inspectorFetchSeqRef.current;
+    let cancelled = false;
+
+    const loadDetail = async () => {
+      setInspectorLoading(true);
+      setInspectorError(null);
+      try {
+        const res = await fetch(`/api/admin/stores/${encodeURIComponent(inspectorStoreId)}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (cancelled || seq !== inspectorFetchSeqRef.current) return;
+        if (!res.ok || !json.success || !json.data) {
+          throw new Error(json.error || "ไม่สามารถโหลดรายละเอียดร้านค้าได้");
+        }
+        const detail = json.data as AdminStoreDetail;
+        setInspectorDetail(detail);
+        setNotesDraft(detail.store.adminNotes ?? "");
+      } catch (err) {
+        if (cancelled || seq !== inspectorFetchSeqRef.current) return;
+        setInspectorError(err instanceof Error ? err.message : "ไม่สามารถโหลดรายละเอียดร้านค้าได้");
+      } finally {
+        if (!cancelled && seq === inspectorFetchSeqRef.current) {
+          setInspectorLoading(false);
+        }
+      }
+    };
+
+    void loadDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [inspectorStoreId, inspectorRefreshTick]);
+
   const runStorePatch = async (
     storeId: string,
     payload: Record<string, unknown>,
@@ -405,7 +626,142 @@ export function AdminConsole({
       action === "approve"
         ? `อนุมัติเปิดร้าน "${store.name}" เรียบร้อยแล้ว`
         : `เปิดใช้งานร้าน "${store.name}" อีกครั้งเรียบร้อยแล้ว`;
-    await runStorePatch(store.id, { action }, label);
+    const ok = await runStorePatch(store.id, { action }, label);
+    if (ok && inspectorStore?.id === store.id) {
+      setInspectorRefreshTick((n) => n + 1);
+    }
+  };
+
+  const openInspector = (store: AdminStoreRow) => {
+    setInspectorStore(store);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setNotesDraft("");
+    setNotesFeedback(null);
+  };
+
+  const closeInspector = () => {
+    setInspectorStore(null);
+    setInspectorDetail(null);
+    setInspectorError(null);
+    setNotesFeedback(null);
+  };
+
+  const handleSaveNotes = async () => {
+    if (!inspectorDetail || notesSaving) return;
+    if (notesDraft.trim().length > 2000) {
+      setNotesFeedback({ kind: "error", message: "บันทึกผู้ดูแลต้องยาวไม่เกิน 2,000 ตัวอักษร" });
+      return;
+    }
+    setNotesSaving(true);
+    setNotesFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/stores/${encodeURIComponent(inspectorDetail.store.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_notes", notes: notesDraft }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        setNotesFeedback({ kind: "error", message: json.error || "ไม่สามารถบันทึกโน้ตได้" });
+        return;
+      }
+      const savedNotes = typeof json.data?.adminNotes === "string" ? json.data.adminNotes : null;
+      setNotesDraft(savedNotes ?? "");
+      setInspectorDetail((prev) =>
+        prev
+          ? {
+              ...prev,
+              store: {
+                ...prev.store,
+                adminNotes: savedNotes,
+              },
+            }
+          : prev
+      );
+      setNotesFeedback({
+        kind: "success",
+        message: savedNotes ? "บันทึกโน้ตภายในแอดมินเรียบร้อยแล้ว" : "ล้างโน้ตภายในแอดมินเรียบร้อยแล้ว",
+      });
+      setStoresRefreshTick((n) => n + 1);
+      setAuditLoaded(false);
+      setInspectorRefreshTick((n) => n + 1);
+    } catch {
+      setNotesFeedback({ kind: "error", message: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่" });
+    } finally {
+      setNotesSaving(false);
+    }
+  };
+
+  const openDeleteDialog = (store: AdminStoreRow) => {
+    setDeleteStore(store);
+    setDeleteReason("");
+    setDeleteConfirmSlug("");
+    setDeleteError(null);
+  };
+
+  const handleDeleteSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteStore || busyStoreId) return;
+    const billCount = deleteStore.billPaymentCount ?? 0;
+    if ((deleteStore.orderCount > 0 || billCount > 0) && deleteStore.status !== "suspended") {
+      setDeleteError("ร้านนี้มีประวัติออเดอร์/การรับเงินแล้ว กรุณากด “ระงับชั่วคราว” ก่อนจึงจะลบถาวรได้");
+      return;
+    }
+    const trimmedReason = deleteReason.trim();
+    if (!trimmedReason || trimmedReason.length > 500) {
+      setDeleteError("กรุณาระบุเหตุผลในการลบถาวร 1–500 ตัวอักษร");
+      return;
+    }
+    if (!deleteStore.slug || deleteConfirmSlug !== deleteStore.slug) {
+      setDeleteError("กรุณาพิมพ์ลิงก์ร้าน (slug) ให้ตรงทุกตัวอักษรเพื่อยืนยัน");
+      return;
+    }
+
+    setBusyStoreId(deleteStore.id);
+    setDeleteError(null);
+    setActionError(null);
+    setActionNotice(null);
+    try {
+      const res = await fetch(`/api/admin/stores/${encodeURIComponent(deleteStore.id)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reason: trimmedReason,
+          confirmSlug: deleteConfirmSlug,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        const msg = json.error || "ไม่สามารถลบร้านค้าได้ กรุณาลองใหม่";
+        setDeleteError(msg);
+        return;
+      }
+      const removedCount = typeof json.data?.storageRemovedCount === "number" ? json.data.storageRemovedCount : 0;
+      const cleanupFailed = Boolean(json.data?.storageCleanupFailed);
+      setActionNotice(
+        `ลบร้าน "${deleteStore.name}" (/r/${deleteStore.slug}) ถาวรเรียบร้อยแล้ว (ลบไฟล์รูปภาพใน Storage ${removedCount} ไฟล์)`
+      );
+      if (cleanupFailed) {
+        setActionError(
+          `คำเตือน: ลบร้าน "${deleteStore.name}" ออกจากฐานข้อมูลแล้ว แต่ลบไฟล์รูปภาพบางส่วนใน Storage ไม่สำเร็จ กรุณาตรวจสอบภายหลัง`
+        );
+      }
+      const deletedId = deleteStore.id;
+      setDeleteStore(null);
+      setDeleteReason("");
+      setDeleteConfirmSlug("");
+      if (inspectorStore?.id === deletedId) {
+        closeInspector();
+      }
+      setStoresRefreshTick((n) => n + 1);
+      setAuditLoaded(false);
+      setAuditRefreshTick((n) => n + 1);
+    } catch {
+      setDeleteError("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง");
+    } finally {
+      setBusyStoreId(null);
+    }
   };
 
   const openReasonDialog = (kind: "reject" | "suspend", store: AdminStoreRow) => {
@@ -848,6 +1204,33 @@ export function AdminConsole({
                               <Badge variant="secondary">
                                 แพ็กเกจ {STORE_PLAN_LABELS[store.plan]}
                               </Badge>
+                              {store.hasStorefrontPhoto && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-200"
+                                >
+                                  <Camera className="size-3" aria-hidden="true" />
+                                  <span>มีรูปหน้าร้าน</span>
+                                </Badge>
+                              )}
+                              {safeHttpsUrl(store.socialUrl) && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-violet-300 bg-violet-50 text-violet-900 dark:border-violet-700 dark:bg-violet-950/50 dark:text-violet-200"
+                                >
+                                  <Link2 className="size-3" aria-hidden="true" />
+                                  <span>มีลิงก์เพจ/แผนที่</span>
+                                </Badge>
+                              )}
+                              {store.hasAdminNotes && (
+                                <Badge
+                                  variant="outline"
+                                  className="border-amber-300 bg-amber-50/70 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200"
+                                >
+                                  <StickyNote className="size-3" aria-hidden="true" />
+                                  <span>มีโน้ตแอดมิน</span>
+                                </Badge>
+                              )}
                             </div>
                             <p className="font-mono text-xs text-muted-foreground">
                               /r/{store.slug || "-"}
@@ -882,6 +1265,17 @@ export function AdminConsole({
                               </strong>
                             </span>
                           </div>
+                          {store.address && (
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                ที่อยู่:{" "}
+                                <strong className="font-medium text-foreground">
+                                  {store.address}
+                                </strong>
+                              </span>
+                            </div>
+                          )}
                           {store.subscriptionEndsAt && (
                             <div className="flex items-center gap-1.5 min-w-0">
                               <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
@@ -910,6 +1304,10 @@ export function AdminConsole({
                             {store.orderCount} ออเดอร์
                           </span>
                           <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 tabular-nums text-foreground">
+                            <CreditCard className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                            {store.billPaymentCount ?? 0} บิลชำระ
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 tabular-nums text-foreground">
                             <Sparkles className="size-3.5 text-muted-foreground" aria-hidden="true" />
                             AI {store.dailyAiLimit.toLocaleString("th-TH")}/วัน
                             {store.dailyAiLimit === 0 ? " (ปิดใช้งาน)" : ""}
@@ -926,6 +1324,17 @@ export function AdminConsole({
 
                         {/* Actions */}
                         <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => openInspector(store)}
+                            className="min-h-11 px-4 text-xs sm:text-sm"
+                          >
+                            <Eye className="size-4" aria-hidden="true" />
+                            <span>ตรวจสอบรายละเอียด</span>
+                          </Button>
+
                           {store.status === "pending_review" && (
                             <>
                               <Button
@@ -993,6 +1402,17 @@ export function AdminConsole({
                           >
                             <SlidersHorizontal className="size-4" aria-hidden="true" />
                             <span>แพ็กเกจ / โควตา</span>
+                          </Button>
+
+                          <Button
+                            type="button"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={() => openDeleteDialog(store)}
+                            className="min-h-11 px-4 text-xs sm:text-sm border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                            <span>ลบร้านถาวร</span>
                           </Button>
                         </div>
                       </CardContent>
@@ -1064,35 +1484,45 @@ export function AdminConsole({
               </Card>
             ) : (
               <div className="space-y-2.5">
-                {auditLogs.map((log) => (
-                  <Card key={log.id} size="sm">
-                    <CardContent className="space-y-1.5 py-3">
-                      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="secondary">
-                            {AUDIT_ACTION_LABELS[log.action] ?? log.action}
-                          </Badge>
-                          <span className="text-sm font-semibold text-foreground">
-                            {log.targetStoreName || "ร้านค้าที่ถูกลบ"}
-                          </span>
-                          {log.targetStoreSlug && (
-                            <span className="font-mono text-xs text-muted-foreground">
-                              /r/{log.targetStoreSlug}
+                {auditLogs.map((log) => {
+                  const deletedMeta =
+                    !log.targetStoreName && log.action === "admin.delete_store"
+                      ? extractDeletedStoreSummary(log.detail)
+                      : { name: null, slug: null };
+                  const displayStoreName =
+                    log.targetStoreName ||
+                    (deletedMeta.name ? `${deletedMeta.name} (ถูกลบแล้ว)` : "ร้านค้าที่ถูกลบ");
+                  const displayStoreSlug = log.targetStoreSlug || deletedMeta.slug;
+                  return (
+                    <Card key={log.id} size="sm">
+                      <CardContent className="space-y-1.5 py-3">
+                        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Badge variant="secondary">
+                              {AUDIT_ACTION_LABELS[log.action] ?? log.action}
+                            </Badge>
+                            <span className="text-sm font-semibold text-foreground">
+                              {displayStoreName}
                             </span>
-                          )}
+                            {displayStoreSlug && (
+                              <span className="font-mono text-xs text-muted-foreground">
+                                /r/{displayStoreSlug}
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {formatBangkokDateTime(log.createdAt)}
+                          </span>
                         </div>
-                        <span className="text-xs tabular-nums text-muted-foreground">
-                          {formatBangkokDateTime(log.createdAt)}
-                        </span>
-                      </div>
 
-                      <p className="text-xs text-foreground">{formatAuditDetail(log.detail)}</p>
-                      <p className="text-[11px] text-muted-foreground">
-                        ผู้ดำเนินการ: {log.actorEmail}
-                      </p>
-                    </CardContent>
-                  </Card>
-                ))}
+                        <p className="text-xs text-foreground">{formatAuditDetail(log.detail)}</p>
+                        <p className="text-[11px] text-muted-foreground">
+                          ผู้ดำเนินการ: {log.actorEmail}
+                        </p>
+                      </CardContent>
+                    </Card>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1324,6 +1754,721 @@ export function AdminConsole({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Store Inspector Dialog */}
+      <Dialog
+        open={Boolean(inspectorStore)}
+        onOpenChange={(open) => {
+          if (!open && !notesSaving && !busyStoreId) {
+            closeInspector();
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              <span>{inspectorDetail?.store.name ?? inspectorStore?.name ?? "รายละเอียดร้านค้า"}</span>
+              {(inspectorDetail?.store.status ?? inspectorStore?.status) && (
+                <Badge
+                  variant="outline"
+                  className={statusBadgeClass((inspectorDetail?.store.status ?? inspectorStore?.status)!)}
+                >
+                  {STORE_STATUS_LABELS[(inspectorDetail?.store.status ?? inspectorStore?.status)!]}
+                </Badge>
+              )}
+            </DialogTitle>
+            <DialogDescription className="font-mono text-xs">
+              /r/{inspectorDetail?.store.slug ?? inspectorStore?.slug ?? "-"}
+            </DialogDescription>
+          </DialogHeader>
+
+          {inspectorLoading && !inspectorDetail ? (
+            <div role="status" className="space-y-4 py-2">
+              <span className="sr-only">กำลังโหลดรายละเอียดร้านค้า</span>
+              <Skeleton className="h-44 w-full rounded-xl" />
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+                <Skeleton className="h-10 w-full" />
+              </div>
+              <Skeleton className="h-24 w-full rounded-xl" />
+            </div>
+          ) : inspectorError && !inspectorDetail ? (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive"
+            >
+              <span className="flex items-center gap-2">
+                <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+                {inspectorError}
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setInspectorRefreshTick((n) => n + 1)}
+                className="min-h-11"
+              >
+                ลองใหม่อีกครั้ง
+              </Button>
+            </div>
+          ) : inspectorDetail ? (
+            (() => {
+              const dStore = inspectorDetail.store;
+              const dCounts = inspectorDetail.counts;
+              const safePhotoUrl = safeHttpsUrl(dStore.storefrontPhotoUrl);
+              const safeSocialUrl = safeHttpsUrl(dStore.socialUrl);
+              const detailRow = storeRowFromDetail(inspectorDetail);
+              const isInspectorBusy = busyStoreId === dStore.id;
+              return (
+                <div className="space-y-5">
+                  {inspectorError && (
+                    <div
+                      role="alert"
+                      className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                    >
+                      <span>{inspectorError}</span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setInspectorRefreshTick((n) => n + 1)}
+                      >
+                        รีเฟรช
+                      </Button>
+                    </div>
+                  )}
+
+                  {/* Section 1: Store Verification Details */}
+                  <section className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-foreground">
+                        1. ข้อมูลยืนยันตัวตนร้าน
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground">
+                        สมัครเมื่อ {formatBangkokDateTime(dStore.createdAt)}
+                      </span>
+                    </div>
+
+                    {/* Storefront Photo */}
+                    <div className="space-y-2">
+                      {safePhotoUrl ? (
+                        <div className="space-y-2">
+                          <div className="overflow-hidden rounded-lg border border-border bg-background">
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={safePhotoUrl}
+                              alt={`รูปหน้าร้านจริงของ ${dStore.name}`}
+                              loading="lazy"
+                              className="max-h-64 w-full object-cover"
+                            />
+                          </div>
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span className="text-muted-foreground">
+                              รูปหน้าร้านจริง (ลิงก์ส่วนตัวอายุ 5 นาที)
+                            </span>
+                            <a
+                              href={safePhotoUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-9 items-center gap-1 font-medium text-primary underline underline-offset-4 hover:opacity-80"
+                            >
+                              <ExternalLink className="size-3.5" aria-hidden="true" />
+                              <span>เปิดรูปเต็ม</span>
+                            </a>
+                          </div>
+                        </div>
+                      ) : dStore.hasStorefrontPhoto ? (
+                        <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+                          มีไฟล์รูปหน้าร้านในระบบ แต่ไม่สามารถสร้างลิงก์ชั่วคราวได้ในขณะนี้ กรุณาลองรีเฟรช
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-background px-3 py-3 text-xs text-muted-foreground">
+                          <Camera className="size-4 shrink-0" aria-hidden="true" />
+                          <Badge variant="outline" className="text-muted-foreground">
+                            ยังไม่ได้อัปโหลดรูปหน้าร้าน
+                          </Badge>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Store Details Grid */}
+                    <dl className="grid grid-cols-1 gap-2.5 text-xs sm:grid-cols-2">
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">ลิงก์เพจร้าน / Google Maps</dt>
+                        <dd className="mt-0.5 break-all font-medium text-foreground">
+                          {safeSocialUrl ? (
+                            <a
+                              href={safeSocialUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-primary underline underline-offset-4 hover:opacity-80"
+                            >
+                              <span className="break-all">{safeSocialUrl}</span>
+                              <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
+                            </a>
+                          ) : (
+                            <span className="text-muted-foreground">ยังไม่ระบุ</span>
+                          )}
+                        </dd>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">ที่อยู่ร้าน / ย่านที่ตั้ง</dt>
+                        <dd className="mt-0.5 break-words font-medium text-foreground">
+                          {dStore.address || <span className="text-muted-foreground">ยังไม่ระบุ</span>}
+                        </dd>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">เบอร์ติดต่อ / LINE</dt>
+                        <dd className="mt-0.5 font-medium text-foreground">
+                          {dStore.contactPhone || <span className="text-muted-foreground">ยังไม่ระบุ</span>}
+                        </dd>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">อีเมลเจ้าของร้าน</dt>
+                        <dd className="mt-0.5 break-all font-medium text-foreground">
+                          {dStore.ownerEmail || <span className="text-muted-foreground">ไม่ระบุอีเมล</span>}
+                        </dd>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">พร้อมเพย์ (ปกปิดบางส่วน)</dt>
+                        <dd className="mt-0.5 font-mono font-medium text-foreground">
+                          {dStore.maskedPromptPay || <span className="font-sans text-muted-foreground">ยังไม่ตั้งค่า</span>}
+                        </dd>
+                      </div>
+
+                      <div className="rounded-lg border border-border bg-background p-2.5">
+                        <dt className="text-muted-foreground">เวลาเปิด-ปิด</dt>
+                        <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+                          {dStore.openingTime || "-"} – {dStore.closingTime || "-"}
+                        </dd>
+                      </div>
+                    </dl>
+
+                    {/* Plan & Quota Summary */}
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <Badge variant="secondary">แพ็กเกจ {STORE_PLAN_LABELS[dStore.plan]}</Badge>
+                      <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                        {dCounts.tableCount} / {dStore.maxTables} โต๊ะ
+                      </span>
+                      <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                        {dCounts.menuCount} เมนู
+                      </span>
+                      <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                        {dCounts.orderCount} ออเดอร์
+                      </span>
+                      <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                        {dCounts.billPaymentCount} บิลชำระ
+                      </span>
+                      <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                        AI {dStore.dailyAiLimit.toLocaleString("th-TH")}/วัน
+                      </span>
+                      {dStore.subscriptionEndsAt && (
+                        <span className="rounded-md border border-border bg-background px-2 py-1 tabular-nums">
+                          หมดอายุ {formatBangkokDate(dStore.subscriptionEndsAt)}
+                        </span>
+                      )}
+                    </div>
+
+                    {dStore.statusReason && (
+                      <div className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                        <span className="font-semibold">เหตุผลสถานะล่าสุด: </span>
+                        <span>{dStore.statusReason}</span>
+                      </div>
+                    )}
+
+                    {/* Quick Actions inside Inspector */}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                      {dStore.status === "pending_review" && (
+                        <>
+                          <Button
+                            type="button"
+                            disabled={isInspectorBusy}
+                            onClick={() => void handleQuickAction(detailRow, "approve")}
+                            className="min-h-11 px-3.5 text-xs"
+                          >
+                            {isInspectorBusy ? (
+                              <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <CheckCircle2 className="size-4" aria-hidden="true" />
+                            )}
+                            <span>อนุมัติเปิดร้าน</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={isInspectorBusy}
+                            onClick={() => {
+                              closeInspector();
+                              openReasonDialog("reject", detailRow);
+                            }}
+                            className="min-h-11 px-3.5 text-xs"
+                          >
+                            <XCircle className="size-4" aria-hidden="true" />
+                            <span>ปฏิเสธ &amp; คืนลิงก์</span>
+                          </Button>
+                        </>
+                      )}
+
+                      {dStore.status === "active" && (
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          disabled={isInspectorBusy}
+                          onClick={() => {
+                            closeInspector();
+                            openReasonDialog("suspend", detailRow);
+                          }}
+                          className="min-h-11 px-3.5 text-xs"
+                        >
+                          <Ban className="size-4" aria-hidden="true" />
+                          <span>ระงับชั่วคราว</span>
+                        </Button>
+                      )}
+
+                      {(dStore.status === "suspended" || dStore.status === "rejected") && (
+                        <Button
+                          type="button"
+                          disabled={isInspectorBusy}
+                          onClick={() => void handleQuickAction(detailRow, "reactivate")}
+                          className="min-h-11 px-3.5 text-xs"
+                        >
+                          {isInspectorBusy ? (
+                            <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <RefreshCw className="size-4" aria-hidden="true" />
+                          )}
+                          <span>เปิดใช้งานอีกครั้ง</span>
+                        </Button>
+                      )}
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isInspectorBusy}
+                        onClick={() => {
+                          closeInspector();
+                          openQuotaDialog(detailRow);
+                        }}
+                        className="min-h-11 px-3.5 text-xs"
+                      >
+                        <SlidersHorizontal className="size-4" aria-hidden="true" />
+                        <span>แพ็กเกจ / โควตา</span>
+                      </Button>
+
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isInspectorBusy}
+                        onClick={() => {
+                          closeInspector();
+                          openDeleteDialog(detailRow);
+                        }}
+                        className="min-h-11 px-3.5 text-xs border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                      >
+                        <Trash2 className="size-4" aria-hidden="true" />
+                        <span>ลบร้านถาวร</span>
+                      </Button>
+                    </div>
+                  </section>
+
+                  {/* Section 2: Internal Admin Notes */}
+                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="admin-inspector-notes" className="text-sm font-bold text-foreground">
+                        2. โน้ตภายในแอดมิน
+                      </Label>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        {notesDraft.length}/2000
+                      </span>
+                    </div>
+                    <textarea
+                      id="admin-inspector-notes"
+                      rows={3}
+                      maxLength={2000}
+                      value={notesDraft}
+                      onChange={(e) => setNotesDraft(e.target.value)}
+                      placeholder="บันทึกช่วยจำเฉพาะผู้ดูแลระบบ (เจ้าของร้านมองไม่เห็น)"
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        {notesFeedback && (
+                          <p
+                            role={notesFeedback.kind === "error" ? "alert" : "status"}
+                            className={`text-xs ${
+                              notesFeedback.kind === "error"
+                                ? "text-destructive"
+                                : "text-emerald-700 dark:text-emerald-400"
+                            }`}
+                          >
+                            {notesFeedback.message}
+                          </p>
+                        )}
+                      </div>
+                      <Button
+                        type="button"
+                        disabled={notesSaving}
+                        onClick={() => void handleSaveNotes()}
+                        className="min-h-11 px-4 text-xs"
+                      >
+                        {notesSaving ? (
+                          <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Save className="size-4" aria-hidden="true" />
+                        )}
+                        <span>บันทึกโน้ต</span>
+                      </Button>
+                    </div>
+                  </section>
+
+                  {/* Section 3: Sample Menu Items & Staff */}
+                  <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+                          <UtensilsCrossed className="size-4 text-muted-foreground" aria-hidden="true" />
+                          <span>3. ตัวอย่างเมนูของร้าน</span>
+                        </h3>
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          ล่าสุด {inspectorDetail.sampleMenuItems.length} / {dCounts.menuCount}
+                        </span>
+                      </div>
+
+                      {inspectorDetail.sampleMenuItems.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                          ยังไม่มีรายการเมนู
+                        </p>
+                      ) : (
+                        <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                          {inspectorDetail.sampleMenuItems.map((item) => {
+                            const thumbUrl = safeHttpsUrl(item.imageUrl);
+                            return (
+                              <li
+                                key={item.id}
+                                className="flex items-center justify-between gap-2.5 rounded-lg border border-border bg-background p-2 text-xs"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+                                    {thumbUrl ? (
+                                      /* eslint-disable-next-line @next/next/no-img-element */
+                                      <img
+                                        src={thumbUrl}
+                                        alt={item.name}
+                                        loading="lazy"
+                                        className="size-full object-cover"
+                                      />
+                                    ) : (
+                                      <UtensilsCrossed className="size-4 text-muted-foreground" aria-hidden="true" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <p className="truncate font-medium text-foreground">{item.name}</p>
+                                    <p className="tabular-nums text-muted-foreground">
+                                      ฿{Number(item.price).toLocaleString("th-TH")}
+                                    </p>
+                                  </div>
+                                </div>
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    item.isAvailable
+                                      ? "shrink-0 border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                      : "shrink-0 text-muted-foreground"
+                                  }
+                                >
+                                  {item.isAvailable ? "พร้อมขาย" : "หมดชั่วคราว"}
+                                </Badge>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+
+                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+                          <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+                          <span>รายชื่อพนักงาน</span>
+                        </h3>
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {inspectorDetail.staff.length} คน
+                        </span>
+                      </div>
+
+                      {inspectorDetail.staff.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-muted-foreground">
+                          ยังไม่มีข้อมูลพนักงาน
+                        </p>
+                      ) : (
+                        <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                          {inspectorDetail.staff.map((member) => (
+                            <li
+                              key={member.id}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background p-2.5 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-foreground">{member.name}</p>
+                                <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1.5">
+                                <Badge variant="secondary">
+                                  {STAFF_ROLE_LABELS[member.role] ?? member.role}
+                                </Badge>
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    member.accepted
+                                      ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                                      : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+                                  }
+                                >
+                                  {member.accepted ? "ยืนยันแล้ว" : "รอรับคำเชิญ"}
+                                </Badge>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* Section 4: Per-Store Audit Logs */}
+                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                    <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
+                      <ClipboardList className="size-4 text-muted-foreground" aria-hidden="true" />
+                      <span>4. ประวัติ Audit Log เฉพาะร้านนี้</span>
+                    </h3>
+
+                    {inspectorDetail.recentAuditLogs.length === 0 ? (
+                      <p className="py-3 text-center text-xs text-muted-foreground">
+                        ยังไม่มีประวัติการดำเนินการของร้านนี้
+                      </p>
+                    ) : (
+                      <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                        {inspectorDetail.recentAuditLogs.map((log) => (
+                          <li
+                            key={log.id}
+                            className="space-y-1 rounded-lg border border-border bg-background p-2.5 text-xs"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <Badge variant="secondary">
+                                {AUDIT_ACTION_LABELS[log.action] ?? log.action}
+                              </Badge>
+                              <span className="text-[11px] tabular-nums text-muted-foreground">
+                                {formatBangkokDateTime(log.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-foreground">{formatAuditDetail(log.detail)}</p>
+                            <p className="text-[11px] text-muted-foreground">
+                              ผู้ดำเนินการ: {log.actorEmail}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </section>
+                </div>
+              );
+            })()
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={notesSaving || Boolean(busyStoreId)}
+              onClick={closeInspector}
+              className="min-h-11"
+            >
+              ปิดหน้าต่าง
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 2-Layer Safe Hard-Delete Dialog */}
+      <Dialog
+        open={Boolean(deleteStore)}
+        onOpenChange={(open) => {
+          if (!open && !busyStoreId) {
+            setDeleteStore(null);
+            setDeleteError(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          {(() => {
+            const billCount = deleteStore?.billPaymentCount ?? 0;
+            const requiresSuspendFirst = Boolean(
+              deleteStore &&
+                (deleteStore.orderCount > 0 || billCount > 0) &&
+                deleteStore.status !== "suspended"
+            );
+            const slugMatches = Boolean(deleteStore?.slug && deleteConfirmSlug === deleteStore.slug);
+            const canSubmitDelete =
+              !busyStoreId &&
+              !requiresSuspendFirst &&
+              deleteReason.trim().length >= 1 &&
+              deleteReason.trim().length <= 500 &&
+              slugMatches;
+
+            return (
+              <>
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-destructive">
+                    <AlertTriangle className="size-5 shrink-0" aria-hidden="true" />
+                    <span>ลบร้านค้าถาวร</span>
+                  </DialogTitle>
+                  <DialogDescription>
+                    การลบถาวรจะลบข้อมูลร้าน เมนู โต๊ะ พนักงาน ออเดอร์ และไฟล์รูปภาพทั้งหมดออกจากระบบ ไม่สามารถกู้คืนได้ (ประวัติการลบจะถูกเก็บไว้ใน Audit Log)
+                  </DialogDescription>
+                </DialogHeader>
+
+                {deleteStore && (
+                  <form onSubmit={handleDeleteSubmit} className="space-y-4">
+                    {/* Store Summary Box */}
+                    <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-foreground">{deleteStore.name}</span>
+                        <Badge variant="outline" className={statusBadgeClass(deleteStore.status)}>
+                          {STORE_STATUS_LABELS[deleteStore.status]}
+                        </Badge>
+                      </div>
+                      <p className="font-mono text-muted-foreground">
+                        ลิงก์ร้าน (slug): <strong className="text-foreground">{deleteStore.slug || "-"}</strong>
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 tabular-nums">
+                        <span className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+                          {deleteStore.orderCount} ออเดอร์
+                        </span>
+                        <span className="rounded-md border border-border bg-background px-2 py-1 text-foreground">
+                          {billCount} บิลชำระ
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Layer-1 Guardrail Banner */}
+                    {requiresSuspendFirst && (
+                      <div
+                        role="alert"
+                        className="space-y-2.5 rounded-xl border border-amber-400 bg-amber-50 p-3.5 text-xs text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+                      >
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                          <p className="font-medium leading-relaxed">
+                            ร้านนี้มีประวัติออเดอร์/การรับเงินแล้ว กรุณากด “ระงับชั่วคราว” ก่อนจึงจะลบถาวรได้
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => {
+                            const target = deleteStore;
+                            setDeleteStore(null);
+                            setDeleteError(null);
+                            openReasonDialog("suspend", target);
+                          }}
+                          className="min-h-10 w-full border-amber-500/60 bg-background text-xs text-foreground hover:bg-amber-100/60 dark:hover:bg-amber-900/40"
+                        >
+                          <Ban className="size-3.5" aria-hidden="true" />
+                          <span>ไประงับร้านชั่วคราวก่อน</span>
+                        </Button>
+                      </div>
+                    )}
+
+                    {/* Step 1: Reason */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <Label htmlFor="admin-delete-reason" className="text-xs font-semibold">
+                          1. เหตุผลในการลบถาวร <span className="text-destructive">*</span>
+                        </Label>
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          {deleteReason.trim().length}/500
+                        </span>
+                      </div>
+                      <textarea
+                        id="admin-delete-reason"
+                        required
+                        rows={3}
+                        maxLength={500}
+                        disabled={requiresSuspendFirst || Boolean(busyStoreId)}
+                        value={deleteReason}
+                        onChange={(e) => setDeleteReason(e.target.value)}
+                        placeholder="เช่น ร้านสแปม / ร้านทดสอบที่ไม่มีการใช้งานจริง / เจ้าของร้านขอลบบัญชี"
+                        className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-input/30"
+                      />
+                    </div>
+
+                    {/* Step 2: Confirm Slug */}
+                    <div className="space-y-1.5">
+                      <Label htmlFor="admin-delete-confirm-slug" className="text-xs font-semibold">
+                        2. พิมพ์ลิงก์ร้าน (<code className="font-mono">{deleteStore.slug || "-"}</code>) เพื่อยืนยัน{" "}
+                        <span className="text-destructive">*</span>
+                      </Label>
+                      <Input
+                        id="admin-delete-confirm-slug"
+                        type="text"
+                        required
+                        autoComplete="off"
+                        disabled={requiresSuspendFirst || Boolean(busyStoreId)}
+                        value={deleteConfirmSlug}
+                        onChange={(e) => setDeleteConfirmSlug(e.target.value)}
+                        placeholder={deleteStore.slug || ""}
+                        className="h-11 font-mono text-sm"
+                      />
+                      {deleteConfirmSlug && !slugMatches && (
+                        <p className="text-[11px] text-destructive">
+                          ลิงก์ร้านที่พิมพ์ยังไม่ตรงกับ {deleteStore.slug}
+                        </p>
+                      )}
+                    </div>
+
+                    {deleteError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {deleteError}
+                      </p>
+                    )}
+
+                    <DialogFooter>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={Boolean(busyStoreId)}
+                        onClick={() => {
+                          setDeleteStore(null);
+                          setDeleteError(null);
+                        }}
+                        className="min-h-11"
+                      >
+                        ยกเลิก
+                      </Button>
+                      <Button
+                        type="submit"
+                        variant="destructive"
+                        disabled={!canSubmitDelete}
+                        className="min-h-11"
+                      >
+                        {busyStoreId ? (
+                          <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        )}
+                        <span>ยืนยันลบร้านถาวร</span>
+                      </Button>
+                    </DialogFooter>
+                  </form>
+                )}
+              </>
+            );
+          })()}
         </DialogContent>
       </Dialog>
     </div>
