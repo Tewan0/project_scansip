@@ -28,6 +28,7 @@ const SELF_AUTH_API_EXACT = new Set([
   "/api/categories",
   "/api/staff",
   "/api/staff/invitations",
+  "/api/staff/orders",
   "/api/store",
   "/api/upload",
   "/api/health",

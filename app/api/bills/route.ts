@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, orderItems, tables, billPayments } from "@/db/schema";
 import { requireStoreAccess, AccessError, apiError } from "@/lib/auth";
 import { createRequestContext } from "@/lib/observability";
 import { billIdentity, buildBills, buildBillIndex } from "@/lib/bills-server";
+import { normalizeSelectedOptions } from "@/lib/menu-options";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 const MAX_BILL_INDEX_ORDERS = 10_000;
@@ -26,23 +27,66 @@ export async function GET(req: Request) {
     if (!["current", "history"].includes(view) || !["all", "active"].includes(scope) || !Number.isInteger(page) || page < 1 || page > 100000 ||
       (table && (!/^\d+$/.test(table) || Number(table) < 1 || Number(table) > MAX_LEGACY_TABLE_NUMBER)) ||
       (date && !isValidIsoDate(date))) throw new AccessError("ตัวกรองบิลไม่ถูกต้อง", 400);
+    const indexColumns = {
+      id: true,
+      storeId: true,
+      tableNumber: true,
+      sessionToken: true,
+      channel: true,
+      queueLabel: true,
+      status: true,
+      paymentStatus: true,
+      servingRequired: true,
+      deliveredAt: true,
+      createdAt: true,
+    } as const;
     // Frontdesk polling passes scope=active to read only occupied-table rounds
-    // instead of scanning closed bill history every few seconds.
+    // and active takeaway orders instead of scanning closed bill history every few seconds.
     const activeOnly = scope === "active" && view === "current";
     let floor: (typeof tables.$inferSelect)[];
-    let tickets: Pick<typeof orders.$inferSelect, "id" | "storeId" | "tableNumber" | "sessionToken" | "createdAt">[];
+    let tickets: Pick<
+      typeof orders.$inferSelect,
+      | "id"
+      | "storeId"
+      | "tableNumber"
+      | "sessionToken"
+      | "channel"
+      | "queueLabel"
+      | "status"
+      | "paymentStatus"
+      | "servingRequired"
+      | "deliveredAt"
+      | "createdAt"
+    >[];
     if (activeOnly) {
       floor = await db.query.tables.findMany({ where: eq(tables.storeId, store.id) });
       const activeTokens = floor
         .filter((row) => row.status === "occupied" && Boolean(row.currentSessionToken))
         .map((row) => row.currentSessionToken!);
-      tickets = activeTokens.length
+      const occupiedPredicate = activeTokens.length
+        ? and(
+            inArray(orders.sessionToken, activeTokens),
+            table ? eq(orders.tableNumber, Number(table)) : undefined,
+          )
+        : undefined;
+      const activeTakeawayPredicate = !table
+        ? and(
+            eq(orders.channel, "takeaway"),
+            ne(orders.status, "cancelled"),
+            or(
+              eq(orders.paymentStatus, "unpaid"),
+              inArray(orders.status, ["pending", "preparing"]),
+              and(eq(orders.servingRequired, true), isNull(orders.deliveredAt)),
+            ),
+          )
+        : undefined;
+      const activePredicates = [occupiedPredicate, activeTakeawayPredicate].filter(Boolean);
+      tickets = activePredicates.length
         ? await db.query.orders.findMany({
-            columns: { id: true, storeId: true, tableNumber: true, sessionToken: true, createdAt: true },
+            columns: indexColumns,
             where: and(
               eq(orders.storeId, store.id),
-              inArray(orders.sessionToken, activeTokens),
-              table ? eq(orders.tableNumber, Number(table)) : undefined,
+              activePredicates.length === 1 ? activePredicates[0] : or(...activePredicates),
             ),
             limit: MAX_BILL_INDEX_ORDERS,
           })
@@ -52,7 +96,7 @@ export async function GET(req: Request) {
       // unbounded historical growth cannot exhaust memory.
       [tickets, floor] = await Promise.all([
         db.query.orders.findMany({
-          columns: { id: true, storeId: true, tableNumber: true, sessionToken: true, createdAt: true },
+          columns: indexColumns,
           where: and(eq(orders.storeId, store.id), table ? eq(orders.tableNumber, Number(table)) : undefined),
           orderBy: [desc(orders.createdAt)],
           limit: MAX_BILL_INDEX_ORDERS,
@@ -128,8 +172,14 @@ export async function GET(req: Request) {
     for (const bill of data) {
       for (const order of bill.orders) {
         order.items = (itemsByOrder.get(order.id) ?? [])
-          .map(({ id, menuName, quantity, unitPrice, specialInstruction, status }) => ({
-            id, menuName, quantity, unitPrice, specialInstruction, status,
+          .map(({ id, menuName, quantity, unitPrice, specialInstruction, selectedOptions, status }) => ({
+            id,
+            menuName,
+            quantity,
+            unitPrice,
+            specialInstruction,
+            selectedOptions: normalizeSelectedOptions(selectedOptions),
+            status,
           }));
       }
     }

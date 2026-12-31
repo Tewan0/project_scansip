@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { and, desc, eq } from "drizzle-orm";
 import { orders, serviceRequests } from "@/db/schema";
 import { withCustomerSession, customerError } from "@/lib/customer-session";
+import { normalizeSelectedOptions } from "@/lib/menu-options";
 import { createRequestContext } from "@/lib/observability";
 
 export async function GET(req: Request) {
@@ -22,7 +23,15 @@ export async function GET(req: Request) {
         promptPayNumber: store.promptPayNumber ?? null,
         orders: tickets.map((order) => ({ id: order.id, orderNumber: order.orderNumber, status: order.status,
           paymentStatus: order.paymentStatus, totalAmount: order.totalAmount, customerNote: order.customerNote, createdAt: order.createdAt, deliveredAt: order.deliveredAt,
-          items: order.items.map(({ id, menuName, quantity, unitPrice, specialInstruction, status }) => ({ id, menuName, quantity, unitPrice, specialInstruction, status })),
+          items: order.items.map(({ id, menuName, quantity, unitPrice, specialInstruction, selectedOptions, status }) => ({
+            id,
+            menuName,
+            quantity,
+            unitPrice,
+            specialInstruction,
+            selectedOptions: normalizeSelectedOptions(selectedOptions),
+            status,
+          })),
         })),
         requests: [...pending, ...resolved].map(({ id, kind, status, createdAt, resolvedAt }) => ({ id, kind, status, createdAt, resolvedAt })),
       };

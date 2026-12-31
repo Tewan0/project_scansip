@@ -141,6 +141,20 @@
       "when": 1798714092496,
       "tag": "0019_multiple_storefront_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798731158214,
+      "tag": "0020_menu_modifiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798731989963,
+      "tag": "0021_takeaway_counter_orders",
+      "breakpoints": true
     }
   ]
 }

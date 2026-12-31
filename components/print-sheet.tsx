@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dialog";
 import { useStoredPreference } from "@/hooks/use-stored-preference";
 import { type Bill, formatBaht } from "@/lib/billing";
+import { formatSelectedOptionsSummary, type SelectedOrderOption } from "@/lib/menu-options";
 import { bahtToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,8 @@ export type PrintableKitchenOrder = {
   orderNumber: string;
   billNumber?: string | null;
   tableNumber: number | null;
+  channel?: "dine_in" | "takeaway";
+  queueLabel?: string | null;
   createdAt: string;
   customerNote: string | null;
   items: {
@@ -32,6 +35,7 @@ export type PrintableKitchenOrder = {
     menuName: string;
     quantity: number;
     specialInstruction: string | null;
+    selectedOptions?: SelectedOrderOption[];
     status?: string;
   }[];
 };
@@ -73,7 +77,11 @@ function formatBangkokTimestamp(value: string | null | undefined) {
 
 function dialogTitleForJob(job: PrintJob) {
   if (job.kind === "receipt") return `พิมพ์ใบเสร็จ · บิล ${job.bill.number}`;
-  if (job.kind === "kitchen") return `พิมพ์ใบครัว · โต๊ะ ${job.order.tableNumber ?? "—"}`;
+  if (job.kind === "kitchen") {
+    return job.order.channel === "takeaway"
+      ? `พิมพ์ใบครัว · สั่งกลับบ้าน · คิว ${job.order.queueLabel || "-"}`
+      : `พิมพ์ใบครัว · โต๊ะ ${job.order.tableNumber ?? "—"}`;
+  }
   return `พิมพ์ป้าย QR · โต๊ะ ${job.tableNumber}`;
 }
 
@@ -118,10 +126,19 @@ function PrintSheetContent({
             <span>บิล</span>
             <span className="font-semibold break-all text-right">{job.bill.number}</span>
           </div>
-          <div className="flex justify-between gap-2">
-            <span>โต๊ะ</span>
-            <span className="font-semibold">{job.bill.tableNumber ?? "—"}</span>
-          </div>
+          {job.bill.channel === "takeaway" ? (
+            <div className="flex justify-between gap-2">
+              <span>ประเภท</span>
+              <span className="font-semibold">
+                สั่งกลับบ้าน · คิว {job.bill.queueLabel || "-"}
+              </span>
+            </div>
+          ) : (
+            <div className="flex justify-between gap-2">
+              <span>โต๊ะ</span>
+              <span className="font-semibold">{job.bill.tableNumber ?? "—"}</span>
+            </div>
+          )}
           <div className="flex justify-between gap-2">
             <span>เวลา</span>
             <span className="text-right">{timestamp}</span>
@@ -135,6 +152,7 @@ function PrintSheetContent({
             <ul className="space-y-1.5 text-xs">
               {activeItems.map((item) => {
                 const lineCents = bahtToCents(item.unitPrice) * item.quantity;
+                const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
                 return (
                   <li key={item.id} className="space-y-0.5">
                     <div className="flex items-start justify-between gap-2">
@@ -145,6 +163,11 @@ function PrintSheetContent({
                         ฿{formatBaht(lineCents)}
                       </span>
                     </div>
+                    {optionsSummary && (
+                      <p className="pl-3 text-[11px] break-words">
+                        + {optionsSummary}
+                      </p>
+                    )}
                     {item.specialInstruction && (
                       <p className="pl-3 text-[11px] break-words">
                         - {item.specialInstruction}
@@ -232,7 +255,9 @@ function PrintSheetContent({
           )}
           <p className="text-sm font-extrabold tracking-wide">ใบออเดอร์ครัว / บาร์</p>
           <p className="text-2xl font-extrabold leading-tight">
-            โต๊ะ {order.tableNumber ?? "—"}
+            {order.channel === "takeaway"
+              ? `สั่งกลับบ้าน · คิว ${order.queueLabel || "-"}`
+              : `โต๊ะ ${order.tableNumber ?? "—"}`}
           </p>
           <p className="text-xs font-semibold break-words">
             {order.orderNumber}
@@ -242,18 +267,26 @@ function PrintSheetContent({
         </div>
 
         <ul className="divide-y divide-dashed divide-black py-2">
-          {order.items.map((item) => (
-            <li key={item.id} className="py-1.5">
-              <p className="text-sm font-bold leading-snug break-words">
-                {item.quantity} × {item.menuName}
-              </p>
-              {item.specialInstruction && (
-                <p className="mt-0.5 pl-4 text-xs font-semibold break-words">
-                  ▸ {item.specialInstruction}
+          {order.items.map((item) => {
+            const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+            return (
+              <li key={item.id} className="py-1.5">
+                <p className="text-sm font-bold leading-snug break-words">
+                  {item.quantity} × {item.menuName}
                 </p>
-              )}
-            </li>
-          ))}
+                {optionsSummary && (
+                  <p className="mt-0.5 pl-4 text-xs font-bold break-words">
+                    • {optionsSummary}
+                  </p>
+                )}
+                {item.specialInstruction && (
+                  <p className="mt-0.5 pl-4 text-xs font-semibold break-words">
+                    ▸ {item.specialInstruction}
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
 
         {order.customerNote && (

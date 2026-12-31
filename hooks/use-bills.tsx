@@ -191,7 +191,11 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
       <DialogContent showCloseButton={!busy}>
         <DialogHeader><DialogTitle>ยืนยันรับเงินรวมทั้งบิล</DialogTitle><DialogDescription>ยืนยันหลังรับเงินสดหรือตรวจยอดโอนแล้ว ระบบจะบันทึกรับเงินของรายการที่ค้างในบิลนี้</DialogDescription></DialogHeader>
         {paymentBill && <div className="space-y-3 text-sm">
-          <p className="font-semibold">โต๊ะ {paymentBill.tableNumber ?? "—"} · {paymentBill.number}</p>
+          <p className="font-semibold">
+            {paymentBill.channel === "takeaway"
+              ? `สั่งกลับบ้าน · คิว ${paymentBill.queueLabel || "-"}`
+              : `โต๊ะ ${paymentBill.tableNumber ?? "—"}`} · {paymentBill.number}
+          </p>
           <p>{paymentBill.openedAt ? "เปิดโต๊ะ" : "สั่งครั้งแรก"} {time(paymentBill.openedAt || paymentBill.firstOrderedAt)}</p>
           <p>รับเงินสำหรับ {paymentBill.unpaidOrderIds.length} ออเดอร์ · รวม <strong className="text-xl">฿{formatBaht(paymentBill.unpaidCents)}</strong></p>
           <fieldset disabled={busy} className="space-y-3"><legend className="mb-2 font-medium">ช่องทางรับเงิน</legend>

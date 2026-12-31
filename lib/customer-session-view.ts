@@ -1,10 +1,19 @@
 import { COOKING_LABELS, type CookingStatus } from "@/lib/permissions";
 import { bahtToCents } from "@/lib/money";
+import type { SelectedOrderOption } from "@/lib/menu-options";
 
 export type CustomerOrder = {
   id: string; orderNumber: string; status: string; paymentStatus: string; totalAmount: string | number;
   customerNote: string | null; createdAt: string; deliveredAt?: string | null;
-  items: { id: string; menuName: string; quantity: number; unitPrice: string | number; specialInstruction: string | null; status: CookingStatus }[];
+  items: {
+    id: string;
+    menuName: string;
+    quantity: number;
+    unitPrice: string | number;
+    specialInstruction: string | null;
+    selectedOptions?: SelectedOrderOption[];
+    status: CookingStatus;
+  }[];
 };
 export type CustomerRequest = { id: string; kind: "assistance" | "bill"; status: "pending" | "resolved"; createdAt: string; resolvedAt: string | null };
 export const REQUEST_LABELS = { assistance: "เรียกพนักงาน", bill: "ขอเช็กบิล" };

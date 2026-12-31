@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { COOKING_LABELS, type CookingStatus } from "@/lib/permissions";
+import { formatSelectedOptionsSummary, type SelectedOrderOption } from "@/lib/menu-options";
 import { Ban, Printer, Undo2, Volume2, VolumeX, WifiOff, X } from "lucide-react";
 import { waitTone } from "@/lib/table-board";
 import {
@@ -22,10 +23,12 @@ import {
 } from "@/lib/sound-effects";
 
 type Order = {
-  id: string; orderNumber: string; billNumber: string; tableNumber: number | null; status: string; createdAt: string;
+  id: string; orderNumber: string; billNumber: string; tableNumber: number | null;
+  channel?: "dine_in" | "takeaway"; queueLabel?: string | null;
+  status: string; createdAt: string;
   deliveredAt?: string | null;
   customerNote: string | null; totalAmount?: string; paymentStatus?: string;
-  items: { id: string; menuName: string; quantity: number; specialInstruction: string | null; status: CookingStatus }[];
+  items: { id: string; menuName: string; quantity: number; specialInstruction: string | null; selectedOptions?: SelectedOrderOption[]; status: CookingStatus }[];
 };
 type UndoTarget = {
   orderId: string;
@@ -226,6 +229,10 @@ function KitchenOrderBoard() {
       const response = await fetch("/api/orders/" + id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "เปลี่ยนสถานะไม่สำเร็จ");
+      const targetLabel =
+        targetOrder?.channel === "takeaway"
+          ? `กลับบ้าน · คิว ${targetOrder.queueLabel || "-"}`
+          : `โต๊ะ ${targetOrder?.tableNumber ?? "—"}`;
       if (body.recall === true) {
         clearUndo();
       } else if (body.finishAll === true) {
@@ -233,7 +240,7 @@ function KitchenOrderBoard() {
           orderId: id,
           orderNumber: targetOrder?.orderNumber ?? id,
           tableNumber: targetOrder?.tableNumber ?? null,
-          label: `ทำเสร็จทั้งใบ · โต๊ะ ${targetOrder?.tableNumber ?? "—"} (${targetOrder?.orderNumber ?? id})`,
+          label: `ทำเสร็จทั้งใบ · ${targetLabel} (${targetOrder?.orderNumber ?? id})`,
         });
       } else if (body.itemStatus === "ready" && typeof body.itemId === "string") {
         const bumpedItem = targetOrder?.items.find((item) => item.id === body.itemId);
@@ -242,7 +249,7 @@ function KitchenOrderBoard() {
           orderNumber: targetOrder?.orderNumber ?? id,
           tableNumber: targetOrder?.tableNumber ?? null,
           itemId: body.itemId,
-          label: `ทำเสร็จแล้ว: ${bumpedItem?.menuName ?? "รายการ"} · โต๊ะ ${targetOrder?.tableNumber ?? "—"}`,
+          label: `ทำเสร็จแล้ว: ${bumpedItem?.menuName ?? "รายการ"} · ${targetLabel}`,
         });
       }
       await load(true);
@@ -384,8 +391,14 @@ function KitchenOrderBoard() {
             className={cn("flex flex-col overflow-hidden rounded-2xl border border-t-8 bg-card", TONE_STYLES[tone].border)}>
             <header className="flex items-start justify-between gap-3 p-4 pb-2">
               <div className="min-w-0">
-                <h2 className="text-3xl font-bold">โต๊ะ {order.tableNumber ?? "—"}</h2>
-                <p className="break-words text-xs text-muted-foreground">{order.orderNumber} · บิล {order.billNumber}</p>
+                {order.channel === "takeaway" ? (
+                  <h2 className="inline-flex items-center rounded-lg bg-teal-600 px-2.5 py-1 text-xl font-extrabold text-white dark:bg-teal-500 dark:text-teal-950">
+                    กลับบ้าน · คิว {order.queueLabel || "-"}
+                  </h2>
+                ) : (
+                  <h2 className="text-3xl font-bold">โต๊ะ {order.tableNumber ?? "—"}</h2>
+                )}
+                <p className="mt-1 break-words text-xs text-muted-foreground">{order.orderNumber} · บิล {order.billNumber}</p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <span className={cn("text-2xl font-bold tabular-nums", TONE_STYLES[tone].text)}>{elapsedMin} นาที</span>
@@ -400,10 +413,13 @@ function KitchenOrderBoard() {
             </header>
             {order.customerNote && <p className="mx-4 mb-2 break-words rounded-lg bg-amber-100 p-2.5 text-base font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">หมายเหตุ: {order.customerNote}</p>}
             <ul>
-              {order.items.map((item) => <li key={item.id} className="flex items-center gap-3 border-t px-4 py-2.5">
+              {order.items.map((item) => {
+                const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+                return <li key={item.id} className="flex items-center gap-3 border-t px-4 py-2.5">
                 <span className={cn("text-xl font-bold tabular-nums", item.status === "ready" && "opacity-40")}>{item.quantity}×</span>
                 <span className={cn("min-w-0 flex-1 break-words text-xl", item.status === "ready" && "opacity-40")}>
                   <span className={item.status === "ready" ? "line-through" : undefined}>{item.menuName}</span>
+                  {optionsSummary && <span className="mt-0.5 block text-base font-semibold text-sky-800 dark:text-sky-300">{optionsSummary}</span>}
                   {item.specialInstruction && <span className="block text-base font-medium text-amber-700 dark:text-amber-400">{item.specialInstruction}</span>}
                   {item.status === "preparing" && <span className="block text-sm font-medium text-amber-700 dark:text-amber-400">{COOKING_LABELS.preparing}</span>}
                 </span>
@@ -411,7 +427,8 @@ function KitchenOrderBoard() {
                   onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่ม</Button>}
                 {item.status !== "ready" && <Button className="min-h-16 min-w-16 bg-emerald-700 text-base text-white hover:bg-emerald-800" disabled={working}
                   onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>เสร็จ</Button>}
-              </li>)}
+              </li>;
+              })}
             </ul>
             <footer className="mt-auto p-4">
               {order.status !== "served"

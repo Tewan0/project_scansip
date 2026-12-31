@@ -12,6 +12,7 @@ import { PrintSheetDialog, type PrintJob } from "@/components/print-sheet";
 import { COOKING_LABELS } from "@/lib/permissions";
 import { ChevronDown, Printer, RotateCw } from "lucide-react";
 import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { formatSelectedOptionsSummary } from "@/lib/menu-options";
 import { useBills } from "@/hooks/use-bills";
 
 const time = (value: string | null) => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ไม่ทราบเวลา";
@@ -109,7 +110,11 @@ export function BillBoard({
       history ? <ul className="divide-y overflow-hidden rounded-xl border bg-card">{bills.map((bill) => <li key={bill.id}>
         <details className="group">
           <summary className="flex min-h-14 cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
-            <span className="w-16 font-semibold">โต๊ะ {bill.tableNumber === null ? "—" : String(bill.tableNumber).padStart(2, "0")}</span>
+            <span className={bill.channel === "takeaway" ? "font-semibold text-teal-700 dark:text-teal-300" : "w-16 font-semibold"}>
+              {bill.channel === "takeaway"
+                ? `สั่งกลับบ้าน · คิว ${bill.queueLabel || "-"}`
+                : `โต๊ะ ${bill.tableNumber === null ? "—" : String(bill.tableNumber).padStart(2, "0")}`}
+            </span>
             <span className="text-sm text-muted-foreground">{time(bill.openedAt || bill.firstOrderedAt)}</span>
             <span className="hidden font-mono text-xs text-muted-foreground sm:inline">{bill.number}</span>
             <span className="text-sm text-muted-foreground">{bill.orders.length ? `สั่ง ${bill.orders.length} ครั้ง` : "ไม่มีรายการสั่ง"}</span>
@@ -134,9 +139,15 @@ export function BillBoard({
             </div>
             {bill.orders.map((order, index) => <div key={order.id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
               <p className="text-xs text-muted-foreground">ครั้งที่ {index + 1} · {order.orderNumber} · {time(order.createdAt)}{order.status === "cancelled" ? " · ยกเลิก ไม่นับยอด" : ""}</p>
-              {order.items.map((item) => <p key={item.id} className={order.status === "cancelled" ? "break-words text-muted-foreground line-through" : "break-words"}>
-                {item.quantity}× {item.menuName}{item.specialInstruction ? <span className="text-xs text-muted-foreground"> · {item.specialInstruction}</span> : null}
-              </p>)}
+              {order.items.map((item) => {
+                const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+                return <div key={item.id} className={order.status === "cancelled" ? "break-words text-muted-foreground line-through" : "break-words"}>
+                  <p>
+                    {item.quantity}× {item.menuName}{item.specialInstruction ? <span className="text-xs text-muted-foreground"> · {item.specialInstruction}</span> : null}
+                  </p>
+                  {optionsSummary && <p className="text-xs font-medium text-foreground/80 no-underline">{optionsSummary}</p>}
+                </div>;
+              })}
               {order.customerNote && <p className="break-words text-xs text-muted-foreground">ข้อความถึงครัว: {order.customerNote}</p>}
               {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผล: {order.cancellationReason} · โดย {order.cancelledByLabel || "ไม่ทราบบัญชี"}</p>}
               {order.servingRequired && !order.deliveredAt && order.status === "served" && <Button className="min-h-11" disabled={busy || stale} onClick={() => void deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
@@ -148,7 +159,14 @@ export function BillBoard({
       </li>)}</ul> :
       <div className="grid items-start gap-4 lg:grid-cols-2">{bills.map((bill) => <Card key={bill.id}>
         <CardHeader className="gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>โต๊ะ {bill.tableNumber ?? "—"}</CardTitle><Badge variant={bill.current ? "default" : "secondary"}>{bill.current ? "รอบปัจจุบัน" : "รอบก่อนหน้า"}</Badge></div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle>
+              {bill.channel === "takeaway"
+                ? `สั่งกลับบ้าน · คิว ${bill.queueLabel || "-"}`
+                : `โต๊ะ ${bill.tableNumber ?? "—"}`}
+            </CardTitle>
+            <Badge variant={bill.current ? "default" : "secondary"}>{bill.current ? "รอบปัจจุบัน" : "รอบก่อนหน้า"}</Badge>
+          </div>
           <p className="break-words font-mono text-sm font-semibold">บิล {bill.number}</p>
           <p className="text-xs text-muted-foreground">{bill.openedAt ? "เปิดโต๊ะ" : "สั่งครั้งแรก"} {time(bill.openedAt || bill.firstOrderedAt)}</p>
           <p className="text-sm">{bill.orders.length ? `สั่ง ${bill.orders.length} ครั้ง` : "เปิดโต๊ะแล้ว ยังไม่มีรายการสั่ง"}{bill.unfinishedCount > 0 ? ` · ยังทำไม่เสร็จ ${bill.unfinishedCount} ออเดอร์` : ""}</p>
@@ -166,7 +184,7 @@ export function BillBoard({
             </p>
           </div>
           {bill.unservedCount > 0 && <p className="text-sm font-medium">ยังไม่เสิร์ฟครบ {bill.unservedCount} ออเดอร์ · ดูรายการสั่งด้านล่าง</p>}
-          {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ" : "ไม่มียอดค้างรับเงิน"}</p>}
+          {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? (bill.channel === "takeaway" ? "ไม่มียอดค้างรับเงิน · รอทำและส่งมอบให้ลูกค้า" : "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ") : (bill.channel === "takeaway" ? "ไม่มียอดค้างรับเงิน" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ") : "ไม่มียอดค้างรับเงิน"}</p>}
           <Button variant="outline" className="min-h-11 w-full gap-1.5" onClick={() => openReceiptPrint(bill)}>
             <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
           </Button>
@@ -177,7 +195,14 @@ export function BillBoard({
               <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">สั่งครั้งที่ {index + 1} · {order.orderNumber}</h3><Badge variant="secondary">{order.deliveredAt ? "เสิร์ฟแล้ว" : ORDER_STATUS_LABELS[order.status]}</Badge></div>
               {order.servingRequired && !order.deliveredAt && order.status === "served" && <Button className="min-h-11" disabled={busy || stale} onClick={() => void deliver(order.id)}>เสิร์ฟแล้ว · ครบออเดอร์นี้</Button>}
               <p className="text-xs text-muted-foreground">{time(order.createdAt)} · {order.status === "cancelled" ? "ยกเลิก / ไม่นับยอด" : order.paymentStatus === "paid" ? "รับเงินแล้ว" : order.paymentStatus === "refunded" ? "คืนเงินแล้ว" : "ยังไม่รับเงิน"} · ฿{order.totalAmount}</p>
-              {order.items.map((item) => <div key={item.id} className="text-sm"><p className="break-words">{item.quantity} × {item.menuName} <span className="text-xs text-muted-foreground">({order.status === "cancelled" ? "ยกเลิก" : COOKING_LABELS[item.status]})</span></p>{item.specialInstruction && <p className="break-words text-xs text-muted-foreground">{item.specialInstruction}</p>}</div>)}
+              {order.items.map((item) => {
+                const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+                return <div key={item.id} className="text-sm">
+                  <p className="break-words">{item.quantity} × {item.menuName} <span className="text-xs text-muted-foreground">({order.status === "cancelled" ? "ยกเลิก" : COOKING_LABELS[item.status]})</span></p>
+                  {optionsSummary && <p className="break-words text-xs font-medium text-foreground/80">{optionsSummary}</p>}
+                  {item.specialInstruction && <p className="break-words text-xs text-muted-foreground">{item.specialInstruction}</p>}
+                </div>;
+              })}
               {order.status === "cancelled" && <div className="rounded-md border p-2 text-xs text-muted-foreground">
                 {order.cancellationReason ? <><p className="break-words">เหตุผล: {order.cancellationReason}</p>
                   <p className="break-words">ยกเลิกโดย {order.cancelledByLabel || "ไม่ทราบบัญชี"} · {time(order.cancelledAt)}</p></>

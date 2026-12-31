@@ -13,6 +13,7 @@ import {
   Printer,
   QrCode,
   RefreshCw,
+  ShoppingBag,
   Volume2,
   VolumeX,
   WifiOff,
@@ -20,6 +21,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { CounterPosDialog, type CounterPosOrderCreated } from "@/components/counter-pos-dialog";
 import { MenuAvailabilityDrawer } from "@/components/menu-availability-drawer";
 import { PrintSheetDialog, type PrintJob } from "@/components/print-sheet";
 import { useConfirmation } from "@/hooks/use-confirmation";
@@ -28,7 +30,8 @@ import { useBills } from "@/hooks/use-bills";
 import { useServiceRequests, type StaffRequest } from "@/hooks/use-service-requests";
 import { useOnlineStatus } from "@/hooks/use-online-status";
 import { useWakeLock } from "@/hooks/use-wake-lock";
-import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { type Bill, type OrderChannel, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { formatSelectedOptionsSummary } from "@/lib/menu-options";
 import { customerQrToken } from "@/lib/customer-qr";
 import { COOKING_LABELS } from "@/lib/permissions";
 import { REQUEST_LABELS } from "@/lib/customer-session-view";
@@ -84,18 +87,23 @@ export function FrontdeskBoard() {
   const [menuOrder, setMenuOrder] = useState<string | null>(null);
   const [showRequests, setShowRequests] = useState(false);
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
+  const [posOpen, setPosOpen] = useState(false);
+  const [posChannel, setPosChannel] = useState<OrderChannel>("takeaway");
+  const [posTableNumber, setPosTableNumber] = useState<number | null>(null);
+  const [posNotice, setPosNotice] = useState<{ text: string; billId: string } | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panelCloseRef = useRef<HTMLButtonElement | null>(null);
   const lastFocusedTable = useRef<number | null>(null);
-  const previousReadyTablesRef = useRef<Set<number> | null>(null);
+  const previousReadyItemsRef = useRef<Set<string> | null>(null);
   const soundEnabledRef = useRef(service.soundEnabled);
 
   useEffect(() => {
     soundEnabledRef.current = service.soundEnabled;
   }, [service.soundEnabled]);
 
-  const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
+  const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.channel !== "takeaway" && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
+  const takeawayBills = bills.bills.filter((bill) => bill.channel === "takeaway");
   const entries: Entry[] = floor.tables.map((table) => {
     const bill = table.status === "occupied" ? billByTable.get(table.tableNumber) ?? null : null;
     // Until a bill read succeeds an occupied table's state is unknown; never guess "open" from no data.
@@ -105,23 +113,30 @@ export function FrontdeskBoard() {
   const fallback = pickDefaultTable(entries.map((e) => ({ tableNumber: e.table.tableNumber, kind: e.kind, hasRequest: e.requests.length > 0 })));
   const dataReady = !floor.isLoading && !bills.stale;
 
-  // Chime gently when a new table transitions into "ready" (skip initial page load).
-  const readyKey = entries
-    .filter((entry) => entry.kind === "ready")
-    .map((entry) => entry.table.tableNumber)
-    .sort((a, b) => a - b)
+  // Chime gently when a new table or takeaway queue transitions into "ready" (skip initial page load).
+  const readyKey = [
+    ...entries
+      .filter((entry) => entry.kind === "ready")
+      .map((entry) => `table:${entry.table.tableNumber}`),
+    ...takeawayBills
+      .filter((bill) =>
+        bill.orders.some((order) => order.servingRequired && !order.deliveredAt && order.status === "served")
+      )
+      .map((bill) => `tw:${bill.id}`),
+  ]
+    .sort()
     .join(",");
 
   useEffect(() => {
     if (!dataReady) return;
-    const nextReady = new Set(readyKey ? readyKey.split(",").map(Number) : []);
-    if (previousReadyTablesRef.current !== null && soundEnabledRef.current) {
-      const hasNewReady = [...nextReady].some((tableNumber) => !previousReadyTablesRef.current!.has(tableNumber));
+    const nextReady = new Set(readyKey ? readyKey.split(",") : []);
+    if (previousReadyItemsRef.current !== null && soundEnabledRef.current) {
+      const hasNewReady = [...nextReady].some((key) => !previousReadyItemsRef.current!.has(key));
       if (hasNewReady) {
         playWebAudioNotes(READY_CHIME_NOTES);
       }
     }
-    previousReadyTablesRef.current = nextReady;
+    previousReadyItemsRef.current = nextReady;
   }, [dataReady, readyKey]);
 
   // Pin the automatic default once real data is loaded (via async timer in effect so neither
@@ -138,6 +153,26 @@ export function FrontdeskBoard() {
   const failed = Boolean(floor.readError || (bills.stale && !bills.loading) || service.error);
   const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
   const lastPaidBill = bills.lastPaidBillId ? bills.bills.find((b) => b.id === bills.lastPaidBillId) ?? null : null;
+  const posCreatedBill = posNotice ? bills.bills.find((b) => b.id === posNotice.billId) ?? null : null;
+
+  function openCounterPos(channel: OrderChannel, tableNumber: number | null = null) {
+    setPosChannel(channel);
+    setPosTableNumber(tableNumber);
+    setPosOpen(true);
+  }
+
+  function handlePosOrderCreated(result: CounterPosOrderCreated) {
+    const label =
+      result.channel === "takeaway"
+        ? `สร้างออเดอร์กลับบ้าน คิว ${result.queueLabel || "-"} (${result.billNumber}) แล้ว${result.paidNow ? " · รับเงินแล้ว" : " · รอรับเงิน"}`
+        : `ส่งออเดอร์ให้โต๊ะ ${result.tableNumber ?? "—"} (${result.billNumber}) แล้ว`;
+    setPosNotice({ text: label, billId: result.billId });
+    if (result.channel === "dine_in" && result.tableNumber !== null) {
+      setSelected(result.tableNumber);
+    }
+    void bills.load(true);
+    void floor.fetchTables();
+  }
 
   function openReceiptPrint(bill: Bill) {
     setPrintJob({
@@ -245,12 +280,16 @@ export function FrontdeskBoard() {
         {menuOrder === order.id && cancellable && <Button variant="destructive" className="min-h-11 w-full" disabled={bills.busy}
           onClick={() => { setMenuOrder(null); bills.startCancel({ id: order.id, number: order.orderNumber, billNumber: bill.number }); }}>ยกเลิกครั้งที่ {index + 1}</Button>}
         <ul className={cn("space-y-1 text-sm", order.status === "cancelled" && "text-muted-foreground line-through")}>
-          {order.items.map((item) => <li key={item.id} className="flex justify-between gap-3">
+          {order.items.map((item) => {
+            const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+            return <li key={item.id} className="flex justify-between gap-3">
             <span className="min-w-0 break-words">{item.quantity}× {item.menuName}
+              {optionsSummary && <span className="block text-xs font-medium text-foreground/80 no-underline">{optionsSummary}</span>}
               <span className="block text-xs text-muted-foreground no-underline">{order.status === "cancelled" ? "ยกเลิก" : COOKING_LABELS[item.status]}{item.specialInstruction ? ` · ${item.specialInstruction}` : ""}</span>
             </span>
             <span className="shrink-0 tabular-nums">฿{(Number(item.unitPrice) * item.quantity).toFixed(2)}</span>
-          </li>)}
+          </li>;
+          })}
         </ul>
         {order.customerNote && <p className="break-words rounded-md bg-muted p-2 text-xs">ข้อความถึงครัว: {order.customerNote}</p>}
         {order.status === "cancelled" && order.cancellationReason && <p className="break-words text-xs text-muted-foreground">เหตุผลที่ยกเลิก: {order.cancellationReason}</p>}
@@ -292,6 +331,14 @@ export function FrontdeskBoard() {
         </Button> : <>
           {canPay && <Button className="min-h-12 w-full text-base" variant={kind === "unpaid" ? "default" : "outline"} disabled={bills.busy || bills.stale}
             onClick={() => bills.openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
+          <Button
+            variant="outline"
+            className="min-h-11 w-full gap-1.5"
+            onClick={() => openCounterPos("dine_in", table.tableNumber)}
+          >
+            <ShoppingBag className="size-4" aria-hidden="true" />
+            สั่งเพิ่มให้โต๊ะ {table.tableNumber}
+          </Button>
           {hasPrintableBill && bill && (
             <Button variant="outline" className="min-h-11 w-full gap-1.5" onClick={() => openReceiptPrint(bill)}>
               <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
@@ -337,6 +384,13 @@ export function FrontdeskBoard() {
           {failed && <Button variant="outline" size="sm" className="min-h-9" onClick={retry}>ลองอีกครั้ง</Button>}
           <span className="flex-1" />
           <Button
+            className="min-h-11 gap-1.5"
+            onClick={() => openCounterPos("takeaway", null)}
+          >
+            <ShoppingBag className="size-4" aria-hidden="true" />
+            รับออเดอร์หน้าร้าน / กลับบ้าน
+          </Button>
+          <Button
             variant="outline"
             className="min-h-11 gap-1.5"
             onClick={() => setMenuDrawerOpen(true)}
@@ -380,6 +434,21 @@ export function FrontdeskBoard() {
         {!showRequests && strayRequests.map((request) => renderRequest(request, true))}
         {[floor.error, bills.error, service.error].filter(Boolean).map((message) => <p key={message} role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{message}</p>)}
         {floor.notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{floor.notice}</p>}
+        {posNotice && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-teal-50 p-3 text-sm text-teal-950 dark:bg-teal-950/50 dark:text-teal-100">
+            <span>{posNotice.text}</span>
+            <div className="flex items-center gap-2">
+              {posCreatedBill && (
+                <Button variant="outline" size="sm" className="min-h-11 gap-1.5" onClick={() => openReceiptPrint(posCreatedBill)}>
+                  <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+                </Button>
+              )}
+              <Button variant="ghost" size="sm" className="min-h-11" onClick={() => setPosNotice(null)}>
+                ปิด
+              </Button>
+            </div>
+          </div>
+        )}
         {bills.notice && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/10 p-3 text-sm">
             <span>{bills.notice}</span>
@@ -400,6 +469,163 @@ export function FrontdeskBoard() {
               : <p className="mt-1 text-sm">ให้เจ้าของร้านเพิ่มโต๊ะก่อนเริ่มใช้งาน</p>}
           </div>
           : <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3 @[600px]:grid-cols-4">{entries.map(renderTile)}</div>}
+        {takeawayBills.length > 0 && (
+          <div aria-label="คิวสั่งกลับบ้าน" className="space-y-2.5 rounded-2xl border bg-card p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-bold">คิวสั่งกลับบ้าน ({takeawayBills.length})</h2>
+              <span className="text-xs text-muted-foreground">ออเดอร์รับหน้าร้าน / กลับบ้าน</span>
+            </div>
+            <div className="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
+              {takeawayBills.map((bill) => {
+                const readyOrders = bill.orders.filter(
+                  (order) => order.servingRequired && !order.deliveredAt && order.status === "served"
+                );
+                const cancellableOrders = bill.orders.filter(
+                  (order) => !["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid"
+                );
+                const isReady = readyOrders.length > 0;
+                const isCooking = !isReady && bill.unfinishedCount > 0;
+                return (
+                  <article
+                    key={bill.id}
+                    data-takeaway-queue={bill.queueLabel || bill.id}
+                    className={cn(
+                      "flex flex-col gap-2.5 rounded-xl border-2 p-3",
+                      isReady
+                        ? "border-orange-400 bg-orange-50/70 dark:border-orange-700 dark:bg-orange-950/30"
+                        : "border-teal-300/80 bg-teal-50/40 dark:border-teal-800 dark:bg-teal-950/20"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg bg-teal-600 px-2.5 py-0.5 text-base font-extrabold text-white dark:bg-teal-500 dark:text-teal-950">
+                          คิว {bill.queueLabel || "-"}
+                        </span>
+                        <span className="font-mono text-xs text-muted-foreground">{bill.number}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5",
+                            isReady
+                              ? "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200"
+                              : isCooking
+                                ? "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+                                : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          )}
+                        >
+                          {isReady ? "พร้อมส่งมอบ" : isCooking ? "กำลังทำ" : "ส่งมอบแล้ว"}
+                        </span>
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5",
+                            bill.unpaidCents > 0
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200"
+                              : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          )}
+                        >
+                          {bill.unpaidCents > 0 ? "ยังไม่รับเงิน" : "ชำระแล้ว"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <ul className="space-y-1 text-sm">
+                      {bill.orders.flatMap((order) =>
+                        order.items.map((item) => {
+                          const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+                          return (
+                            <li
+                              key={item.id}
+                              className={cn(
+                                "flex justify-between gap-2",
+                                order.status === "cancelled" && "text-muted-foreground line-through"
+                              )}
+                            >
+                              <span className="min-w-0 break-words">
+                                {item.quantity}× {item.menuName}
+                                {optionsSummary && (
+                                  <span className="block text-xs font-medium text-foreground/80">
+                                    {optionsSummary}
+                                  </span>
+                                )}
+                                {item.specialInstruction && (
+                                  <span className="block text-xs text-muted-foreground">
+                                    {item.specialInstruction}
+                                  </span>
+                                )}
+                              </span>
+                              <span className="shrink-0 tabular-nums">
+                                ฿{(Number(item.unitPrice) * item.quantity).toFixed(2)}
+                              </span>
+                            </li>
+                          );
+                        })
+                      )}
+                    </ul>
+
+                    {bill.orders.some((o) => o.customerNote) && (
+                      <p className="rounded-md bg-muted px-2 py-1.5 text-xs break-words">
+                        หมายเหตุ: {bill.orders.map((o) => o.customerNote).filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm font-bold">
+                      <span>รวม · {clock(bill.firstOrderedAt)}</span>
+                      <span className="text-base tabular-nums">฿{formatBaht(bill.totalCents)}</span>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2">
+                      {readyOrders.map((order) => (
+                        <Button
+                          key={`deliver-${order.id}`}
+                          className="min-h-11 flex-1 bg-orange-700 text-white hover:bg-orange-800"
+                          disabled={bills.busy || bills.stale}
+                          onClick={() => bills.deliver(order.id)}
+                        >
+                          ส่งมอบแล้ว
+                        </Button>
+                      ))}
+                      {bill.unpaidOrderIds.length > 0 && (
+                        <Button
+                          className="min-h-11 flex-1"
+                          disabled={bills.busy || bills.stale}
+                          onClick={() => bills.openPayment(bill)}
+                        >
+                          รับเงิน ฿{formatBaht(bill.unpaidCents)}
+                        </Button>
+                      )}
+                      <Button
+                        variant="outline"
+                        className="min-h-11 gap-1.5"
+                        onClick={() => openReceiptPrint(bill)}
+                      >
+                        <Printer className="size-4" aria-hidden="true" />
+                        พิมพ์ใบเสร็จ
+                      </Button>
+                      {cancellableOrders.map((order) => (
+                        <Button
+                          key={`cancel-${order.id}`}
+                          variant="outline"
+                          className="min-h-11 text-destructive"
+                          disabled={bills.busy}
+                          onClick={() =>
+                            bills.startCancel({
+                              id: order.id,
+                              number: order.orderNumber,
+                              billNumber: bill.number,
+                            })
+                          }
+                        >
+                          ยกเลิก
+                        </Button>
+                      ))}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
       {current && <aside
         role={panelOpen ? "dialog" : undefined}
@@ -475,6 +701,14 @@ export function FrontdeskBoard() {
           </>}
         </DialogContent>
       </Dialog>
+      <CounterPosDialog
+        open={posOpen}
+        onOpenChange={setPosOpen}
+        tables={floor.tables}
+        initialChannel={posChannel}
+        initialTableNumber={posTableNumber}
+        onOrderCreated={handlePosOrderCreated}
+      />
       <MenuAvailabilityDrawer open={menuDrawerOpen} onOpenChange={setMenuDrawerOpen} />
       <PrintSheetDialog job={printJob} onClose={() => setPrintJob(null)} />
     </div>

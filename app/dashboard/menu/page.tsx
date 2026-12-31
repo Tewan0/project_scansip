@@ -2,6 +2,8 @@
 
 import dynamic from "next/dynamic";
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
+import type { MenuOptionGroup } from "@/lib/menu-options";
+import { MenuOptionGroupsEditor } from "@/components/menu-option-groups-editor";
 
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 
@@ -65,6 +67,7 @@ export default function MenuManagementPage() {
   const [newItemCategoryId, setNewItemCategoryId] = useState("");
   const [newItemPrice, setNewItemPrice] = useState("");
   const [newItemDesc, setNewItemDesc] = useState("");
+  const [newItemOptionGroups, setNewItemOptionGroups] = useState<MenuOptionGroup[]>([]);
   const [newItemImageFile, setNewItemImageFile] = useState<File | null>(null);
   const [newItemImagePreview, setNewItemImagePreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -161,6 +164,9 @@ export default function MenuManagementPage() {
       formData.append("price", newItemPrice);
       formData.append("categoryId", newItemCategoryId);
       formData.append("description", newItemDesc.trim());
+      if (newItemOptionGroups.length > 0) {
+        formData.append("optionGroups", JSON.stringify(newItemOptionGroups));
+      }
       if (newItemImageFile) {
         formData.append("image", newItemImageFile);
       }
@@ -176,6 +182,7 @@ export default function MenuManagementPage() {
         setNewItemName("");
         setNewItemPrice("");
         setNewItemDesc("");
+        setNewItemOptionGroups([]);
         setNewItemImageFile(null);
         setNewItemImagePreview(null);
         setIsModalOpen(false);
@@ -434,6 +441,11 @@ export default function MenuManagementPage() {
                         ไม่มีคำอธิบายเพิ่มเติม
                       </p>
                     )}
+                    {(item.optionGroups?.length ?? 0) > 0 && (
+                      <Badge variant="outline" className="mt-2 w-fit text-[10px]">
+                        {item.optionGroups!.length} กลุ่มตัวเลือก
+                      </Badge>
+                    )}
                   </CardHeader>
                 </div>
 
@@ -489,7 +501,7 @@ export default function MenuManagementPage() {
       {/* Create New Item Modal with Shadcn Card */}
       {isModalOpen && (
         <Dialog open onOpenChange={open => { if (!open && !createInFlight.current) setIsModalOpen(false); }}>
-          <DialogContent showCloseButton={false} className="sm:max-w-lg p-0 gap-0 flex flex-col overflow-hidden">
+          <DialogContent showCloseButton={false} className="sm:max-w-xl max-h-[90dvh] p-0 gap-0 flex flex-col overflow-hidden">
             <CardHeader className="flex flex-row items-center justify-between border-b border-border p-4 bg-card">
               <div className="flex items-center gap-2">
                 <UtensilsCrossed className="size-4 text-foreground" />
@@ -633,6 +645,12 @@ export default function MenuManagementPage() {
                   {newItemDesc.length.toLocaleString("th-TH")} / 1,000 ตัวอักษร
                 </p>
               </div>
+
+              <MenuOptionGroupsEditor
+                value={newItemOptionGroups}
+                onChange={setNewItemOptionGroups}
+                disabled={isSubmitting}
+              />
 
               </fieldset>
 

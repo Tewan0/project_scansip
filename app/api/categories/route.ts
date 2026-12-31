@@ -18,7 +18,7 @@ export async function GET(req: Request) {
   const ctx = createRequestContext(req, "/api/categories");
   try {
     const storeParam = new URL(req.url).searchParams.get("store");
-    const store = storeParam ? await getStoreBySlugOrId(storeParam) : (await requireStoreAccess(["owner"])).store;
+    const store = storeParam ? await getStoreBySlugOrId(storeParam) : (await requireStoreAccess(["owner", "cashier", "kitchen"])).store;
     if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
     if (storeParam) assertStoreAllowsCustomerAccess(store);
     const data = await db.select().from(categories).where(eq(categories.storeId, store.id)).orderBy(asc(categories.sortOrder)).limit(MAX_CATEGORIES);

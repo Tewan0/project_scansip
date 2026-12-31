@@ -124,7 +124,10 @@ test("bill index reads only grouping metadata and loads full orders only for the
   for (let n = 10; n < 40; n++) f.add(n, "round-" + n, "1");
   f.db.query.orders.findMany = async options => { const rows = await find(options); calls.push({ options, rows }); return rows; };
   const data = (await (await f.get("?view=history&page=2")).json()).data;
-  assert.deepEqual(Object.keys(calls[0].options.columns).sort(), ["createdAt", "id", "sessionToken", "storeId", "tableNumber"]);
+  assert.deepEqual(Object.keys(calls[0].options.columns).sort(), [
+    "channel", "createdAt", "deliveredAt", "id", "paymentStatus", "queueLabel",
+    "servingRequired", "sessionToken", "status", "storeId", "tableNumber",
+  ]);
   assert.equal(calls.length, 2);
   const shown = data.flatMap(bill => bill.orders.map(order => order.id)).sort();
   assert.deepEqual(calls[1].rows.map(row => row.id).sort(), shown);

@@ -9,6 +9,7 @@ import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
+import { normalizeMenuOptionGroups } from "@/lib/menu-options";
 import { deleteMenuItemForStore, patchMenuItemForStore } from "@/lib/services/menu";
 import { assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 
@@ -24,7 +25,10 @@ export async function GET(req: Request, { params }: Params) {
       with: { category: true },
     });
     if (!item) throw new AccessError("ไม่พบเมนูในร้านนี้", 404);
-    return NextResponse.json({ success: true, data: item }, { headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { success: true, data: { ...item, optionGroups: normalizeMenuOptionGroups(item.optionGroups) } },
+      { headers: PRIVATE_HEADERS }
+    );
   } catch (error) {
     return apiError(error, ctx);
   }

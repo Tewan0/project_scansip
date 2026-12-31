@@ -13,6 +13,7 @@ import { assertCustomerQr, customerError } from "@/lib/customer-session";
 import { customerQrProblem } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, ORDER_PATCH_BODY_BYTES } from "@/lib/request-body";
+import { normalizeSelectedOptions } from "@/lib/menu-options";
 import { assertStoreAllowsCustomerAccess, assertStoreAllowsOperations } from "@/lib/store-governance";
 type Params = { params: Promise<{ id: string }> };
 
@@ -47,6 +48,7 @@ export async function GET(req: Request, { params }: Params) {
           success: true,
           data: {
             ...current,
+            items: current.items.map((item) => ({ ...item, selectedOptions: normalizeSelectedOptions(item.selectedOptions) })),
             cancelledBy: undefined,
             cancelledByLabel: undefined,
             cancellationReason: undefined,
@@ -63,7 +65,16 @@ export async function GET(req: Request, { params }: Params) {
       where: and(eq(orders.id, id), eq(orders.storeId, access.store.id)), with: { items: true },
     });
     if (!order) throw new AccessError("ไม่พบออเดอร์", 404);
-    return NextResponse.json({ success: true, data: { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined } }, { headers: PRIVATE_HEADERS });
+    return NextResponse.json({
+      success: true,
+      data: {
+        ...order,
+        items: order.items.map((item) => ({ ...item, selectedOptions: normalizeSelectedOptions(item.selectedOptions) })),
+        sessionToken: undefined,
+        requestKey: undefined,
+        requestHash: undefined,
+      },
+    }, { headers: PRIVATE_HEADERS });
   } catch (error) { return customerError(error, ctx); }
 }
 

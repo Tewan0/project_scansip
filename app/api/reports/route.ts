@@ -50,6 +50,8 @@ type ReportOrderRow = {
   createdAt: Date | string;
   orderNumber?: string | null;
   tableNumber?: number | null;
+  channel?: "dine_in" | "takeaway" | null;
+  queueLabel?: string | null;
   paymentId?: string | null;
   customerNote?: string | null;
   cancellationReason?: string | null;
@@ -222,6 +224,8 @@ export async function GET(req: Request) {
               id: true,
               orderNumber: true,
               tableNumber: true,
+              channel: true,
+              queueLabel: true,
               status: true,
               paymentStatus: true,
               paymentId: true,
@@ -340,6 +344,8 @@ export async function GET(req: Request) {
             timeStr: bkkIso.slice(11, 19),
             orderNumber: o.orderNumber ?? "",
             tableNumber: typeof o.tableNumber === "number" ? o.tableNumber : null,
+            channel: o.channel === "takeaway" ? "takeaway" : "dine_in",
+            queueLabel: o.queueLabel ?? null,
             status: o.status,
             statusLabel: ORDER_STATUS_LABELS[o.status] ?? o.status,
             paymentStatus,

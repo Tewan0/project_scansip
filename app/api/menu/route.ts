@@ -10,6 +10,7 @@ import { createRequestContext } from "@/lib/observability";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { validateCategory, validateDescription, validateName, validatePrice } from "@/lib/menu-validation";
+import { normalizeMenuOptionGroups, validateMenuOptionGroups, type MenuOptionGroup } from "@/lib/menu-options";
 import { validateImageUrl } from "@/utils/supabase/storage";
 import { uploadStorageFile } from "@/utils/supabase/storage-io";
 import { readLimitedForm, readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
@@ -30,7 +31,10 @@ export async function GET(req: Request) {
     const items = await db.query.menuItems.findMany({
       where: eq(menuItems.storeId, store.id), with: { category: true }, orderBy: [desc(menuItems.createdAt)], limit: MAX_MENU_ITEMS,
     });
-    return NextResponse.json({ success: true, data: items }, storeParam ? undefined : { headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { success: true, data: items.map((item) => ({ ...item, optionGroups: normalizeMenuOptionGroups(item.optionGroups) })) },
+      storeParam ? undefined : { headers: PRIVATE_HEADERS }
+    );
   } catch (error) { return apiError(error, ctx); }
 }
 
@@ -42,7 +46,9 @@ export async function POST(req: Request) {
     assertStoreAllowsOwnerDashboardWrite(store);
     let body: Record<string, unknown>;
     let image: FormDataEntryValue | null = null;
+    let isMultipart = false;
     if (req.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {
+      isMultipart = true;
       const form = await readLimitedForm(req);
       body = Object.fromEntries(form.entries());
       const available = form.get("isAvailable");
@@ -56,6 +62,23 @@ export async function POST(req: Request) {
     const description = validateDescription(body.description);
     const name = validateName(body.name);
     const price = validatePrice(body.price);
+    let optionGroups: MenuOptionGroup[] = [];
+    if (body.optionGroups !== undefined && body.optionGroups !== null) {
+      if (isMultipart) {
+        if (typeof body.optionGroups !== "string") throw new AccessError("รูปแบบตัวเลือกเมนูไม่ถูกต้อง", 400);
+        if (body.optionGroups.trim() !== "") {
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(body.optionGroups);
+          } catch {
+            throw new AccessError("รูปแบบตัวเลือกเมนูไม่ถูกต้อง", 400);
+          }
+          optionGroups = validateMenuOptionGroups(parsed);
+        }
+      } else {
+        optionGroups = validateMenuOptionGroups(body.optionGroups);
+      }
+    }
     const categoryId = await validateCategory(body.categoryId, store.id);
     const category = categoryId ? await db.query.categories.findFirst({ where: and(eq(categories.id, categoryId), eq(categories.storeId, store.id)) }) : null;
     if (body.isAvailable !== undefined && typeof body.isAvailable !== "boolean") throw new AccessError("สถานะเมนูไม่ถูกต้อง", 400);
@@ -79,12 +102,16 @@ export async function POST(req: Request) {
         description,
         imageUrl,
         isAvailable: body.isAvailable ?? true,
+        optionGroups,
       }).returning();
       created = item;
     } catch (error) {
       if (uploadedPath && imageUrl) await cleanupFailedMenuUpload(uploadedPath, imageUrl, store.id);
       throw error;
     }
-    return NextResponse.json({ success: true, data: { ...created, category } }, { status: 201, headers: PRIVATE_HEADERS });
+    return NextResponse.json(
+      { success: true, data: { ...created, optionGroups: normalizeMenuOptionGroups(created.optionGroups), category } },
+      { status: 201, headers: PRIVATE_HEADERS }
+    );
   } catch (error) { return writeErrorResponse(error, ctx); }
 }

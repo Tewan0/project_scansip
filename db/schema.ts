@@ -6,6 +6,7 @@ import {
   integer,
   boolean,
   uuid,
+  jsonb,
   pgEnum,
   unique,
   index,
@@ -13,6 +14,7 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 import { relations, sql } from "drizzle-orm";
+import type { MenuOptionGroup, SelectedOrderOption } from "@/lib/menu-options";
 
 // Enums
 export const orderStatusEnum = pgEnum("order_status", [
@@ -21,6 +23,11 @@ export const orderStatusEnum = pgEnum("order_status", [
   "served",
   "completed",
   "cancelled",
+]);
+
+export const orderChannelEnum = pgEnum("order_channel", [
+  "dine_in",
+  "takeaway",
 ]);
 
 export const paymentStatusEnum = pgEnum("payment_status", [
@@ -121,12 +128,14 @@ export const menuItems = pgTable("menu_items", {
   price: numeric("price", { precision: 10, scale: 2 }).notNull(),
   imageUrl: text("image_url"),
   isAvailable: boolean("is_available").default(true).notNull(),
+  optionGroups: jsonb("option_groups").$type<MenuOptionGroup[]>().notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   index("menu_items_store_id_idx").on(table.storeId),
   index("menu_items_category_id_idx").on(table.categoryId),
   check("menu_items_price_check", sql`${table.price} >= 0`),
+  check("menu_items_option_groups_check", sql`jsonb_typeof(${table.optionGroups}) = 'array'`),
 ]).enableRLS();
 
 // 4. Tables (โต๊ะในร้าน)
@@ -185,6 +194,8 @@ export const orders = pgTable("orders", {
     .notNull(),
   tableId: uuid("table_id").references(() => tables.id, { onDelete: "set null" }),
   tableNumber: integer("table_number"), // Snapshot of table number
+  channel: orderChannelEnum("channel").default("dine_in").notNull(),
+  queueLabel: text("queue_label"),
   orderNumber: text("order_number").notNull(),
   sessionToken: text("session_token"), // Links order to a specific active table session
   requestKey: uuid("request_key"),
@@ -207,6 +218,7 @@ export const orders = pgTable("orders", {
   index("orders_payment_id_idx").on(order.paymentId),
   index("orders_table_id_idx").on(order.tableId),
   index("orders_store_created_at_idx").on(order.storeId, order.createdAt),
+  index("orders_store_channel_created_at_idx").on(order.storeId, order.channel, order.createdAt),
   index("orders_store_status_idx").on(order.storeId, order.status),
   index("orders_store_session_token_idx").on(order.storeId, order.sessionToken).where(sql`${order.sessionToken} is not null`),
   uniqueIndex("orders_request_key_unique").on(order.storeId, order.tableNumber, order.sessionToken, order.requestKey),
@@ -244,6 +256,7 @@ export const orderItems = pgTable("order_items", {
   unitPrice: numeric("unit_price", { precision: 10, scale: 2 }).notNull(),
   quantity: integer("quantity").default(1).notNull(),
   specialInstruction: text("special_instruction"),
+  selectedOptions: jsonb("selected_options").$type<SelectedOrderOption[]>().notNull().default(sql`'[]'::jsonb`),
   status: text("status").$type<"pending" | "preparing" | "ready">().default("pending").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
@@ -252,6 +265,7 @@ export const orderItems = pgTable("order_items", {
   check("order_items_unit_price_check", sql`${table.unitPrice} >= 0`),
   check("order_items_quantity_check", sql`${table.quantity} > 0`),
   check("order_items_status_check", sql`${table.status} in ('pending', 'preparing', 'ready')`),
+  check("order_items_selected_options_check", sql`jsonb_typeof(${table.selectedOptions}) = 'array'`),
 ]).enableRLS();
 
 // 7. Staff (พนักงานร้าน)

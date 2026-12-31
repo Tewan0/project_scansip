@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { generatePromptPayPayload } from "@/lib/promptpay";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { CustomerOrder, CustomerRequest, REQUEST_LABELS, ORDER_LABELS, customerItemStatus, sessionTotals } from "@/lib/customer-session-view";
+import { formatSelectedOptionsSummary } from "@/lib/menu-options";
 
 export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, enabled, refreshKey, onSessionExpired, promptPayNumber }: {
   storeSlug: string; tableNumber: string; sessionToken: string; enabled: boolean; refreshKey: number;
@@ -154,11 +155,15 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
         <span className="mt-1 block text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" })} · ฿{Number(order.totalAmount).toFixed(2)}</span>
       </summary>
       <ul className="mt-2 space-y-3 border-t pt-3">
-        {order.items.map((item) => <li key={item.id} className="space-y-1 text-sm">
+        {order.items.map((item) => {
+          const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
+          return <li key={item.id} className="space-y-1 text-sm">
           <div className="flex justify-between gap-2"><span className="min-w-0 break-words">{item.quantity} × {item.menuName}</span><span className="shrink-0">฿{(Number(item.unitPrice) * item.quantity).toFixed(2)}</span></div>
+          {optionsSummary && <p className="break-words text-xs font-medium text-foreground/80">{optionsSummary}</p>}
           <Badge variant="secondary">{order.deliveredAt ? "เสิร์ฟแล้ว" : customerItemStatus(order.status, item.status)}</Badge>
           {item.specialInstruction && <p className="break-words text-xs text-muted-foreground">หมายเหตุ: {item.specialInstruction}</p>}
-        </li>)}
+        </li>;
+        })}
       </ul>
       {order.customerNote && <p className="mt-3 break-words text-xs text-muted-foreground">ข้อความถึงครัว: {order.customerNote}</p>}
       <p className="mt-3 text-xs">{order.status === "cancelled" ? "ไม่นับในยอดรวม" : order.paymentStatus === "paid" ? "ชำระแล้ว" : order.paymentStatus === "refunded" ? "คืนเงินแล้ว" : "ยังไม่ชำระ"}</p>

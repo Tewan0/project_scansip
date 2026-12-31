@@ -57,8 +57,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       const anchor = await tx.query.orders.findFirst({ where: and(eq(orders.id, body.anchorOrderId), eq(orders.storeId, store.id)) });
       if (!anchor || billIdentity(anchor).id !== id) throw new AccessError("ไม่พบบิลในร้านนี้", 404);
-      if (anchor.tableNumber !== null) await tx.select({ id: tables.id }).from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, anchor.tableNumber))).for("update");
-      const round = anchor.sessionToken ? and(eq(orders.sessionToken, anchor.sessionToken), anchor.tableNumber === null ? isNull(orders.tableNumber) : eq(orders.tableNumber, anchor.tableNumber)) : eq(orders.id, anchor.id);
+      if (anchor.tableNumber != null) await tx.select({ id: tables.id }).from(tables).where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, anchor.tableNumber))).for("update");
+      const round = anchor.sessionToken ? and(eq(orders.sessionToken, anchor.sessionToken), anchor.tableNumber == null ? isNull(orders.tableNumber) : eq(orders.tableNumber, anchor.tableNumber)) : eq(orders.id, anchor.id);
       const tickets = await tx.select().from(orders).where(and(eq(orders.storeId, store.id), round)).orderBy(asc(orders.id)).for("update");
       const unpaid = tickets.filter((order) => order.status !== "cancelled" && order.paymentStatus === "unpaid");
       const amount = unpaid.reduce((sum, order) => sum + bahtToCents(order.totalAmount), 0);

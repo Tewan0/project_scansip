@@ -23,10 +23,11 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
   ];
   const columnKeys = [
     "id", "storeId", "ownerId", "userId", "email", "role", "orderId", "tableId", "tableNumber",
+    "channel", "queueLabel",
     "sessionToken", "currentSessionToken", "currentQrToken", "qrExpiresAt", "sessionStartedAt",
     "status", "kind", "paymentStatus", "totalAmount", "createdAt", "updatedAt", "slug", "logoUrl",
     "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl",
-    "price", "isAvailable", "requestKey", "categoryId", "sortOrder", "lastUsedAt", "windowKey", "count",
+    "price", "isAvailable", "optionGroups", "selectedOptions", "requestKey", "categoryId", "sortOrder", "lastUsedAt", "windowKey", "count",
     "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "storefrontPhotoPaths", "adminNotes",
     "statusReason", "reviewedBy", "reviewedAt",
     "subscriptionEndsAt", "disabledAt", "actorUserId", "actorEmail", "action", "targetStoreId", "detail",
@@ -103,6 +104,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
   };
   let nextId = 1;
   let txQueue = Promise.resolve();
+  const Clock = globals.Date ?? Date;
   function database(data, inTransaction = false) {
     function rows(name, predicate = () => true, withItems = false) {
       return data[name].filter(predicate).map(row => structuredClone(withItems ? { ...row, items: data.orderItems.filter(item => item.orderId === row.id) } : row));
@@ -162,22 +164,26 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
       update(table) { return { set: values => ({ where: predicate => {
         const execute = () => {
           context.writes.push(["update", table.tableName]);
-          const targets = data[table.tableName].filter(predicate); targets.forEach(row => Object.assign(row, values)); return structuredClone(targets);
+          const targets = data[table.tableName].filter(predicate);
+          const clonedValues = structuredClone(values);
+          targets.forEach(row => Object.assign(row, clonedValues));
+          return structuredClone(targets);
         };
         return { returning: async () => execute(), then: (resolve, reject) => Promise.resolve(execute()).then(resolve, reject) };
       } }) }; },
       insert(table) { return { values: values => {
         const execute = () => {
           context.writes.push(["insert", table.tableName]);
-          const saved = (Array.isArray(values) ? values : [values]).map(row => ({
+          const saved = (Array.isArray(values) ? values : [values]).map(row => structuredClone({
             id: "new-" + nextId++,
-            ...(table.tableName === "billPayments" ? { createdAt: new Date() } : {}),
-            ...(table.tableName === "serviceRequests" ? { status: "pending", createdAt: new Date(), resolvedAt: null } : {}),
-            ...(table.tableName === "orderItems" ? { status: "pending" } : {}),
-            ...(table.tableName === "orders" ? { status: "pending", paymentStatus: "unpaid", servingRequired: false, deliveredAt: null } : {}),
-            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, storefrontPhotoPaths: [], adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Date(), updatedAt: new Date() } : {}),
-            ...(table.tableName === "platformAdmins" ? { role: "super_admin", disabledAt: null, createdAt: new Date() } : {}),
-            ...(table.tableName === "platformAuditLogs" ? { detail: null, targetStoreId: null, createdAt: new Date() } : {}),
+            ...(table.tableName === "billPayments" ? { createdAt: new Clock() } : {}),
+            ...(table.tableName === "serviceRequests" ? { status: "pending", createdAt: new Clock(), resolvedAt: null } : {}),
+            ...(table.tableName === "menuItems" ? { optionGroups: [] } : {}),
+            ...(table.tableName === "orderItems" ? { status: "pending", selectedOptions: [] } : {}),
+            ...(table.tableName === "orders" ? { channel: "dine_in", queueLabel: null, status: "pending", paymentStatus: "unpaid", servingRequired: false, deliveredAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
+            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, storefrontPhotoPaths: [], adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
+            ...(table.tableName === "platformAdmins" ? { role: "super_admin", disabledAt: null, createdAt: new Clock() } : {}),
+            ...(table.tableName === "platformAuditLogs" ? { detail: null, targetStoreId: null, createdAt: new Clock() } : {}),
             ...row,
           }));
           data[table.tableName].push(...saved); return structuredClone(saved);

@@ -15,6 +15,20 @@ import { bahtToCents } from "@/lib/money";
 import { PRIVATE_HEADERS, UUID_V4_RE, UUID_RE } from "@/lib/http";
 import { assertStoreAllowsCustomerAccess } from "@/lib/store-governance";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
+import {
+  MAX_OPTION_ID_LENGTH,
+  MAX_SELECTED_OPTION_IDS,
+  normalizeMenuOptionGroups,
+  normalizeSelectedOptions,
+  optionSelectionKey,
+  resolveSelectedOptions,
+} from "@/lib/menu-options";
+
+function isValidRequestedOptionIds(value: unknown): value is string[] | undefined | null {
+  if (value === undefined || value === null) return true;
+  if (!Array.isArray(value) || value.length > MAX_SELECTED_OPTION_IDS) return false;
+  return value.every((id) => typeof id === "string" && id.trim().length > 0 && id.length <= MAX_OPTION_ID_LENGTH);
+}
 
 export async function GET(req: Request) {
   const ctx = createRequestContext(req, "/api/orders");
@@ -36,11 +50,33 @@ export async function GET(req: Request) {
       success: true,
       store: { name: store.name },
       data: data.map((order) => role === "kitchen" ? {
-        id: order.id, orderNumber: order.orderNumber, billNumber: billIdentity(order).number, tableNumber: order.tableNumber, status: order.status,
+        id: order.id,
+        orderNumber: order.orderNumber,
+        billNumber: billIdentity(order).number,
+        tableNumber: order.tableNumber,
+        channel: order.channel ?? "dine_in",
+        queueLabel: order.queueLabel ?? null,
+        status: order.status,
         deliveredAt: order.deliveredAt,
         customerNote: order.customerNote, createdAt: order.createdAt,
-        items: order.items.map(({ id, menuName, quantity, specialInstruction, status }) => ({ id, menuName, quantity, specialInstruction, status })),
-      } : { ...order, billNumber: billIdentity(order).number, sessionToken: undefined, requestKey: undefined, requestHash: undefined }),
+        items: order.items.map(({ id, menuName, quantity, specialInstruction, selectedOptions, status }) => ({
+          id,
+          menuName,
+          quantity,
+          specialInstruction,
+          selectedOptions: normalizeSelectedOptions(selectedOptions),
+          status,
+        })),
+      } : {
+        ...order,
+        channel: order.channel ?? "dine_in",
+        queueLabel: order.queueLabel ?? null,
+        items: order.items.map((item) => ({ ...item, selectedOptions: normalizeSelectedOptions(item.selectedOptions) })),
+        billNumber: billIdentity(order).number,
+        sessionToken: undefined,
+        requestKey: undefined,
+        requestHash: undefined,
+      }),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error, ctx); }
 }
@@ -60,12 +96,21 @@ export async function POST(req: Request) {
     if (!Array.isArray(items) || !items.length || items.length > 50 || items.some((item) =>
       !item || typeof item.menuItemId !== "string" || !UUID_RE.test(item.menuItemId) ||
       !Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > 99 ||
-      (item.specialInstruction != null && (typeof item.specialInstruction !== "string" || item.specialInstruction.length > 300))
+      (item.specialInstruction != null && (typeof item.specialInstruction !== "string" || item.specialInstruction.length > 300)) ||
+      !isValidRequestedOptionIds(item.selectedOptionIds)
     )) throw new AccessError("รายการอาหารหรือจำนวนไม่ถูกต้อง", 400);
     if (body.customerNote != null && (typeof body.customerNote !== "string" || body.customerNote.length > 500)) throw new AccessError("หมายเหตุยาวเกินไป", 400);
     const requestHash = requestKey ? createHash("sha256").update(JSON.stringify({
       customerNote: body.customerNote?.trim() || null,
-      items: items.map((item) => ({ menuItemId: item.menuItemId.toLowerCase(), quantity: item.quantity, specialInstruction: item.specialInstruction?.trim() || null })),
+      items: items.map((item) => {
+        const optKey = optionSelectionKey(item.selectedOptionIds);
+        return {
+          menuItemId: item.menuItemId.toLowerCase(),
+          quantity: item.quantity,
+          specialInstruction: item.specialInstruction?.trim() || null,
+          ...(optKey ? { selectedOptionIds: optKey } : {}),
+        };
+      }),
     })).digest("hex") : null;
     const store = body.storeSlug
       ? await getStoreBySlugOrId(body.storeSlug)
@@ -85,17 +130,42 @@ export async function POST(req: Request) {
         const existing = await tx.query.orders.findFirst({ where: and(eq(orders.storeId, store.id), eq(orders.tableNumber, tableNumber), eq(orders.sessionToken, roundToken), eq(orders.requestKey, requestKey)), with: { items: true } });
         if (existing) {
           if (existing.requestHash !== requestHash) throw new AccessError("ข้อมูลการส่งครั้งนี้ไม่ตรงกับออเดอร์เดิม กรุณาตรวจสอบกับพนักงาน", 409);
-          return { ...existing, cancelledBy: undefined, cancelledByLabel: undefined, cancelledAt: undefined, cancellationReason: undefined, sessionToken: undefined, requestKey: undefined, requestHash: undefined };
+          return {
+            ...existing,
+            items: existing.items.map((item) => ({ ...item, selectedOptions: normalizeSelectedOptions(item.selectedOptions) })),
+            cancelledBy: undefined,
+            cancelledByLabel: undefined,
+            cancelledAt: undefined,
+            cancellationReason: undefined,
+            sessionToken: undefined,
+            requestKey: undefined,
+            requestHash: undefined,
+          };
         }
       }
       const menu = await tx.select().from(menuItems).where(and(eq(menuItems.storeId, store.id), inArray(menuItems.id, items.map((item) => item.menuItemId))));
       const lines = items.map((item) => {
         const product = menu.find((product) => product.id === item.menuItemId);
         if (!product || !product.isAvailable) throw new AccessError("บางเมนูไม่มีในร้านหรือหมดแล้ว กรุณาเลือกใหม่", 400);
-        return { menuItemId: product.id, menuName: product.name, unitPrice: product.price, quantity: item.quantity as number, specialInstruction: item.specialInstruction?.trim() || null };
+        const { selectedOptions, deltaCents } = resolveSelectedOptions(
+          normalizeMenuOptionGroups(product.optionGroups),
+          item.selectedOptionIds
+        );
+        const effectiveUnitCents = bahtToCents(product.price) + deltaCents;
+        if (!Number.isSafeInteger(effectiveUnitCents) || effectiveUnitCents < 0 || effectiveUnitCents > MAX_PAYMENT_CENTS) {
+          throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนดที่ระบบรับชำระได้", 400);
+        }
+        return {
+          menuItemId: product.id,
+          menuName: product.name,
+          unitPrice: (effectiveUnitCents / 100).toFixed(2),
+          quantity: item.quantity as number,
+          specialInstruction: item.specialInstruction?.trim() || null,
+          selectedOptions,
+        };
       });
       const cents = lines.reduce((sum, line) => sum + bahtToCents(line.unitPrice) * line.quantity, 0);
-      if (cents > MAX_PAYMENT_CENTS) throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนดที่ระบบรับชำระได้", 400);
+      if (!Number.isSafeInteger(cents) || cents > MAX_PAYMENT_CENTS) throw new AccessError("ยอดสั่งอาหารสูงเกินกำหนดที่ระบบรับชำระได้", 400);
       // Keep cumulative unpaid balance for this table round within MAX_PAYMENT_CENTS
       // so the bill can always be settled and the table closed.
       const roundUnpaid = await tx.select({ totalAmount: orders.totalAmount }).from(orders).where(and(

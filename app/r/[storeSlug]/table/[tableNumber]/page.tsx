@@ -8,6 +8,15 @@ import { MenuItemDetailDialog } from "@/components/menu-item-detail-dialog";
 import { SafeImage } from "@/components/safe-image";
 import { useCustomerCart } from "@/hooks/use-customer-cart";
 import { addCartLine, cartStorageKey, MAX_CART_LINES, MAX_CART_QUANTITY } from "@/lib/customer-cart";
+import { bahtToCents } from "@/lib/money";
+import {
+  buildBestEffortSelectedOptions,
+  hasAnyOptions,
+  hasRequiredOptions,
+  normalizeMenuOptionGroups,
+  safeResolveSelectedOptions,
+  type MenuOptionGroup,
+} from "@/lib/menu-options";
 import {
   Coffee,
   ShoppingBag,
@@ -49,6 +58,7 @@ interface MenuItem {
   isAvailable: boolean;
   categoryId: string | null;
   category?: Category | null;
+  optionGroups?: MenuOptionGroup[];
 }
 
 interface TablePageProps {
@@ -116,17 +126,60 @@ function CustomerOrdering({
 
   const { draft, ready: cartReady, persistent, updateDraft, beginCheckout, releaseCheckout } = useCustomerCart(cartKey);
   const customerNote = draft.customerNote;
-  const cart: CustomerCartLineView[] = draft.items.map((line) => ({
-    lineId: line.lineId,
-    menuItem: menuList.find((item) => item.id === line.menuItemId) ?? {
-      id: line.menuItemId,
-      name: line.name,
-      price: 0,
-      isAvailable: false,
-    },
-    quantity: line.quantity,
-    note: line.note,
-  }));
+  const cart: CustomerCartLineView[] = draft.items.map((line) => {
+    const found = menuList.find((item) => item.id === line.menuItemId);
+    if (!found) {
+      return {
+        lineId: line.lineId,
+        menuItem: {
+          id: line.menuItemId,
+          name: line.name,
+          price: 0,
+          isAvailable: false,
+        },
+        unitPriceCents: 0,
+        selectedOptions: [],
+        unavailableReason: "เมนูนี้หมดหรือไม่มีในร้านแล้ว กรุณานำออกก่อนสั่ง",
+        quantity: line.quantity,
+        note: line.note,
+      };
+    }
+    const groups = normalizeMenuOptionGroups(found.optionGroups);
+    const baseCents = bahtToCents(found.price);
+    if (!found.isAvailable) {
+      return {
+        lineId: line.lineId,
+        menuItem: found,
+        unitPriceCents: baseCents,
+        selectedOptions: buildBestEffortSelectedOptions(groups, line.selectedOptionIds),
+        unavailableReason: "เมนูนี้หมดหรือไม่มีในร้านแล้ว กรุณานำออกก่อนสั่ง",
+        quantity: line.quantity,
+        note: line.note,
+      };
+    }
+    const resolved = safeResolveSelectedOptions(groups, line.selectedOptionIds);
+    if (resolved.ok) {
+      return {
+        lineId: line.lineId,
+        menuItem: found,
+        unitPriceCents: baseCents + resolved.deltaCents,
+        selectedOptions: resolved.selectedOptions,
+        quantity: line.quantity,
+        note: line.note,
+      };
+    }
+    const matched = buildBestEffortSelectedOptions(groups, line.selectedOptionIds);
+    const deltaCents = matched.reduce((sum, opt) => sum + opt.priceDeltaCents, 0);
+    return {
+      lineId: line.lineId,
+      menuItem: { ...found, isAvailable: false },
+      unitPriceCents: baseCents + deltaCents,
+      selectedOptions: matched,
+      unavailableReason: `${resolved.error} กรุณานำออกแล้วเลือกใหม่`,
+      quantity: line.quantity,
+      note: line.note,
+    };
+  });
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isSubmittingOrder, setIsSubmittingOrder] = useState(false);
   const checkoutInFlight = useRef(false);
@@ -138,6 +191,7 @@ function CustomerOrdering({
   const [selectedMenuItem, setSelectedMenuItem] = useState<MenuItem | null>(null);
   const [detailQuantity, setDetailQuantity] = useState(1);
   const [detailNote, setDetailNote] = useState("");
+  const [detailSelectedOptionIds, setDetailSelectedOptionIds] = useState<string[]>([]);
 
   const validateSession = useCallback(async () => {
     try {
@@ -259,13 +313,19 @@ function CustomerOrdering({
     !isSubmittingOrder &&
     (Boolean(draft.requestId) || (!isLoading && !menuLoadError));
   const canEditCart = canCheckout && !draft.requestId;
-  const hasUnavailableItems = cart.some((line) => !line.menuItem.isAvailable);
+  const hasUnavailableItems = cart.some((line) => !line.menuItem.isAvailable || Boolean(line.unavailableReason));
 
-  const addToCart = (item: MenuItem, qty = 1, note = "") => {
+  const addToCart = (item: MenuItem, qty = 1, note = "", selectedOptionIds?: string[]) => {
     if (!item.isAvailable || !canEditCart || checkoutInFlight.current) return false;
     let added = false;
     updateDraft((previous) => {
-      const next = addCartLine(previous, { menuItemId: item.id, name: item.name, quantity: qty, note });
+      const next = addCartLine(previous, {
+        menuItemId: item.id,
+        name: item.name,
+        quantity: qty,
+        note,
+        ...(selectedOptionIds?.length ? { selectedOptionIds } : {}),
+      });
       added = next !== null;
       return next ?? previous;
     });
@@ -321,7 +381,8 @@ function CustomerOrdering({
     setCartError("");
   };
 
-  const cartTotalAmount = cart.reduce((sum, item) => sum + Number(item.menuItem.price) * item.quantity, 0);
+  const cartTotalAmount =
+    cart.reduce((sum, item) => sum + (item.unitPriceCents ?? bahtToCents(item.menuItem.price)) * item.quantity, 0) / 100;
   const cartTotalItemsCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   const inCart = new Map<string, number>();
@@ -347,6 +408,7 @@ function CustomerOrdering({
           unitPrice: menuList.find((item) => item.id === c.menuItemId)?.price,
           quantity: c.quantity,
           specialInstruction: c.note.trim() || null,
+          ...(c.selectedOptionIds?.length ? { selectedOptionIds: c.selectedOptionIds } : {}),
         })),
       };
 
@@ -384,6 +446,7 @@ function CustomerOrdering({
     setSelectedMenuItem(item);
     setDetailQuantity(1);
     setDetailNote("");
+    setDetailSelectedOptionIds([]);
   };
 
   const filteredMenu = menuList.filter((item) => {
@@ -523,7 +586,12 @@ function CustomerOrdering({
           onSessionExpired={validateSession}
           onAdd={(id) => {
             const item = menuList.find((menu) => menu.id === id);
-            return item ? addToCart(item) : false;
+            if (!item) return false;
+            if (hasRequiredOptions(item.optionGroups)) {
+              openItemDetail(item);
+              return false;
+            }
+            return addToCart(item);
           }}
           menuInfo={(id) => {
             const item = menuList.find((menu) => menu.id === id);
@@ -651,7 +719,9 @@ function CustomerOrdering({
             </Card>
           ) : (
             <div className="space-y-2.5">
-              {filteredMenu.map((item) => (
+              {filteredMenu.map((item) => {
+                const itemHasOptions = hasAnyOptions(item.optionGroups);
+                return (
                 <Card
                   key={item.id}
                   className={`p-3 flex flex-row items-center gap-3 border-border shadow-2xs transition-all ${
@@ -697,6 +767,11 @@ function CustomerOrdering({
 
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
                         <span className="font-bold text-primary text-sm">฿{Number(item.price).toFixed(2)}</span>
+                        {itemHasOptions && (
+                          <span className="rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                            เลือกตัวเลือก
+                          </span>
+                        )}
                         {(inCart.get(item.id) ?? 0) > 0 && (
                           <span className="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">
                             {inCart.get(item.id)} ในตะกร้า
@@ -710,11 +785,11 @@ function CustomerOrdering({
                     <Button
                       type="button"
                       size="icon-xs"
-                      onClick={() => addToCart(item)}
+                      onClick={() => (itemHasOptions ? openItemDetail(item) : addToCart(item))}
                       disabled={!canEditCart}
-                      aria-label={`เพิ่ม ${item.name} ลงตะกร้า`}
+                      aria-label={itemHasOptions ? `เลือกตัวเลือก ${item.name}` : `เพิ่ม ${item.name} ลงตะกร้า`}
                       className="size-11 shrink-0 self-end rounded-full shadow-2xs cursor-pointer active:scale-90 transition-transform"
-                      title="เพิ่มลงตะกร้า"
+                      title={itemHasOptions ? "เลือกตัวเลือก" : "เพิ่มลงตะกร้า"}
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </Button>
@@ -724,7 +799,8 @@ function CustomerOrdering({
                     </Badge>
                   )}
                 </Card>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -785,16 +861,22 @@ function CustomerOrdering({
         item={selectedMenuItem}
         quantity={detailQuantity}
         note={detailNote}
+        selectedOptionIds={detailSelectedOptionIds}
         cartError={cartError}
         canEditCart={canEditCart}
-        onClose={() => setSelectedMenuItem(null)}
+        onClose={() => {
+          setSelectedMenuItem(null);
+          setDetailSelectedOptionIds([]);
+        }}
         onQuantityChange={setDetailQuantity}
         onNoteChange={setDetailNote}
+        onSelectedOptionIdsChange={setDetailSelectedOptionIds}
         onAdd={() => {
-          if (!selectedMenuItem || !addToCart(selectedMenuItem, detailQuantity, detailNote)) return;
+          if (!selectedMenuItem || !addToCart(selectedMenuItem, detailQuantity, detailNote, detailSelectedOptionIds)) return;
           setSelectedMenuItem(null);
           setDetailNote("");
           setDetailQuantity(1);
+          setDetailSelectedOptionIds([]);
         }}
       />
     </div>

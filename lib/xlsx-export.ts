@@ -926,7 +926,11 @@ function buildOrdersSheet(data: SalesReportExportInput): SheetModel {
         sCell(order.dateStr),
         sCell(order.timeStr),
         sCell(order.orderNumber),
-        typeof order.tableNumber === "number" ? nCell(order.tableNumber, STYLE.INTEGER) : eCell(),
+        order.channel === "takeaway"
+          ? sCell(`กลับบ้าน (${order.queueLabel || "-"})`)
+          : typeof order.tableNumber === "number"
+            ? nCell(order.tableNumber, STYLE.INTEGER)
+            : eCell(),
         sCell(order.statusLabel),
         sCell(order.paymentStatusLabel),
         sCell(order.paymentMethodLabel),
@@ -946,7 +950,7 @@ function buildOrdersSheet(data: SalesReportExportInput): SheetModel {
     merges: [],
     freezeRow: 1,
     autoFilter: { endCol: 13, endRow: rows.length },
-    minColWidths: [13, 12, 14, 8, 14, 14, 14, 18, 11, 36, 15, 22, 22],
+    minColWidths: [13, 12, 14, 14, 14, 14, 14, 18, 11, 36, 15, 22, 22],
   };
 }
 

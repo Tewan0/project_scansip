@@ -69,6 +69,8 @@ export type OrderDetailEntry = {
   timeStr: string;
   orderNumber: string;
   tableNumber: number | null;
+  channel?: "dine_in" | "takeaway";
+  queueLabel?: string | null;
   status: string;
   statusLabel: string;
   paymentStatus: string;
@@ -350,11 +352,15 @@ export function ordersDetailCsv(data: Pick<SalesReportExportInput, "orderDetails
   ];
 
   for (const order of data.orderDetails ?? []) {
+    const channelOrTable =
+      order.channel === "takeaway"
+        ? `กลับบ้าน (${order.queueLabel || "-"})`
+        : (order.tableNumber ?? "");
     rows.push([
       order.dateStr,
       order.timeStr,
       order.orderNumber,
-      order.tableNumber ?? "",
+      channelOrTable,
       order.statusLabel,
       order.paymentStatusLabel,
       order.paymentMethodLabel,

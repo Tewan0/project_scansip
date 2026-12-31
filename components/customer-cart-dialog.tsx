@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, CardContent, CardFooter } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { MAX_CART_QUANTITY } from "@/lib/customer-cart";
+import { bahtToCents } from "@/lib/money";
+import { formatSelectedOptionsSummary, type SelectedOrderOption } from "@/lib/menu-options";
 
 export interface CustomerCartLineView {
   lineId: string;
@@ -14,6 +16,9 @@ export interface CustomerCartLineView {
     price: string | number;
     isAvailable: boolean;
   };
+  unitPriceCents?: number;
+  selectedOptions?: SelectedOrderOption[];
+  unavailableReason?: string;
   quantity: number;
   note: string;
 }
@@ -115,7 +120,11 @@ export function CustomerCartDialog({
             {isLoading && cart.length > 0 && (
               <p role="status" className="text-sm text-muted-foreground">กำลังตรวจราคาและเมนูปัจจุบัน...</p>
             )}
-            {cart.map((c, index) => (
+            {cart.map((c, index) => {
+              const unitCents = c.unitPriceCents ?? bahtToCents(c.menuItem.price);
+              const optionsSummary = formatSelectedOptionsSummary(c.selectedOptions);
+              const lineUnavailable = !c.menuItem.isAvailable || Boolean(c.unavailableReason);
+              return (
               <div
                 key={c.lineId}
                 role="group"
@@ -127,16 +136,23 @@ export function CustomerCartDialog({
                     <h3 className="break-words font-semibold text-sm text-foreground">
                       {c.menuItem.name}
                     </h3>
-                    <span className="text-xs text-muted-foreground">
-                      ฿{Number(c.menuItem.price).toFixed(2)} / รายการ
+                    {optionsSummary && (
+                      <p className="mt-0.5 break-words text-xs font-medium text-foreground/80">
+                        {optionsSummary}
+                      </p>
+                    )}
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      ฿{(unitCents / 100).toFixed(2)} / รายการ
                     </span>
                   </div>
-                  <span className="shrink-0 font-bold text-sm text-foreground">
-                    ฿{(Number(c.menuItem.price) * c.quantity).toFixed(2)}
+                  <span className="shrink-0 font-bold text-sm text-foreground tabular-nums">
+                    ฿{((unitCents * c.quantity) / 100).toFixed(2)}
                   </span>
                 </div>
-                {!draftRequestId && !isLoading && !menuLoadError && !c.menuItem.isAvailable && (
-                  <p className="text-sm text-destructive">เมนูนี้หมดหรือไม่มีในร้านแล้ว กรุณานำออกก่อนสั่ง</p>
+                {!draftRequestId && !isLoading && !menuLoadError && lineUnavailable && (
+                  <p className="text-sm text-destructive">
+                    {c.unavailableReason || "เมนูนี้หมดหรือไม่มีในร้านแล้ว กรุณานำออกก่อนสั่ง"}
+                  </p>
                 )}
 
                 <input
@@ -180,14 +196,15 @@ export function CustomerCartDialog({
                     size="icon-xs"
                     onClick={() => onUpdateQuantity(c.lineId, 1)}
                     aria-label={`เพิ่มจำนวน ${c.menuItem.name}`}
-                    disabled={!canEditCart || !c.menuItem.isAvailable || c.quantity >= MAX_CART_QUANTITY}
+                    disabled={!canEditCart || lineUnavailable || c.quantity >= MAX_CART_QUANTITY}
                     className="size-11 rounded-full cursor-pointer shadow-2xs"
                   >
                     <Plus className="w-3 h-3" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {cart.length > 0 && (
               <div className="pt-1">

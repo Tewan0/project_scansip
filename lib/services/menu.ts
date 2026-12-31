@@ -7,6 +7,7 @@ import { AccessError } from "@/lib/access-error";
 import { safeErrorMeta } from "@/lib/auth";
 import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { validateCategory, validateDescription, validateName, validatePrice } from "@/lib/menu-validation";
+import { normalizeMenuOptionGroups, validateMenuOptionGroups, type MenuOptionGroup } from "@/lib/menu-options";
 import { checkFormSize } from "@/lib/request-body";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
 import { deleteStorageFile, validateImageUrl } from "@/utils/supabase/storage";
@@ -52,6 +53,9 @@ export async function patchMenuItemForStore(
     if (typeof body.isAvailable !== "boolean") throw new AccessError("สถานะเมนูไม่ถูกต้อง", 400);
     values.isAvailable = body.isAvailable;
   }
+  if (body.optionGroups !== undefined) {
+    values.optionGroups = validateMenuOptionGroups(body.optionGroups);
+  }
 
   const [updated] = await db
     .update(menuItems)
@@ -66,7 +70,7 @@ export async function patchMenuItemForStore(
     });
   }
   const category = await findCategory(updated.categoryId, storeId);
-  return { ...updated, category };
+  return { ...updated, optionGroups: normalizeMenuOptionGroups(updated.optionGroups), category };
 }
 
 export async function updateMenuItemFromFormForStore(
@@ -84,6 +88,24 @@ export async function updateMenuItemFromFormForStore(
   const description = validateDescription(form.get("description"));
   const name = validateName(form.get("name"));
   const price = validatePrice(form.get("unitPrice") ?? form.get("price"));
+  const rawOptionGroups = form.get("optionGroups");
+  let optionGroups: MenuOptionGroup[] | undefined;
+  if (rawOptionGroups !== null) {
+    if (typeof rawOptionGroups !== "string") {
+      throw new AccessError("รูปแบบตัวเลือกเมนูไม่ถูกต้อง", 400);
+    }
+    if (rawOptionGroups.trim() === "") {
+      optionGroups = [];
+    } else {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawOptionGroups);
+      } catch {
+        throw new AccessError("รูปแบบตัวเลือกเมนูไม่ถูกต้อง", 400);
+      }
+      optionGroups = validateMenuOptionGroups(parsed);
+    }
+  }
   const categoryId = await validateCategory(form.get("categoryId") === "none" ? null : form.get("categoryId"), storeId);
   const category = await findCategory(categoryId, storeId);
 
@@ -114,6 +136,7 @@ export async function updateMenuItemFromFormForStore(
         imageUrl,
         description,
         isAvailable: ["true", "on", "1"].includes(String(form.get("isAvailable"))),
+        ...(optionGroups !== undefined ? { optionGroups } : {}),
         updatedAt: new Date(),
       })
       .where(and(eq(menuItems.id, item.id), eq(menuItems.storeId, storeId)))
@@ -130,5 +153,5 @@ export async function updateMenuItemFromFormForStore(
       console.error("Menu image cleanup failed:", safeErrorMeta(error));
     });
   }
-  return { ...updated, category };
+  return { ...updated, optionGroups: normalizeMenuOptionGroups(updated.optionGroups), category };
 }

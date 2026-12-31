@@ -1,6 +1,8 @@
 "use client";
 
 import { MENU_DESCRIPTION_MAX_LENGTH, MENU_DESCRIPTION_LENGTH_ERROR, type Category, type MenuItem } from "@/lib/menu-fields";
+import { normalizeMenuOptionGroups, type MenuOptionGroup } from "@/lib/menu-options";
+import { MenuOptionGroupsEditor } from "@/components/menu-option-groups-editor";
 import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, safeImagePreviewSrc } from "@/lib/image-upload";
 import { useState, useEffect, useRef } from "react";
 import {
@@ -44,6 +46,9 @@ export default function EditMenuItemModal({
   const [price, setPrice] = useState(String(item?.price ?? ""));
   const [description, setDescription] = useState(item?.description || "");
   const [isAvailable, setIsAvailable] = useState(item?.isAvailable ?? true);
+  const [optionGroups, setOptionGroups] = useState<MenuOptionGroup[]>(() =>
+    normalizeMenuOptionGroups(item?.optionGroups)
+  );
 
   const [imagePreview, setImagePreview] = useState<string | null>(item?.imageUrl || null);
   const [newImageFile, setNewImageFile] = useState<File | null>(null);
@@ -125,6 +130,7 @@ export default function EditMenuItemModal({
       formData.append("unitPrice", price);
       formData.append("categoryId", categoryId || "");
       formData.append("isAvailable", String(isAvailable));
+      formData.append("optionGroups", JSON.stringify(optionGroups));
 
       if (newImageFile) {
         formData.append("image", newImageFile);
@@ -159,7 +165,7 @@ export default function EditMenuItemModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !submitting.current) onClose(); }}>
-      <DialogContent showCloseButton={false} className="sm:max-w-lg p-0 gap-0 overflow-hidden flex flex-col">
+      <DialogContent showCloseButton={false} className="sm:max-w-xl max-h-[90dvh] p-0 gap-0 overflow-hidden flex flex-col">
         <div className="p-4 border-b border-border flex justify-between items-center bg-card shrink-0">
           <div className="flex items-center gap-2">
             <Tag className="size-4 text-foreground" aria-hidden="true" />
@@ -360,6 +366,12 @@ export default function EditMenuItemModal({
                 {description.length.toLocaleString("th-TH")} / 1,000 ตัวอักษร
               </p>
             </div>
+
+            <MenuOptionGroupsEditor
+              value={optionGroups}
+              onChange={setOptionGroups}
+              disabled={isSubmitting}
+            />
 
             <div className="pt-2 border-t border-border flex items-center justify-between gap-3">
               <div>
