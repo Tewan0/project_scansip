@@ -16,9 +16,11 @@ import {
   Upload,
   Pencil,
   RotateCw,
+  FolderKanban,
 } from "lucide-react";
 import { deleteMenuItem } from "@/app/actions/menu";
 import { SafeImage } from "@/components/safe-image";
+import { CategoryManagerDialog } from "@/components/category-manager-dialog";
 
 const EditMenuItemModal = dynamic(() => import("./EditMenuItemModal"), { ssr: false });
 
@@ -51,6 +53,7 @@ export default function MenuManagementPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("ทุกหมวดหมู่");
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [createError, setCreateError] = useState("");
   const createInFlight = useRef(false);
@@ -91,10 +94,18 @@ export default function MenuManagementPage() {
           throw new Error(menuData.error || catData.error || "โหลดรายการเมนูไม่สำเร็จ กรุณาลองอีกครั้ง");
         }
         setItems(menuData.data || []);
-        setCategoriesList(catData.data || []);
-        if (catData.data?.length > 0) {
-          setNewItemCategoryId(current => current || catData.data[0].id);
-        }
+        const nextCategories: Category[] = catData.data || [];
+        setCategoriesList(nextCategories);
+        setSelectedCategory((current) =>
+          current === "ทุกหมวดหมู่" || nextCategories.some((cat) => cat.name === current)
+            ? current
+            : "ทุกหมวดหมู่"
+        );
+        setNewItemCategoryId((current) =>
+          nextCategories.some((cat) => cat.id === current)
+            ? current
+            : nextCategories[0]?.id ?? ""
+        );
       } catch (err) {
         console.error("Failed to load menu data:", err);
         if (!cancelled) {
@@ -249,8 +260,17 @@ export default function MenuManagementPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
-          <Button onClick={() => setIsModalOpen(true)} size="sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-1.5"
+            onClick={() => setIsCategoryModalOpen(true)}
+          >
+            <FolderKanban className="size-4" aria-hidden="true" />
+            <span>จัดการหมวดหมู่</span>
+          </Button>
+          <Button onClick={() => setIsModalOpen(true)} className="min-h-11">
             <Plus data-icon="inline-start" />
             <span>เพิ่มเมนูใหม่</span>
           </Button>
@@ -656,6 +676,14 @@ export default function MenuManagementPage() {
           );
         }}
       />}
+      {isCategoryModalOpen && (
+        <CategoryManagerDialog
+          open
+          onOpenChange={setIsCategoryModalOpen}
+          categories={categoriesList}
+          onChanged={() => setLoadAttempt((value) => value + 1)}
+        />
+      )}
       {confirmationDialog}
     </div>
   );

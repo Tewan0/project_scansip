@@ -32,11 +32,16 @@ export async function GET(req: Request) {
       }),
     ]);
     const data = [...active, ...history].sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0));
-    return NextResponse.json({ success: true, data: data.map((order) => role === "kitchen" ? {
-      id: order.id, orderNumber: order.orderNumber, billNumber: billIdentity(order).number, tableNumber: order.tableNumber, status: order.status,
-      customerNote: order.customerNote, createdAt: order.createdAt,
-      items: order.items.map(({ id, menuName, quantity, specialInstruction, status }) => ({ id, menuName, quantity, specialInstruction, status })),
-    } : { ...order, sessionToken: undefined, requestKey: undefined, requestHash: undefined }) }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({
+      success: true,
+      store: { name: store.name },
+      data: data.map((order) => role === "kitchen" ? {
+        id: order.id, orderNumber: order.orderNumber, billNumber: billIdentity(order).number, tableNumber: order.tableNumber, status: order.status,
+        deliveredAt: order.deliveredAt,
+        customerNote: order.customerNote, createdAt: order.createdAt,
+        items: order.items.map(({ id, menuName, quantity, specialInstruction, status }) => ({ id, menuName, quantity, specialInstruction, status })),
+      } : { ...order, billNumber: billIdentity(order).number, sessionToken: undefined, requestKey: undefined, requestHash: undefined }),
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error, ctx); }
 }
 

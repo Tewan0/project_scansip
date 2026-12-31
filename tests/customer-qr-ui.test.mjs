@@ -38,7 +38,14 @@ function screen({ expired = true } = {}) {
     if (url.startsWith("/api/bills")) return Response.json({ success: true, data: [], currentCount: 0, historyCount: 0, pageCount: 1, page: 1 });
     if (url === "/api/service-requests") return Response.json({ success: true, data: [] });
     if (init?.method !== "POST") return Response.json({ success: true, data: [table], store: { slug: "cafe", name: "Cafe" }, canManageTables: true });
-    requests.push(JSON.parse(init.body));
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    if (body.action === "renew_qr") {
+      return Response.json({
+        success: true,
+        data: { ...table, currentQrToken: "public-qr-new", qrExpiresAt: new Date(Date.now() + 86_400_000).toISOString() },
+      });
+    }
     throw new Error("Unexpected table mutation");
   } });
   const Page = f.load("components/frontdesk-board.tsx").FrontdeskBoard;
@@ -54,27 +61,31 @@ function screen({ expired = true } = {}) {
 }
 const button = (page, label) => nodes(page.render()).find(node => node.type === "Button" && text(node).includes(label));
 
-test("expired QR hides the code and directs staff to finish the bill before reopening", async () => {
+test("expired QR hides the expired code and offers renew_qr without closing the table", async () => {
   const page = screen(); try {
     await page.ready(); button(page, "ดู QR").props.onClick();
     assert.match(text(page.render()), /QR หมดอายุ/);
     assert.match(text(page.render()), /24 ชั่วโมง/);
-    assert.match(text(page.render()), /รับเงินให้เรียบร้อย แล้วปิดโต๊ะก่อนเปิดรอบใหม่/);
+    assert.match(text(page.render()), /ออก QR ใหม่/);
     assert.equal(nodes(page.render()).some(node => node.type === "QRCode"), false);
-    assert.equal(button(page, "ออก QR ใหม่"), undefined);
     assert.equal(button(page, "เปิดหน้าสั่งอาหาร"), undefined);
     assert.equal(page.requests.length, 0);
+    const renew = button(page, "ออก QR ใหม่");
+    assert.ok(renew);
+    renew.props.onClick();
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(page.requests, [{ action: "renew_qr", tableNumber: 1, expectedQrToken: "public-qr-old" }]);
   } finally { page.dispose(); }
 });
 
-test("valid QR remains viewable and uses only the customer credential without a renewal control", async () => {
+test("valid QR remains viewable, uses only the customer credential, and allows renew_qr", async () => {
   const page = screen({ expired: false }); try {
     await page.ready(); button(page, "ดู QR").props.onClick();
     const qr = nodes(page.render()).find(node => node.type === "QRCode");
     assert.ok(qr.props.value.endsWith("token=public-qr-old"));
     assert.equal(qr.props.value.includes("private-round"), false);
     assert.ok(button(page, "เปิดหน้าสั่งอาหาร"));
-    assert.equal(button(page, "ออก QR ใหม่"), undefined);
+    assert.ok(button(page, "ออก QR ใหม่"));
     assert.equal(page.requests.length, 0);
   } finally { page.dispose(); }
 });

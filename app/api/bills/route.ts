@@ -134,6 +134,20 @@ export async function GET(req: Request) {
       }
     }
     const truncated = !activeOnly && tickets.length >= MAX_BILL_INDEX_ORDERS;
-    return NextResponse.json({ success: true, data, currentCount, historyCount, totalCount: filtered.length, page, pageCount, truncated }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({
+      success: true,
+      data,
+      store: {
+        name: store.name,
+        address: store.address ?? null,
+        contactPhone: store.contactPhone ?? null,
+      },
+      currentCount,
+      historyCount,
+      totalCount: filtered.length,
+      page,
+      pageCount,
+      truncated,
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return apiError(error, ctx); }
 }

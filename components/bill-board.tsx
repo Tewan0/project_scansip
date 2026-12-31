@@ -1,5 +1,6 @@
 // @refresh reset
 "use client";
+import { useState } from "react";
 import { RefreshStatus } from "@/components/refresh-status";
 import { OrderCardsSkeleton } from "@/components/loading-skeletons";
 import Link from "next/link";
@@ -7,21 +8,48 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ServiceRequestBoard } from "@/components/service-request-board";
+import { PrintSheetDialog, type PrintJob } from "@/components/print-sheet";
 import { COOKING_LABELS } from "@/lib/permissions";
-import { ChevronDown, RotateCw } from "lucide-react";
-import { ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { ChevronDown, Printer, RotateCw } from "lucide-react";
+import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
 import { useBills } from "@/hooks/use-bills";
 
 const time = (value: string | null) => value ? new Date(value).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }) : "ไม่ทราบเวลา";
 
 // "live": current rounds + history with payment (kept for compatibility).
 // "history": the bill history page — past rounds only; live work happens on the frontdesk board.
-export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
+export function BillBoard({
+  mode = "live",
+  storeName,
+  storeAddress,
+  storeContactPhone,
+}: {
+  mode?: "live" | "history";
+  storeName?: string;
+  storeAddress?: string | null;
+  storeContactPhone?: string | null;
+}) {
   const history = mode === "history";
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const {
     bills, counts, loading, stale, updatedAt, view, setView, page, setPage, table, setTable, date, setDate,
-    busy, error, setError, notice, load, openPayment, deliver, startCancel, dialogs,
+    busy, error, setError, notice, lastPaidBillId, storeInfo, load, openPayment, deliver, startCancel, dialogs,
   } = useBills({ initialView: history ? "history" : "current" });
+
+  const resolvedStoreName = storeName || storeInfo?.name || "ScanSip";
+  const resolvedStoreAddress = storeAddress ?? storeInfo?.address ?? null;
+  const resolvedStorePhone = storeContactPhone ?? storeInfo?.contactPhone ?? null;
+  const lastPaidBill = lastPaidBillId ? bills.find((b) => b.id === lastPaidBillId) ?? null : null;
+
+  function openReceiptPrint(bill: Bill) {
+    setPrintJob({
+      kind: "receipt",
+      storeName: resolvedStoreName,
+      storeAddress: resolvedStoreAddress,
+      storeContactPhone: resolvedStorePhone,
+      bill,
+    });
+  }
   return <section className="space-y-5 p-4 sm:p-6">
     {history ? <div>
       <h1 className="text-2xl font-bold">ประวัติบิล</h1>
@@ -67,7 +95,16 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
     </div>
     {!history && <RefreshStatus updatedAt={updatedAt} failed={Boolean(error)} />}
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{error}</p>}
-    {notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{notice}</p>}
+    {notice && (
+      <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/10 p-3 text-sm">
+        <span>{notice}</span>
+        {lastPaidBill && (
+          <Button variant="outline" size="sm" className="min-h-11 gap-1.5" onClick={() => openReceiptPrint(lastPaidBill)}>
+            <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+          </Button>
+        )}
+      </div>
+    )}
     {loading ? <OrderCardsSkeleton billing /> : !bills.length ? <p className="rounded-xl border p-6 text-center text-muted-foreground">{view === "current" ? "ไม่มีรอบโต๊ะปัจจุบันที่ตรงกับตัวกรอง" : "ไม่มีประวัติบิลที่ตรงกับตัวกรอง"}</p> :
       history ? <ul className="divide-y overflow-hidden rounded-xl border bg-card">{bills.map((bill) => <li key={bill.id}>
         <details className="group">
@@ -89,7 +126,12 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
             </p>)}
             {bill.refundedCents > 0 && <p className="text-muted-foreground">คืนเงินแล้ว ฿{formatBaht(bill.refundedCents)}</p>}
             {/* Old rounds can still hold unpaid orders (e.g. legacy orders without a round); collect them here. */}
-            {bill.unpaidOrderIds.length > 0 && <Button className="min-h-11" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
+            <div className="flex flex-wrap gap-2">
+              {bill.unpaidOrderIds.length > 0 && <Button className="min-h-11" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
+              <Button variant="outline" className="min-h-11 gap-1.5" onClick={() => openReceiptPrint(bill)}>
+                <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+              </Button>
+            </div>
             {bill.orders.map((order, index) => <div key={order.id} className="space-y-1 border-t pt-2 first:border-t-0 first:pt-0">
               <p className="text-xs text-muted-foreground">ครั้งที่ {index + 1} · {order.orderNumber} · {time(order.createdAt)}{order.status === "cancelled" ? " · ยกเลิก ไม่นับยอด" : ""}</p>
               {order.items.map((item) => <p key={item.id} className={order.status === "cancelled" ? "break-words text-muted-foreground line-through" : "break-words"}>
@@ -125,6 +167,9 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
           </div>
           {bill.unservedCount > 0 && <p className="text-sm font-medium">ยังไม่เสิร์ฟครบ {bill.unservedCount} ออเดอร์ · ดูรายการสั่งด้านล่าง</p>}
           {bill.unpaidOrderIds.length > 0 ? <Button className="min-h-11 w-full" disabled={busy || stale} onClick={() => openPayment(bill)}>รับเงินรวมทั้งบิล ฿{formatBaht(bill.unpaidCents)}</Button> : bill.orders.length > 0 && <p className="text-sm text-emerald-700 dark:text-emerald-300">{bill.current ? bill.unfinishedCount || bill.unservedCount ? "ไม่มียอดค้างรับเงิน · รอทำอาหารและเสิร์ฟครบก่อนปิดโต๊ะ" : "ไม่มียอดค้างรับเงิน · ปิดโต๊ะได้จากผังโต๊ะ" : "ไม่มียอดค้างรับเงิน"}</p>}
+          <Button variant="outline" className="min-h-11 w-full gap-1.5" onClick={() => openReceiptPrint(bill)}>
+            <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+          </Button>
           {bill.payments?.length > 0 && <details className="rounded-lg border p-3"><summary className="min-h-11 cursor-pointer text-sm font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary><ul className="space-y-2 text-sm">{bill.payments.map((payment) => <li key={payment.id} className="border-t pt-2"><p>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} · ฿{formatBaht(payment.amountCents)} · {time(payment.createdAt)}{payment.transferRef ? ` · อ้างอิง ${payment.transferRef}` : ""}</p>{payment.method === "cash" && <p>รับ ฿{formatBaht(payment.receivedCents)} · ทอน ฿{formatBaht(payment.changeCents)}</p>}</li>)}</ul></details>}
           {bill.orders.length > 0 && <details className="rounded-lg border p-3">
             <summary className="min-h-11 cursor-pointer font-medium">ดูรายการสั่ง {bill.orders.length} ครั้ง</summary>
@@ -146,5 +191,6 @@ export function BillBoard({ mode = "live" }: { mode?: "live" | "history" }) {
       </Card>)}</div>}
     {counts.pages > 1 && <div className="flex items-center justify-center gap-3"><Button variant="outline" disabled={busy || page <= 1} onClick={() => setPage((value) => value - 1)}>ก่อนหน้า</Button><span className="text-sm">หน้า {page} / {counts.pages}</span><Button variant="outline" disabled={busy || page >= counts.pages} onClick={() => setPage((value) => value + 1)}>ถัดไป</Button></div>}
     {dialogs}
+    <PrintSheetDialog job={printJob} onClose={() => setPrintJob(null)} />
   </section>;
 }

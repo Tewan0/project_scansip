@@ -181,20 +181,36 @@ function CustomerOrdering({
     }
   }, [storeSlug, tableNumber, sessionToken, updateDraft]);
 
+  const reloadMenu = useCallback(async () => {
+    try {
+      const menuRes = await fetch(`/api/menu?store=${encodeURIComponent(storeSlug)}`, {
+        cache: "no-store",
+      });
+      const menuJson = await menuRes.json();
+      if (menuRes.ok && menuJson.success && Array.isArray(menuJson.data)) {
+        setMenuList(menuJson.data);
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.error("Error reloading customer menu:", err);
+      return false;
+    }
+  }, [storeSlug]);
+
   const loadData = useCallback(async () => {
     try {
       setIsLoading(true);
       setMenuLoadError("");
-      const [storeRes, catRes, menuRes] = await Promise.all([
+      const [storeRes, catRes, menuOk] = await Promise.all([
         fetch(`/api/store?store=${encodeURIComponent(storeSlug)}`),
         fetch(`/api/categories?store=${encodeURIComponent(storeSlug)}`),
-        fetch(`/api/menu?store=${encodeURIComponent(storeSlug)}`),
+        reloadMenu(),
       ]);
 
-      const [storeJson, catJson, menuJson] = await Promise.all([
+      const [storeJson, catJson] = await Promise.all([
         storeRes.json(),
         catRes.json(),
-        menuRes.json(),
       ]);
       if (storeRes.status === 403 && typeof storeJson?.error === "string" && storeJson.error.trim()) {
         const message = storeJson.error.trim();
@@ -202,7 +218,7 @@ function CustomerOrdering({
         setMenuLoadError(message);
         return;
       }
-      if (!storeRes.ok || !catRes.ok || !menuRes.ok || !storeJson.success || !catJson.success || !menuJson.success) {
+      if (!storeRes.ok || !catRes.ok || !menuOk || !storeJson.success || !catJson.success) {
         throw new Error("โหลดเมนูไม่สำเร็จ รายการในตะกร้ายังเก็บไว้ กรุณาลองอีกครั้ง");
       }
       setStoreInactiveMessage("");
@@ -220,17 +236,13 @@ function CustomerOrdering({
       if (catJson.success && catJson.data) {
         setCategoriesList(catJson.data);
       }
-
-      if (menuJson.success && menuJson.data) {
-        setMenuList(menuJson.data);
-      }
     } catch (err) {
       console.error("Error loading customer menu:", err);
       setMenuLoadError("โหลดเมนูไม่สำเร็จ รายการในตะกร้ายังเก็บไว้ กรุณาลองอีกครั้ง");
     } finally {
       setIsLoading(false);
     }
-  }, [storeSlug]);
+  }, [storeSlug, reloadMenu]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -351,6 +363,7 @@ function CustomerOrdering({
         setIsCartOpen(false);
       } else {
         if ([400, 403, 404].includes(res.status)) releaseCheckout();
+        if (res.status === 400) void reloadMenu();
         setCheckoutError(json.error || "ส่งคำสั่งซื้อไม่สำเร็จ รายการในตะกร้ายังอยู่ กรุณาลองใหม่");
         if (json.sessionExpired) {
           validateSession();

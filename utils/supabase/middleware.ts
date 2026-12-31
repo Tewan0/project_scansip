@@ -34,7 +34,7 @@ const SELF_AUTH_API_EXACT = new Set([
   "/api/internal/reconcile-storage",
 ]);
 const SELF_AUTH_API_PATTERN =
-  /^\/api\/(?:bills\/[^/]+\/payment|orders\/[^/]+|menu\/[^/]+|service-requests\/[^/]+|staff\/[^/]+|admin(?:\/.*)?)$/;
+  /^\/api\/(?:bills\/[^/]+\/payment|orders\/[^/]+|menu\/[^/]+|categories\/[^/]+|service-requests\/[^/]+|staff\/[^/]+|admin(?:\/.*)?)$/;
 
 function isSelfAuthApi(pathname: string) {
   return SELF_AUTH_API_EXACT.has(pathname) || SELF_AUTH_API_PATTERN.test(pathname);

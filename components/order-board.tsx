@@ -1,21 +1,38 @@
 "use client";
 import { startVisiblePolling } from "@/lib/visible-polling";
 import { BOOLEAN_PREFERENCES, useStoredPreference } from "@/hooks/use-stored-preference";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { useWakeLock } from "@/hooks/use-wake-lock";
 import { OrderCardsSkeleton } from "@/components/loading-skeletons";
 import { BillBoard } from "@/components/bill-board";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MenuAvailabilityDrawer } from "@/components/menu-availability-drawer";
+import { PrintSheetDialog, type PrintJob } from "@/components/print-sheet";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { COOKING_LABELS, type CookingStatus } from "@/lib/permissions";
-import { Volume2, VolumeX } from "lucide-react";
+import { Ban, Printer, Undo2, Volume2, VolumeX, WifiOff, X } from "lucide-react";
 import { waitTone } from "@/lib/table-board";
-import { playWebAudioNotes } from "@/lib/sound-effects";
+import {
+  getAudioUnlockState,
+  playWebAudioNotes,
+  subscribeAudioUnlockState,
+  unlockAudio,
+} from "@/lib/sound-effects";
 
 type Order = {
   id: string; orderNumber: string; billNumber: string; tableNumber: number | null; status: string; createdAt: string;
+  deliveredAt?: string | null;
   customerNote: string | null; totalAmount?: string; paymentStatus?: string;
   items: { id: string; menuName: string; quantity: number; specialInstruction: string | null; status: CookingStatus }[];
+};
+type UndoTarget = {
+  orderId: string;
+  orderNumber: string;
+  tableNumber: number | null;
+  itemId?: string;
+  label: string;
 };
 const TONE_STYLES = {
   new: { border: "border-t-sky-500", text: "text-sky-700 dark:text-sky-400" },
@@ -48,6 +65,8 @@ const ORDER_SOUND_PATTERNS: Record<SoundType, readonly { freq: number; offset: n
   ],
 };
 
+const getServerAudioState = () => "unsupported" as const;
+
 export function playOrderSound(soundType: SoundType = "melody") {
   playWebAudioNotes(ORDER_SOUND_PATTERNS[soundType]);
 }
@@ -58,7 +77,15 @@ export function OrderBoard({ mode }: { mode: "kitchen" | "frontdesk" }) {
 
 function KitchenOrderBoard() {
   const router = useRouter();
+  const isOnline = useOnlineStatus();
+  useWakeLock(true);
+  const audioState = useSyncExternalStore(
+    subscribeAudioUnlockState,
+    getAudioUnlockState,
+    getServerAudioState
+  );
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
+  const [storeName, setStoreName] = useState<string>("");
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState("active");
   const [loading, setLoading] = useState(true);
@@ -68,14 +95,37 @@ function KitchenOrderBoard() {
   const soundEnabled = soundPreference === "true";
   const [selectedSound, setSelectedSound] = useStoredPreference("kitchen_sound_type", "melody", SOUND_TYPES);
   const [now, setNow] = useState(() => Date.now());
+  const [undoTarget, setUndoTarget] = useState<UndoTarget | null>(null);
+  const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const previousOrdersRef = useRef<Set<string> | null>(null);
   const soundSettingsRef = useRef({ enabled: soundEnabled, type: selectedSound });
   const soundMenuRef = useRef<HTMLDivElement | null>(null);
   const soundButtonRef = useRef<HTMLButtonElement | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const working = useRef(new Set<string>());
   const version = useRef({ value: 0 });
   const mounted = useRef(false);
   const [soundMenu, setSoundMenu] = useState(false);
+
+  const clearUndo = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setUndoTarget(null);
+  }, []);
+
+  const scheduleUndo = useCallback((target: UndoTarget) => {
+    if (undoTimerRef.current !== null) {
+      clearTimeout(undoTimerRef.current);
+    }
+    setUndoTarget(target);
+    undoTimerRef.current = setTimeout(() => {
+      undoTimerRef.current = null;
+      if (mounted.current) setUndoTarget(null);
+    }, 10_000);
+  }, []);
 
   useEffect(() => {
     soundSettingsRef.current = { enabled: soundEnabled, type: selectedSound };
@@ -104,6 +154,7 @@ function KitchenOrderBoard() {
 
   const handleSoundChange = (type: SoundType) => {
     setSelectedSound(type);
+    void unlockAudio();
     playOrderSound(type);
   };
 
@@ -128,6 +179,9 @@ function KitchenOrderBoard() {
         }
       }
       previousOrdersRef.current = new Set((result.data as Order[]).map((o) => o.id));
+      if (result.store && typeof result.store.name === "string") {
+        setStoreName(result.store.name);
+      }
       setNow(Date.now());
       setUpdatedAt(Date.now());
       setOrders(result.data); setError("");
@@ -138,24 +192,66 @@ function KitchenOrderBoard() {
       if (mounted.current && request === version.current.value) setLoading(false);
     }
   }, [router]);
+
+  // Keep wait-minute timers advancing locally every 30s even while offline (declared before polling).
+  useEffect(() => {
+    const clockTimer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => {
+      clearInterval(clockTimer);
+    };
+  }, []);
+
   useEffect(() => {
     const generation = version.current;
     mounted.current = true;
     const initial = setTimeout(() => void load(), 0);
     const stopPolling = startVisiblePolling(() => { setNow(Date.now()); if (!working.current.size) void load(); }, 8000);
-    return () => { mounted.current = false; ++generation.value; clearTimeout(initial); stopPolling(); };
+    return () => {
+      mounted.current = false;
+      ++generation.value;
+      clearTimeout(initial);
+      stopPolling();
+      if (undoTimerRef.current !== null) {
+        clearTimeout(undoTimerRef.current);
+        undoTimerRef.current = null;
+      }
+    };
   }, [load]);
 
   async function update(id: string, body: Record<string, unknown>) {
     if (working.current.has(id)) return;
     working.current.add(id); setBusy([...working.current]); ++version.current.value; setError("");
+    const targetOrder = orders.find((o) => o.id === id) ?? null;
     try {
       const response = await fetch("/api/orders/" + id, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok || !result.success) throw new Error(result.error || "เปลี่ยนสถานะไม่สำเร็จ");
+      if (body.recall === true) {
+        clearUndo();
+      } else if (body.finishAll === true) {
+        scheduleUndo({
+          orderId: id,
+          orderNumber: targetOrder?.orderNumber ?? id,
+          tableNumber: targetOrder?.tableNumber ?? null,
+          label: `ทำเสร็จทั้งใบ · โต๊ะ ${targetOrder?.tableNumber ?? "—"} (${targetOrder?.orderNumber ?? id})`,
+        });
+      } else if (body.itemStatus === "ready" && typeof body.itemId === "string") {
+        const bumpedItem = targetOrder?.items.find((item) => item.id === body.itemId);
+        scheduleUndo({
+          orderId: id,
+          orderNumber: targetOrder?.orderNumber ?? id,
+          tableNumber: targetOrder?.tableNumber ?? null,
+          itemId: body.itemId,
+          label: `ทำเสร็จแล้ว: ${bumpedItem?.menuName ?? "รายการ"} · โต๊ะ ${targetOrder?.tableNumber ?? "—"}`,
+        });
+      }
       await load(true);
     } catch (error) { setError(error instanceof Error ? error.message : "ทำรายการไม่สำเร็จ"); }
     finally { working.current.delete(id); if (mounted.current) setBusy([...working.current]); }
+  }
+
+  function recall(orderId: string, itemId?: string) {
+    return update(orderId, { recall: true, ...(itemId ? { itemId } : {}) });
   }
 
   const visible = orders.filter((order) => filter === "active" ? ["pending", "preparing"].includes(order.status) : order.status === filter);
@@ -168,11 +264,39 @@ function KitchenOrderBoard() {
       <h1 className="text-2xl font-bold">ครัว</h1>
       <p className="text-lg text-muted-foreground">รอทำ <strong className="text-2xl text-foreground tabular-nums">{activeCount}</strong> ออเดอร์</p>
       <span className="flex-1" />
-      <span role="status" className={cn("inline-flex items-center gap-1.5 text-sm", error ? "text-destructive" : "text-muted-foreground")}>
-        <span className={cn("size-2.5 rounded-full", error ? "bg-destructive" : updatedAt ? "bg-emerald-500" : "bg-muted-foreground/40")} />
-        {error ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
+      <span
+        role="status"
+        className={cn(
+          "inline-flex items-center gap-1.5 text-sm",
+          !isOnline
+            ? "font-semibold text-amber-800 dark:text-amber-300"
+            : error
+              ? "text-destructive"
+              : "text-muted-foreground"
+        )}
+      >
+        <span
+          className={cn(
+            "size-2.5 rounded-full",
+            !isOnline
+              ? "bg-amber-500"
+              : error
+                ? "bg-destructive"
+                : updatedAt
+                  ? "bg-emerald-500"
+                  : "bg-muted-foreground/40"
+          )}
+        />
+        {!isOnline ? "ออฟไลน์" : error ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
       </span>
       {error && <Button variant="outline" className="min-h-12" disabled={busy.length > 0} onClick={() => void load()}>ลองอีกครั้ง</Button>}
+      <Button
+        variant="outline"
+        className="min-h-11 gap-2 text-base"
+        onClick={() => setMenuDrawerOpen(true)}
+      >
+        <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด (86)
+      </Button>
       <div className="flex rounded-xl border p-1" role="group" aria-label="สถานะออเดอร์">
         {[["active", "กำลังทำ"], ["served", "ทำเสร็จแล้ว"]].map(([value, label]) =>
           <Button key={value} variant={filter === value ? "default" : "ghost"} className="min-h-12 px-4 text-base" onClick={() => setFilter(value)}>{label}</Button>)}
@@ -185,13 +309,69 @@ function KitchenOrderBoard() {
           <Button variant="ghost" className="min-h-12 w-full justify-start" onClick={() => {
             const next = !soundEnabled;
             setSoundPreference(next ? "true" : "false");
-            if (next) playOrderSound(selectedSound);
+            if (next) {
+              void unlockAudio();
+              playOrderSound(selectedSound);
+            }
           }}>{soundEnabled ? "ปิดเสียงเตือน" : "เปิดเสียงเตือน"}</Button>
           {soundEnabled && sounds.map(([type, label]) =>
             <Button key={type} variant={selectedSound === type ? "secondary" : "ghost"} className="min-h-12 w-full justify-start" onClick={() => handleSoundChange(type)}>{label}</Button>)}
         </div>}
       </div>
     </div>
+
+    {!isOnline && (
+      <div
+        role="alert"
+        className="flex items-center gap-2.5 rounded-xl border border-amber-400 bg-amber-100 p-3 text-base font-medium text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
+      >
+        <WifiOff className="size-5 shrink-0" aria-hidden="true" />
+        <span>การเชื่อมต่อขาดหาย — กำลังรออินเทอร์เน็ต ออเดอร์ใหม่จะไม่เข้าจนกว่าจะกลับมาออนไลน์</span>
+      </div>
+    )}
+
+    {soundEnabled && audioState === "locked" && (
+      <Button
+        type="button"
+        variant="outline"
+        className="min-h-11 w-full justify-center gap-2 border-amber-400 bg-amber-100 text-base font-semibold text-amber-950 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+        onClick={() => void unlockAudio()}
+      >
+        <Volume2 className="size-5" aria-hidden="true" />
+        แตะเพื่อเปิดเสียงเตือนออเดอร์ใหม่
+      </Button>
+    )}
+
+    {undoTarget && (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400 bg-amber-50 p-3 text-base text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100"
+      >
+        <span className="font-medium">{undoTarget.label}</span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 gap-1.5"
+            disabled={busy.includes(undoTarget.orderId)}
+            onClick={() => void recall(undoTarget.orderId, undoTarget.itemId)}
+          >
+            <Undo2 className="size-4" aria-hidden="true" />ดึงกลับไปทำ (Undo)
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="size-11"
+            aria-label="ปิดแถบดึงกลับ"
+            onClick={clearUndo}
+          >
+            <X className="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+      </div>
+    )}
+
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-base text-destructive">{error}</p>}
     {loading ? <OrderCardsSkeleton /> : visible.length === 0 ? <p className="rounded-2xl border p-10 text-center text-xl text-muted-foreground">ไม่มีออเดอร์ในสถานะนี้</p> :
     <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -207,7 +387,16 @@ function KitchenOrderBoard() {
                 <h2 className="text-3xl font-bold">โต๊ะ {order.tableNumber ?? "—"}</h2>
                 <p className="break-words text-xs text-muted-foreground">{order.orderNumber} · บิล {order.billNumber}</p>
               </div>
-              <span className={cn("shrink-0 text-2xl font-bold tabular-nums", TONE_STYLES[tone].text)}>{elapsedMin} นาที</span>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <span className={cn("text-2xl font-bold tabular-nums", TONE_STYLES[tone].text)}>{elapsedMin} นาที</span>
+                <button
+                  type="button"
+                  onClick={() => setPrintJob({ kind: "kitchen", storeName: storeName || undefined, order })}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Printer className="size-4" aria-hidden="true" />พิมพ์ใบครัว
+                </button>
+              </div>
             </header>
             {order.customerNote && <p className="mx-4 mb-2 break-words rounded-lg bg-amber-100 p-2.5 text-base font-medium text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">หมายเหตุ: {order.customerNote}</p>}
             <ul>
@@ -227,11 +416,27 @@ function KitchenOrderBoard() {
             <footer className="mt-auto p-4">
               {order.status !== "served"
                 ? <Button className="min-h-16 w-full bg-emerald-700 text-lg font-semibold text-white hover:bg-emerald-800" disabled={working} onClick={() => update(order.id, { finishAll: true })}>{working ? "กำลังบันทึก…" : "ทำเสร็จทั้งใบ"}</Button>
-                : <p className="text-base font-medium text-emerald-700 dark:text-emerald-300">พร้อมให้หน้าร้านนำไปเสิร์ฟ</p>}
+                : <div className="space-y-2">
+                    <p className="text-base font-medium text-emerald-700 dark:text-emerald-300">
+                      {order.deliveredAt ? "เสิร์ฟให้ลูกค้าแล้ว" : "พร้อมให้หน้าร้านนำไปเสิร์ฟ"}
+                    </p>
+                    {!order.deliveredAt && (
+                      <Button
+                        variant="outline"
+                        className="min-h-11 w-full gap-2 text-base"
+                        disabled={working}
+                        onClick={() => void recall(order.id)}
+                      >
+                        <Undo2 className="size-4" aria-hidden="true" />ดึงกลับไปทำ
+                      </Button>
+                    )}
+                  </div>}
             </footer>
           </article>
         );
       })}
     </div>}
+    <MenuAvailabilityDrawer open={menuDrawerOpen} onOpenChange={setMenuDrawerOpen} />
+    <PrintSheetDialog job={printJob} onClose={() => setPrintJob(null)} />
   </section>;
 }

@@ -84,7 +84,26 @@ export async function PATCH(req: Request, { params }: Params) {
         throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
       }
     }
-    const cooking = "itemId" in body || "itemStatus" in body || "finishAll" in body;
+    const isRecall = "recall" in body;
+    if (isRecall) {
+      if (role === "cashier") {
+        throw new AccessError("เฉพาะครัวและเจ้าของร้านเท่านั้นที่ดึงรายการกลับได้", 403);
+      }
+      if ("paymentStatus" in body && role === "kitchen") {
+        throw new AccessError("ครัวไม่มีสิทธิ์รับเงิน", 403);
+      }
+      if (body.status && role === "kitchen" && !["preparing", "served"].includes(body.status)) {
+        throw new AccessError("ครัวไม่มีสิทธิ์ปิดบิลหรือยกเลิกออเดอร์", 403);
+      }
+      if (
+        body.recall !== true ||
+        Object.keys(body).some((key) => key !== "recall" && key !== "itemId") ||
+        (body.itemId !== undefined && typeof body.itemId !== "string")
+      ) {
+        throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
+      }
+    }
+    const cooking = !isRecall && ("itemId" in body || "itemStatus" in body || "finishAll" in body);
     if (cooking && (role === "cashier" || "paymentStatus" in body || "status" in body)) throw new AccessError("เฉพาะครัวและเจ้าของร้านเท่านั้นที่ปรับสถานะการทำอาหารได้");
     if ("paymentStatus" in body && role === "kitchen") throw new AccessError("ครัวไม่มีสิทธิ์รับเงิน");
     if (body.status && role === "kitchen" && !["preparing", "served"].includes(body.status)) throw new AccessError("ครัวไม่มีสิทธิ์ปิดบิลหรือยกเลิกออเดอร์");
@@ -98,6 +117,42 @@ export async function PATCH(req: Request, { params }: Params) {
         const [updated] = await tx.update(orders).set({ deliveredAt: new Date(),
           status: order.paymentStatus === "paid" ? "completed" : "served", updatedAt: new Date() }).where(eq(orders.id, order.id)).returning();
         return { id: updated.id, status: updated.status, deliveredAt: updated.deliveredAt };
+      }
+      if (body.recall === true) {
+        if (order.status === "cancelled" || order.status === "completed" || order.deliveredAt) {
+          throw new AccessError("ไม่สามารถดึงกลับได้เนื่องจากออเดอร์ถูกเสิร์ฟ ปิด หรือยกเลิกแล้ว", 409);
+        }
+        const lines = await tx.select().from(orderItems).where(eq(orderItems.orderId, order.id));
+        if (typeof body.itemId === "string") {
+          const target = lines.find((line) => line.id === body.itemId);
+          if (!target) throw new AccessError("ไม่พบรายการในออเดอร์นี้", 404);
+          if (target.status !== "ready") {
+            throw new AccessError("รายการนี้ยังไม่ได้ทำเสร็จ จึงไม่ต้องดึงกลับ", 409);
+          }
+          await tx
+            .update(orderItems)
+            .set({ status: "preparing" })
+            .where(and(eq(orderItems.orderId, order.id), eq(orderItems.id, target.id)));
+          target.status = "preparing";
+        } else {
+          const readyLines = lines.filter((line) => line.status === "ready");
+          if (!readyLines.length) {
+            throw new AccessError("ไม่มีรายการที่ทำเสร็จให้ดึงกลับ", 409);
+          }
+          const readyIds = readyLines.map((line) => line.id);
+          await tx
+            .update(orderItems)
+            .set({ status: "preparing" })
+            .where(and(eq(orderItems.orderId, order.id), inArray(orderItems.id, readyIds)));
+          for (const line of readyLines) line.status = "preparing";
+        }
+        const nextStatus = aggregateCookingStatus(lines);
+        const [updated] = await tx
+          .update(orders)
+          .set({ status: nextStatus, updatedAt: new Date() })
+          .where(eq(orders.id, order.id))
+          .returning();
+        return { id: updated.id, status: updated.status };
       }
       if (["cancelled", "completed"].includes(order.status)) throw new AccessError("ออเดอร์สิ้นสุดแล้ว กรุณาโหลดข้อมูลใหม่", 409);
       if (cooking) {
@@ -174,7 +229,15 @@ export async function PATCH(req: Request, { params }: Params) {
       }).where(and(eq(orders.id, order.id), eq(orders.storeId, store.id))).returning();
       return { id: updated.id, status: updated.status };
     });
-    if (body.delivered === true) {
+    if (body.recall === true) {
+      logAuditEvent("order.kitchen_recalled", {
+        requestId: ctx.requestId,
+        storeId: store.id,
+        actorId: user.id,
+        targetId: data.id,
+        detail: { itemId: body.itemId ?? null },
+      });
+    } else if (body.delivered === true) {
       logAuditEvent("order.delivered", { requestId: ctx.requestId, storeId: store.id, actorId: user.id, targetId: data.id });
     } else if (body.status === "cancelled") {
       logAuditEvent("order.cancelled", { requestId: ctx.requestId, storeId: store.id, actorId: user.id, targetId: data.id });

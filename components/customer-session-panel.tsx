@@ -2,10 +2,11 @@
 "use client";
 import { CustomerOrdersSkeleton } from "@/components/loading-skeletons";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, ReceiptText, QrCode, ChevronDown, RotateCw } from "lucide-react";
+import { BellRing, ReceiptText, QrCode, ChevronDown, RotateCw, WifiOff } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { useOnlineStatus } from "@/hooks/use-online-status";
 import { cn } from "@/lib/utils";
 import { generatePromptPayPayload } from "@/lib/promptpay";
 import { startVisiblePolling } from "@/lib/visible-polling";
@@ -15,6 +16,7 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
   storeSlug: string; tableNumber: string; sessionToken: string; enabled: boolean; refreshKey: number;
   onSessionExpired: () => void; promptPayNumber?: string | null;
 }) {
+  const isOnline = useOnlineStatus();
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [requests, setRequests] = useState<CustomerRequest[]>([]);
   const [sessionPromptPay, setSessionPromptPay] = useState<string | null>(null);
@@ -103,6 +105,15 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
         <RotateCw className="size-3.5" aria-hidden="true" />อัปเดตสถานะ
       </Button>
     </div>
+    {!isOnline && (
+      <p
+        role="status"
+        className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+      >
+        <WifiOff className="size-4 shrink-0" aria-hidden="true" />
+        อุปกรณ์ออฟไลน์ — การอัปเดตสถานะออเดอร์หยุดชั่วคราวจนกว่าจะเชื่อมต่ออินเทอร์เน็ต
+      </p>
+    )}
     {hasOrders && <p className="text-xs text-muted-foreground">รวมรายการจากทุกคนที่ใช้ QR รอบนี้ · อัปเดตทุก 5 วินาที</p>}
     <div className="grid grid-cols-2 gap-2">
       {(["assistance", "bill"] as const).map((kind) => {

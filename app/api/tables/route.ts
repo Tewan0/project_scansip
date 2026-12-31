@@ -59,6 +59,8 @@ export async function GET(req: Request) {
         id: store.id,
         name: store.name,
         slug: store.slug,
+        address: store.address ?? null,
+        contactPhone: store.contactPhone ?? null,
         status: effectiveStoreStatus(store),
         maxTables: effectiveMaxTables(store),
       },

@@ -1,19 +1,43 @@
 // @refresh reset
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
-import { ArrowLeft, Bell, Check, Copy, ExternalLink, QrCode, Volume2, VolumeX } from "lucide-react";
+import {
+  ArrowLeft,
+  Ban,
+  Bell,
+  Check,
+  Copy,
+  ExternalLink,
+  Printer,
+  QrCode,
+  RefreshCw,
+  Volume2,
+  VolumeX,
+  WifiOff,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MenuAvailabilityDrawer } from "@/components/menu-availability-drawer";
+import { PrintSheetDialog, type PrintJob } from "@/components/print-sheet";
 import { useConfirmation } from "@/hooks/use-confirmation";
 import { useFloor, type TableItem } from "@/hooks/use-floor";
 import { useBills } from "@/hooks/use-bills";
 import { useServiceRequests, type StaffRequest } from "@/hooks/use-service-requests";
+import { useOnlineStatus } from "@/hooks/use-online-status";
+import { useWakeLock } from "@/hooks/use-wake-lock";
 import { type Bill, ORDER_STATUS_LABELS, formatBaht } from "@/lib/billing";
+import { customerQrToken } from "@/lib/customer-qr";
 import { COOKING_LABELS } from "@/lib/permissions";
 import { REQUEST_LABELS } from "@/lib/customer-session-view";
+import {
+  getAudioUnlockState,
+  playWebAudioNotes,
+  subscribeAudioUnlockState,
+  unlockAudio,
+} from "@/lib/sound-effects";
 import { TABLE_KIND_LABELS, pickDefaultTable, tableKind, type TableKind } from "@/lib/table-board";
 import { cn } from "@/lib/utils";
 
@@ -29,6 +53,13 @@ const KIND_STYLES: Record<TableKind, { tile: string; label: string; dot: string 
 const KIND_ORDER: TableKind[] = ["free", "open", "cooking", "ready", "unpaid", "done", "checking"];
 const SHORT_REQUEST: Record<StaffRequest["kind"], string> = { assistance: "เรียก", bill: "ขอบิล" };
 
+const READY_CHIME_NOTES = [
+  { freq: 880, offset: 0, duration: 0.25, gain: 0.24, type: "triangle" as const },
+  { freq: 1174.66, offset: 0.16, duration: 0.45, gain: 0.28, type: "triangle" as const },
+] as const;
+
+const getServerAudioState = () => "unsupported" as const;
+
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (value: string | null) => value ? new Date(value).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }) : "";
 
@@ -37,6 +68,13 @@ type Entry = { table: TableItem; bill: Bill | null; kind: TableKind; requests: S
 // One screen for the counter iPad: floor grid on the left, the selected table's bill on the right.
 // Container queries ensure /dashboard/tables stays spacious even when the desktop sidebar is expanded.
 export function FrontdeskBoard() {
+  const isOnline = useOnlineStatus();
+  useWakeLock(true);
+  const audioState = useSyncExternalStore(
+    subscribeAudioUnlockState,
+    getAudioUnlockState,
+    getServerAudioState
+  );
   const floor = useFloor();
   const bills = useBills({ activeOnly: true });
   const service = useServiceRequests();
@@ -45,9 +83,17 @@ export function FrontdeskBoard() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [menuOrder, setMenuOrder] = useState<string | null>(null);
   const [showRequests, setShowRequests] = useState(false);
+  const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panelCloseRef = useRef<HTMLButtonElement | null>(null);
   const lastFocusedTable = useRef<number | null>(null);
+  const previousReadyTablesRef = useRef<Set<number> | null>(null);
+  const soundEnabledRef = useRef(service.soundEnabled);
+
+  useEffect(() => {
+    soundEnabledRef.current = service.soundEnabled;
+  }, [service.soundEnabled]);
 
   const billByTable = new Map(bills.bills.filter((bill) => bill.current && bill.tableNumber !== null).map((bill) => [bill.tableNumber as number, bill]));
   const entries: Entry[] = floor.tables.map((table) => {
@@ -58,6 +104,25 @@ export function FrontdeskBoard() {
   });
   const fallback = pickDefaultTable(entries.map((e) => ({ tableNumber: e.table.tableNumber, kind: e.kind, hasRequest: e.requests.length > 0 })));
   const dataReady = !floor.isLoading && !bills.stale;
+
+  // Chime gently when a new table transitions into "ready" (skip initial page load).
+  const readyKey = entries
+    .filter((entry) => entry.kind === "ready")
+    .map((entry) => entry.table.tableNumber)
+    .sort((a, b) => a - b)
+    .join(",");
+
+  useEffect(() => {
+    if (!dataReady) return;
+    const nextReady = new Set(readyKey ? readyKey.split(",").map(Number) : []);
+    if (previousReadyTablesRef.current !== null && soundEnabledRef.current) {
+      const hasNewReady = [...nextReady].some((tableNumber) => !previousReadyTablesRef.current!.has(tableNumber));
+      if (hasNewReady) {
+        playWebAudioNotes(READY_CHIME_NOTES);
+      }
+    }
+    previousReadyTablesRef.current = nextReady;
+  }, [dataReady, readyKey]);
 
   // Pin the automatic default once real data is loaded (via async timer in effect so neither
   // render nor synchronous effect triggers cascading renders) so polls never jump selection.
@@ -72,6 +137,17 @@ export function FrontdeskBoard() {
   // Only failed reads mean stale data; refused actions are shown as their own alerts.
   const failed = Boolean(floor.readError || (bills.stale && !bills.loading) || service.error);
   const counts = KIND_ORDER.map((kind) => [kind, entries.filter((e) => e.kind === kind).length] as const).filter(([, count]) => count > 0);
+  const lastPaidBill = bills.lastPaidBillId ? bills.bills.find((b) => b.id === bills.lastPaidBillId) ?? null : null;
+
+  function openReceiptPrint(bill: Bill) {
+    setPrintJob({
+      kind: "receipt",
+      storeName: floor.storeName || bills.storeInfo?.name || "ScanSip",
+      storeAddress: floor.storeAddress ?? bills.storeInfo?.address ?? null,
+      storeContactPhone: floor.storeContactPhone ?? bills.storeInfo?.contactPhone ?? null,
+      bill,
+    });
+  }
 
   // On narrow containers (<900px) the bill panel covers the screen; lock scroll, handle Escape,
   // move focus into the overlay, and restore focus to the selected table tile when closed.
@@ -188,6 +264,9 @@ export function FrontdeskBoard() {
     const { table, bill, kind, requests } = entry;
     const occupied = table.status === "occupied";
     const canPay = bill && bill.unpaidOrderIds.length > 0;
+    const hasPrintableBill = Boolean(
+      bill && (bill.orders.some((order) => order.status !== "cancelled") || bill.payments.length > 0)
+    );
     return <>
       <div className="border-b border-border/60 p-4">
         <Button ref={panelCloseRef} variant="ghost" className="mb-2 min-h-11 px-2 @[900px]:hidden" onClick={closePanel}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
@@ -213,6 +292,11 @@ export function FrontdeskBoard() {
         </Button> : <>
           {canPay && <Button className="min-h-12 w-full text-base" variant={kind === "unpaid" ? "default" : "outline"} disabled={bills.busy || bills.stale}
             onClick={() => bills.openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
+          {hasPrintableBill && bill && (
+            <Button variant="outline" className="min-h-11 w-full gap-1.5" onClick={() => openReceiptPrint(bill)}>
+              <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+            </Button>
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" className="min-h-12" disabled={!table.currentSessionToken || !floor.storeSlug} onClick={() => floor.showQr(table.tableNumber)}>
               <QrCode aria-hidden="true" /> ดู QR
@@ -231,20 +315,63 @@ export function FrontdeskBoard() {
       <section aria-label="ผังโต๊ะ" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @[900px]:overflow-y-auto">
         <h1 className="sr-only">ผังโต๊ะอาหาร</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <span className={cn("inline-flex items-center gap-1.5 text-xs", failed ? "text-destructive" : "text-muted-foreground")} role="status">
-            <span className={cn("size-2 rounded-full", failed ? "bg-destructive" : "bg-emerald-500")} />{failed ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 text-xs",
+              !isOnline
+                ? "font-semibold text-amber-800 dark:text-amber-300"
+                : failed
+                  ? "text-destructive"
+                  : "text-muted-foreground"
+            )}
+            role="status"
+          >
+            <span
+              className={cn(
+                "size-2 rounded-full",
+                !isOnline ? "bg-amber-500" : failed ? "bg-destructive" : "bg-emerald-500"
+              )}
+            />
+            {!isOnline ? "ออฟไลน์" : failed ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
           </span>
           {failed && <Button variant="outline" size="sm" className="min-h-9" onClick={retry}>ลองอีกครั้ง</Button>}
           <span className="flex-1" />
+          <Button
+            variant="outline"
+            className="min-h-11 gap-1.5"
+            onClick={() => setMenuDrawerOpen(true)}
+          >
+            <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด (86)
+          </Button>
           <Button variant={service.requests.length ? "default" : "outline"} className={cn("min-h-11 gap-2", service.requests.length > 0 && "bg-amber-700 text-white hover:bg-amber-800")}
             aria-expanded={showRequests} onClick={() => setShowRequests(!showRequests)}>
             <Bell aria-hidden="true" />คำขอลูกค้า {service.requests.length}
           </Button>
         </div>
+        {!isOnline && (
+          <div
+            role="alert"
+            className="flex items-center gap-2 rounded-xl border border-amber-400 bg-amber-100 p-3 text-sm font-medium text-amber-950 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
+          >
+            <WifiOff className="size-4 shrink-0" aria-hidden="true" />
+            <span>การเชื่อมต่อขาดหาย — กำลังรออินเทอร์เน็ต สถานะโต๊ะและคำขอลูกค้าจะไม่อัปเดตจนกว่าจะกลับมาออนไลน์</span>
+          </div>
+        )}
+        {service.soundEnabled && audioState === "locked" && (
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 w-full justify-center gap-2 border-amber-400 bg-amber-100 text-sm font-semibold text-amber-950 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+            onClick={() => void unlockAudio()}
+          >
+            <Volume2 className="size-4" aria-hidden="true" />
+            แตะเพื่อเปิดเสียงเตือน
+          </Button>
+        )}
         {showRequests && <div className="space-y-2 rounded-xl border bg-card p-3">
           <div className="flex items-center justify-between">
             <p className="text-sm font-semibold">คำขอที่รออยู่</p>
-            <Button variant="ghost" size="sm" className="min-h-9 gap-1.5" onClick={service.toggleSound}>
+            <Button variant="ghost" size="sm" className="min-h-9 gap-1.5" onClick={() => { void unlockAudio(); service.toggleSound(); }}>
               {service.soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}{service.soundEnabled ? "เสียงเตือนเปิด" : "เสียงเตือนปิด"}
             </Button>
           </div>
@@ -252,7 +379,17 @@ export function FrontdeskBoard() {
         </div>}
         {!showRequests && strayRequests.map((request) => renderRequest(request, true))}
         {[floor.error, bills.error, service.error].filter(Boolean).map((message) => <p key={message} role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{message}</p>)}
-        {[floor.notice, bills.notice].filter(Boolean).map((message) => <p key={message} role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{message}</p>)}
+        {floor.notice && <p role="status" className="rounded-lg bg-primary/10 p-3 text-sm">{floor.notice}</p>}
+        {bills.notice && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-primary/10 p-3 text-sm">
+            <span>{bills.notice}</span>
+            {lastPaidBill && (
+              <Button variant="outline" size="sm" className="min-h-11 gap-1.5" onClick={() => openReceiptPrint(lastPaidBill)}>
+                <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+              </Button>
+            )}
+          </div>
+        )}
         {counts.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {counts.map(([kind, count]) => <span key={kind} className="inline-flex items-center gap-1.5"><span className={cn("size-2.5 rounded-sm", KIND_STYLES[kind].dot)} />{TABLE_KIND_LABELS[kind]} {count}</span>)}
         </p>}
@@ -284,7 +421,11 @@ export function FrontdeskBoard() {
             </DialogHeader>
             {floor.error && <p role="alert" className="text-sm text-destructive">{floor.error}</p>}
             <p role="status" className="text-sm text-muted-foreground">{floor.expiryLabel(qrTable)}</p>
-            {floor.qrExpired ? <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm">QR หมดอายุแล้ว ออเดอร์และบิลเดิมยังอยู่ครบ กรุณาจัดการรายการค้างและรับเงินให้เรียบร้อย แล้วปิดโต๊ะก่อนเปิดรอบใหม่</p> : <>
+            {floor.qrExpired ? (
+              <p className="rounded-lg border border-border bg-muted/40 p-4 text-sm">
+                QR หมดอายุแล้ว ออเดอร์และบิลเดิมยังอยู่ครบ สามารถกด “ออก QR ใหม่” เพื่อให้ลูกค้าสแกนสั่งต่อในบิลเดิมได้ทันทีโดยไม่ต้องปิดโต๊ะ
+              </p>
+            ) : <>
               <div className="mx-auto rounded-xl bg-white p-4">
                 <QRCodeSVG value={floor.getOrderingUrl(qrTable)} size={192} level="M" fgColor="#18181b" bgColor="#ffffff" title={"สแกนสั่งอาหาร โต๊ะ " + qrTable.tableNumber} />
               </div>
@@ -295,14 +436,47 @@ export function FrontdeskBoard() {
                   {floor.copied ? <Check /> : <Copy />}
                 </Button>
               </div>
+              <Button
+                variant="outline"
+                className="min-h-11 gap-1.5"
+                onClick={() => {
+                  const target = qrTable;
+                  floor.setActiveQrTable(null);
+                  setPrintJob({
+                    kind: "qr",
+                    storeName: floor.storeName || "ScanSip",
+                    tableNumber: target.tableNumber,
+                    orderingUrl: floor.getOrderingUrl(target),
+                    expiryText: floor.expiryLabel(target),
+                  });
+                }}
+              >
+                <Printer className="size-4" aria-hidden="true" />พิมพ์ป้าย QR โต๊ะ
+              </Button>
               <Button variant="outline" className="min-h-11" render={<a href={floor.getOrderingUrl(qrTable)} target="_blank" rel="noopener noreferrer" />}>
                 <ExternalLink /> เปิดหน้าสั่งอาหาร
               </Button>
             </>}
-            <Button className="min-h-11 w-full" onClick={() => floor.setActiveQrTable(null)}>ปิดหน้าต่าง</Button>
+            <Button
+              variant={floor.qrExpired ? "default" : "outline"}
+              className="min-h-11 w-full gap-1.5"
+              disabled={!!floor.processing}
+              onClick={() =>
+                void floor.performAction("renew_qr", {
+                  tableNumber: qrTable.tableNumber,
+                  expectedQrToken: customerQrToken(qrTable),
+                })
+              }
+            >
+              <RefreshCw className="size-4" aria-hidden="true" />
+              {floor.processing === String(qrTable.tableNumber) ? "กำลังออก QR ใหม่..." : "ออก QR ใหม่"}
+            </Button>
+            <Button className="min-h-11 w-full" variant={floor.qrExpired ? "outline" : "default"} onClick={() => floor.setActiveQrTable(null)}>ปิดหน้าต่าง</Button>
           </>}
         </DialogContent>
       </Dialog>
+      <MenuAvailabilityDrawer open={menuDrawerOpen} onOpenChange={setMenuDrawerOpen} />
+      <PrintSheetDialog job={printJob} onClose={() => setPrintJob(null)} />
     </div>
   );
 }

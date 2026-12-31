@@ -531,3 +531,83 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
     to { opacity: 0; transform: scale(1.8); }
   }
 }
+
+/* ---------- 58mm / 80mm thermal receipt, kitchen ticket, and table QR print system ---------- */
+.scansip-print-portal {
+  display: none;
+}
+
+@page {
+  margin: 4mm;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+
+  body.scansip-printing {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.scansip-printing > *:not(.scansip-print-portal) {
+    display: none !important;
+  }
+
+  .scansip-print-portal {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    font-variant-numeric: tabular-nums;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .scansip-print-portal * {
+    color: #000000 !important;
+    background: transparent !important;
+    border-color: #000000 !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    text-shadow: none !important;
+  }
+
+  .scansip-print-portal svg {
+    background: #ffffff !important;
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  .scansip-print-sheet {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scansip-paper-qr {
+    width: 80mm !important;
+    max-width: 100% !important;
+    margin: 0 auto !important;
+    font-size: 13px !important;
+    line-height: 1.45 !important;
+  }
+
+  .scansip-paper-58 {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    font-size: 11px !important;
+    line-height: 1.35 !important;
+  }
+
+  .scansip-paper-80 {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    font-size: 12px !important;
+    line-height: 1.4 !important;
+  }
+}

@@ -14,8 +14,13 @@ export interface TableItem {
   sessionStartedAt: string | null;
 }
 
-export type FloorAction = "sync_tables" | "open_session" | "close_session";
-export type FloorFields = { count?: number; tableNumber?: number; expectedSessionToken?: string | null };
+export type FloorAction = "sync_tables" | "open_session" | "close_session" | "renew_qr";
+export type FloorFields = {
+  count?: number;
+  tableNumber?: number;
+  expectedSessionToken?: string | null;
+  expectedQrToken?: string | null;
+};
 
 function uniqueTables(items: TableItem[]) {
   return Array.from(new Map(items.map((table) => [table.tableNumber, table])).values())
@@ -31,6 +36,8 @@ export function useFloor() {
   const [canManageTables, setCanManageTables] = useState(false);
   const [storeSlug, setStoreSlug] = useState("");
   const [storeName, setStoreName] = useState("");
+  const [storeAddress, setStoreAddress] = useState<string | null>(null);
+  const [storeContactPhone, setStoreContactPhone] = useState<string | null>(null);
   const [activeQrTable, setActiveQrTable] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -63,6 +70,8 @@ export function useFloor() {
       setNow(Date.now());
       setStoreSlug(json.store?.slug || json.store?.id || "");
       setStoreName(json.store?.name || "");
+      setStoreAddress(json.store?.address ?? null);
+      setStoreContactPhone(json.store?.contactPhone ?? null);
       setCanManageTables(json.canManageTables === true);
     } catch (err) {
       if (version === requests.current.version) setReadError(err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อได้ กรุณาลองใหม่");
@@ -120,6 +129,10 @@ export function useFloor() {
         if (action === "open_session") {
           setCopied(false);
           setActiveQrTable(updated.tableNumber);
+        } else if (action === "renew_qr") {
+          setCopied(false);
+          setActiveQrTable(updated.tableNumber);
+          setNotice(`ออก QR ใหม่สำหรับโต๊ะ ${updated.tableNumber} แล้ว`);
         } else {
           setActiveQrTable(null);
           setNotice(`ปิดโต๊ะ ${updated.tableNumber} แล้ว`);
@@ -154,7 +167,7 @@ export function useFloor() {
   function showQr(tableNumber: number) { setCopied(false); setActiveQrTable(tableNumber); }
 
   return {
-    tables, isLoading, processing, canManageTables, storeSlug, storeName, error, readError, notice, now,
+    tables, isLoading, processing, canManageTables, storeSlug, storeName, storeAddress, storeContactPhone, error, readError, notice, now,
     activeQrTable, setActiveQrTable, showQr, qrTable, qrExpired, expiryLabel, copied,
     performAction, fetchTables, clearError: () => setError(null), getOrderingUrl, copyOrderingUrl,
   };

@@ -26,7 +26,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "sessionToken", "currentSessionToken", "currentQrToken", "qrExpiresAt", "sessionStartedAt",
     "status", "kind", "paymentStatus", "totalAmount", "createdAt", "updatedAt", "slug", "logoUrl",
     "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl",
-    "price", "isAvailable", "requestKey", "categoryId", "lastUsedAt", "windowKey", "count",
+    "price", "isAvailable", "requestKey", "categoryId", "sortOrder", "lastUsedAt", "windowKey", "count",
     "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "storefrontPhotoPaths", "adminNotes",
     "statusReason", "reviewedBy", "reviewedAt",
     "subscriptionEndsAt", "disabledAt", "actorUserId", "actorEmail", "action", "targetStoreId", "detail",
