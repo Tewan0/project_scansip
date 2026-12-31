@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     console.warn("[customer-chat]", { requestId, stage, elapsedMs: Date.now() - startedAt,
       status: error instanceof AccessError ? error.status : 500,
       code: error instanceof CustomerAiError ? error.code : "CHAT_REQUEST_FAILED" });
-    const response = customerError(error);
+    const response = customerError(error, { requestId, route: "/api/customer/chat", method: req.method, startedAt });
     response.headers.set("X-Chat-Request-Id", requestId);
     return response;
   }

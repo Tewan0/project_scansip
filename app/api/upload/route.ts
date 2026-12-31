@@ -38,7 +38,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: true, url, path }, { status: 201, headers: PRIVATE_HEADERS });
   } catch (error) {
     if (error instanceof WriteRateLimitError) {
-      return writeErrorResponse(error);
+      return writeErrorResponse(error, ctx);
     }
     return apiError(error, ctx);
   }

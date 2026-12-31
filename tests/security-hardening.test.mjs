@@ -1,7 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { NextRequest } from "next/server.js";
 import { fixture, request, params } from "./helpers.mjs";
+import { imageFile } from "./image-fixtures.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
 
 const ORDER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const MISSING_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
@@ -383,6 +388,7 @@ test("SFND-08: /api/tables/validate accepts Authorization Bearer header and next
   assert.equal(rules.length, 1);
   assert.equal(rules[0].source, "/:path*");
   const map = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]));
+  assert.equal(map["Strict-Transport-Security"], "max-age=31536000; includeSubDomains");
   assert.equal(map["X-Content-Type-Options"], "nosniff");
   assert.equal(map["X-Frame-Options"], "DENY");
   assert.equal(map["Referrer-Policy"], "same-origin");
@@ -469,4 +475,217 @@ test("SFND-09: P3 hardening validates /r/[storeSlug] redirect, maps 22P02 to 400
   const staffRow = (await staffRes.json()).data[0];
   assert.equal("userId" in staffRow, false);
   assert.equal(staffRow.accepted, true);
+});
+
+test("Step 1: vercel.json pins regions to sin1, Dependabot monitors npm & github-actions, and CI enforces security-checks", async () => {
+  const vercelCfg = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
+  assert.deepEqual(vercelCfg.regions, ["sin1"]);
+  assert.equal(vercelCfg.crons, undefined);
+  assert.equal(vercelCfg.schedules?.["reconcile-storage"]?.schedule, "0 20 * * *");
+  assert.equal(vercelCfg.schedules?.["reconcile-storage"]?.path, "/api/internal/reconcile-storage");
+  assert.equal(vercelCfg.schedules?.["reconcile-storage"]?.requestMethod, "GET");
+
+  const dependabot = fs.readFileSync(path.join(root, ".github/dependabot.yml"), "utf8");
+  assert.match(dependabot, /version:\s*2/);
+  assert.match(dependabot, /package-ecosystem:\s*["']?npm["']?/);
+  assert.match(dependabot, /package-ecosystem:\s*["']?github-actions["']?/);
+  assert.match(dependabot, /interval:\s*["']?weekly["']?/);
+  assert.match(dependabot, /open-pull-requests-limit:\s*5/);
+
+  const ci = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8");
+  assert.match(ci, /^\s{2}security-checks:/m);
+  assert.match(ci, /npm audit --omit=dev --audit-level=high/);
+  assert.match(ci, /sha256sum --check/);
+  assert.match(ci, /gitleaks detect --no-git --source \. --redact --no-banner/);
+  assert.match(ci, /needs:\s*\[lint-and-typecheck,\s*test,\s*build,\s*db-integration,\s*security-checks\]/);
+  assert.match(ci, /SECURITY_RESULT:\s*\$\{\{\s*needs\.security-checks\.result\s*\}\}/);
+  assert.match(ci, /"\$SECURITY_RESULT"\s*!=\s*"success"/);
+
+  const f = fixture("anonymous");
+  const rules = await f.load("next.config.ts").default.headers();
+  const headersMap = Object.fromEntries(rules[0].headers.map((h) => [h.key, h.value]));
+  assert.equal(headersMap["Strict-Transport-Security"], "max-age=31536000; includeSubDomains");
+});
+
+test("Step 1: POST /api/staff and POST /api/upload 429 responses include X-Request-Id", async () => {
+  const now = Date.now();
+
+  // POST /api/staff 429 with explicit and auto-generated X-Request-Id
+  const fStaff = fixture("owner");
+  fStaff.state.chatRateLimits.push({
+    id: "write:staff:store:shop-a:60000",
+    windowKey: String(now),
+    count: 30,
+    lastUsedAt: new Date(now),
+  });
+  const staffRoute = fStaff.load("app/api/staff/route.ts");
+  const staffReq = new Request("http://localhost/api/staff", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-request-id": "req-staff-429-test" },
+    body: JSON.stringify({ email: "limited@example.com", role: "cashier" }),
+  });
+  const staffRes = await staffRoute.POST(staffReq);
+  assert.equal(staffRes.status, 429);
+  assert.equal(staffRes.headers.get("x-request-id"), "req-staff-429-test");
+  assert.equal(staffRes.headers.get("cache-control"), "private, no-store");
+  assert.ok(Number(staffRes.headers.get("retry-after")) >= 1);
+
+  const staffAutoRes = await staffRoute.POST(request({ email: "limited2@example.com", role: "cashier" }));
+  assert.equal(staffAutoRes.status, 429);
+  assert.match(staffAutoRes.headers.get("x-request-id") ?? "", /^[a-f0-9-]{36}$/);
+
+  // POST /api/upload 429 with explicit and auto-generated X-Request-Id
+  const fUpload = fixture("owner");
+  fUpload.state.chatRateLimits.push({
+    id: "write:uploads:user:owner:60000",
+    windowKey: String(now),
+    count: 10,
+    lastUsedAt: new Date(now),
+  });
+  const uploadRoute = fUpload.load("app/api/upload/route.ts");
+  const makeUploadReq = (reqId) => {
+    const fd = new FormData();
+    fd.set("bucket", "menu-photos");
+    fd.set("file", imageFile());
+    const headers = reqId ? { "x-request-id": reqId } : undefined;
+    return new Request("http://localhost/api/upload", { method: "POST", headers, body: fd });
+  };
+  const uploadRes = await uploadRoute.POST(makeUploadReq("req-upload-429-test"));
+  assert.equal(uploadRes.status, 429);
+  assert.equal(uploadRes.headers.get("x-request-id"), "req-upload-429-test");
+  assert.equal(uploadRes.headers.get("cache-control"), "private, no-store");
+  assert.ok(Number(uploadRes.headers.get("retry-after")) >= 1);
+
+  const uploadAutoRes = await uploadRoute.POST(makeUploadReq());
+  assert.equal(uploadAutoRes.status, 429);
+  assert.match(uploadAutoRes.headers.get("x-request-id") ?? "", /^[a-f0-9-]{36}$/);
+});
+
+test("Step 1: POST /api/customer/chat error responses include both X-Chat-Request-Id and matching X-Request-Id", async () => {
+  const errorLogs = [];
+  const makeChatFixture = (env = {}) => {
+    const f = fixture("anonymous", {}, {
+      process: { env },
+      console: { ...console, info() {}, warn() {}, error: (...args) => errorLogs.push(args) },
+    });
+    f.state.tables.push({
+      id: "table-a",
+      storeId: "shop-a",
+      tableNumber: 1,
+      status: "occupied",
+      currentSessionToken: "round-a",
+      sessionStartedAt: new Date(),
+    });
+    return f;
+  };
+  const sendChat = (f, body, token = "round-a") =>
+    f.load("app/api/customer/chat/route.ts").POST(new Request("http://localhost/api/customer/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }));
+
+  // 400 validation error
+  const r400 = await sendChat(makeChatFixture(), { storeSlug: "cafe-a", tableNumber: 1, messages: [] });
+  assert.equal(r400.status, 400);
+  assert.match(r400.headers.get("x-chat-request-id") ?? "", /^[a-f0-9-]{36}$/);
+  assert.equal(r400.headers.get("x-request-id"), r400.headers.get("x-chat-request-id"));
+
+  // 403 expired/invalid QR session
+  const r403 = await sendChat(makeChatFixture(), { storeSlug: "cafe-a", tableNumber: 1, messages: [{ role: "user", content: "hi" }] }, "bad-token");
+  assert.equal(r403.status, 403);
+  assert.match(r403.headers.get("x-chat-request-id") ?? "", /^[a-f0-9-]{36}$/);
+  assert.equal(r403.headers.get("x-request-id"), r403.headers.get("x-chat-request-id"));
+
+  // 503 missing Gemini key
+  const r503 = await sendChat(makeChatFixture({}), { storeSlug: "cafe-a", tableNumber: 1, messages: [{ role: "user", content: "hi" }] });
+  assert.equal(r503.status, 503);
+  assert.match(r503.headers.get("x-chat-request-id") ?? "", /^[a-f0-9-]{36}$/);
+  assert.equal(r503.headers.get("x-request-id"), r503.headers.get("x-chat-request-id"));
+
+  // 500 unexpected DB outage logs structured route/method/requestId context
+  const f500 = makeChatFixture({ GEMINI_AI_API_KEY: "test-key" });
+  f500.db.transaction = async () => { throw new Error("secret-db-crash"); };
+  const r500 = await sendChat(f500, { storeSlug: "cafe-a", tableNumber: 1, messages: [{ role: "user", content: "hi" }] });
+  assert.equal(r500.status, 500);
+  const reqId500 = r500.headers.get("x-chat-request-id");
+  assert.match(reqId500 ?? "", /^[a-f0-9-]{36}$/);
+  assert.equal(r500.headers.get("x-request-id"), reqId500);
+  const parsedLog = JSON.parse(errorLogs.at(-1)[0]);
+  assert.equal(parsedLog.requestId, reqId500);
+  assert.equal(parsedLog.route, "/api/customer/chat");
+  assert.equal(parsedLog.method, "POST");
+  assert.equal(parsedLog.status, 500);
+  assert.equal(JSON.stringify(errorLogs).includes("secret-db-crash"), false);
+});
+
+test("Step 1: lib/services/menu.ts sanitizes storage cleanup errors and maps upload failures to AccessError 503", async () => {
+  const errorLogs = [];
+  const f = fixture("owner", {
+    "@/utils/supabase/storage": {
+      deleteStorageFile: async () => {
+        throw Object.assign(new Error("secret-bucket-token-leak"), { code: "E_STORAGE_DEL" });
+      },
+      validateImageUrl: (url) => (url === null ? null : String(url)),
+    },
+    "@/utils/supabase/storage-io": {
+      uploadStorageFile: async () => {
+        throw new Error("secret-supabase-upload-failure");
+      },
+    },
+  }, {
+    Error,
+    console: { ...console, error: (...args) => errorLogs.push(args) },
+  });
+
+  f.state.menuItems.push(
+    { id: "m-del", storeId: "shop-a", name: "Tea", price: "40.00", imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/owner/del.png", isAvailable: true },
+    { id: "m-patch", storeId: "shop-a", name: "Coffee", price: "50.00", imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/owner/patch.png", isAvailable: true },
+    { id: "m-form", storeId: "shop-a", name: "Latte", price: "60.00", imageUrl: "https://example.supabase.co/storage/v1/object/public/menu-photos/owner/form.png", isAvailable: true }
+  );
+
+  const menuService = f.load("lib/services/menu.ts");
+  const { AccessError } = f.load("lib/access-error.ts");
+
+  // 1) deleteMenuItemForStore logs sanitized metadata without leaking raw error message
+  await menuService.deleteMenuItemForStore("shop-a", "owner", "m-del");
+  // 2) patchMenuItemForStore logs sanitized metadata when replacing/removing image
+  await menuService.patchMenuItemForStore("shop-a", "owner", "m-patch", { imageUrl: null });
+  // 3) updateMenuItemFromFormForStore logs sanitized metadata when removing image
+  const removeForm = new FormData();
+  removeForm.set("name", "Latte");
+  removeForm.set("price", "60");
+  removeForm.set("isAvailable", "true");
+  removeForm.set("removeImage", "true");
+  await menuService.updateMenuItemFromFormForStore("shop-a", "owner", "m-form", removeForm);
+
+  assert.equal(errorLogs.length, 3);
+  for (const [label, meta] of errorLogs) {
+    assert.equal(label, "Menu image cleanup failed:");
+    assert.deepEqual({ ...meta }, { name: "Error", code: "E_STORAGE_DEL" });
+  }
+  assert.equal(JSON.stringify(errorLogs).includes("secret-bucket-token-leak"), false);
+
+  // 4) updateMenuItemFromFormForStore maps uploadStorageFile failure to AccessError 503
+  const uploadForm = new FormData();
+  uploadForm.set("name", "Latte");
+  uploadForm.set("price", "65");
+  uploadForm.set("isAvailable", "true");
+  uploadForm.set("image", imageFile());
+  await assert.rejects(
+    () => menuService.updateMenuItemFromFormForStore("shop-a", "owner", "m-form", uploadForm),
+    (err) => err instanceof AccessError && err.status === 503 && err.message === "อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง"
+  );
+
+  // 5) Server Action updateMenuItem surfaces status 503 cleanly without leaking storage error
+  const actionForm = new FormData();
+  actionForm.set("name", "Latte");
+  actionForm.set("price", "65");
+  actionForm.set("isAvailable", "true");
+  actionForm.set("image", imageFile());
+  const actionRes = await f.load("app/actions/menu.ts").updateMenuItem("m-form", actionForm);
+  assert.equal(actionRes.success, false);
+  assert.equal(actionRes.status, 503);
+  assert.equal(actionRes.error, "อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง");
+  assert.equal(JSON.stringify(actionRes).includes("secret-supabase-upload-failure"), false);
 });

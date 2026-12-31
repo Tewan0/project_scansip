@@ -186,11 +186,46 @@ jobs:
           }
           EOF
 
+  security-checks:
+    name: Security Checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Scan working tree for secrets (Gitleaks)
+        env:
+          GITLEAKS_VERSION: '8.30.1'
+        run: |
+          set -euo pipefail
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          ARCHIVE="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          CHECKSUMS="gitleaks_${GITLEAKS_VERSION}_checksums.txt"
+          BASE_URL="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}"
+          curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP_DIR}/${ARCHIVE}"
+          curl -fsSL "${BASE_URL}/${CHECKSUMS}" -o "${TMP_DIR}/${CHECKSUMS}"
+          (cd "${TMP_DIR}" && awk -v file="${ARCHIVE}" '$2 == file { print; found=1 } END { exit !found }' "${CHECKSUMS}" | sha256sum --check -)
+          tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "${TMP_DIR}"
+          PATH="${TMP_DIR}:${PATH}" gitleaks detect --no-git --source . --redact --no-banner
+
   ci-passed:
     name: CI passed
     runs-on: ubuntu-latest
     timeout-minutes: 2
-    needs: [lint-and-typecheck, test, build, db-integration]
+    needs: [lint-and-typecheck, test, build, db-integration, security-checks]
     if: always()
 
     steps:
@@ -200,9 +235,10 @@ jobs:
           TEST_RESULT: ${{ needs.test.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           DB_RESULT: ${{ needs.db-integration.result }}
+          SECURITY_RESULT: ${{ needs.security-checks.result }}
         run: |
-          if [ "$LINT_RESULT" != "success" ] || [ "$TEST_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$DB_RESULT" != "success" ]; then
-            echo "CI failed: lint-and-typecheck=$LINT_RESULT test=$TEST_RESULT build=$BUILD_RESULT db-integration=$DB_RESULT"
+          if [ "$LINT_RESULT" != "success" ] || [ "$TEST_RESULT" != "success" ] || [ "$BUILD_RESULT" != "success" ] || [ "$DB_RESULT" != "success" ] || [ "$SECURITY_RESULT" != "success" ]; then
+            echo "CI failed: lint-and-typecheck=$LINT_RESULT test=$TEST_RESULT build=$BUILD_RESULT db-integration=$DB_RESULT security-checks=$SECURITY_RESULT"
             exit 1
           fi
           echo "All required CI jobs succeeded."

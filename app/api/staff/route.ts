@@ -69,7 +69,7 @@ export async function POST(req: Request) {
       );
     }
     if (error instanceof WriteRateLimitError) {
-      return writeErrorResponse(error);
+      return writeErrorResponse(error, ctx);
     }
     return apiError(error, ctx);
   }

@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories, menuItems } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
+import { safeErrorMeta } from "@/lib/auth";
 import { cleanupFailedMenuUpload } from "@/lib/menu-upload-cleanup";
 import { validateCategory, validateDescription, validateName, validatePrice } from "@/lib/menu-validation";
 import { checkFormSize } from "@/lib/request-body";
@@ -24,7 +25,9 @@ export async function deleteMenuItemForStore(storeId: string, userId: string, me
     .where(and(eq(menuItems.id, menuItemId), eq(menuItems.storeId, storeId)))
     .returning();
   if (!item) throw new AccessError("ไม่พบเมนูในร้านนี้", 404);
-  await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch(console.error);
+  await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch((error) => {
+    console.error("Menu image cleanup failed:", safeErrorMeta(error));
+  });
   return item;
 }
 
@@ -58,7 +61,9 @@ export async function patchMenuItemForStore(
   if (!updated) throw new AccessError("ไม่พบเมนูในร้านนี้ กรุณาโหลดรายการใหม่", 404);
 
   if (body.imageUrl !== undefined && updated.imageUrl !== item.imageUrl) {
-    await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch(console.error);
+    await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch((error) => {
+      console.error("Menu image cleanup failed:", safeErrorMeta(error));
+    });
   }
   const category = await findCategory(updated.categoryId, storeId);
   return { ...updated, category };
@@ -90,7 +95,11 @@ export async function updateMenuItemFromFormForStore(
     await reserveUploadQuota(userId);
     const validated = await validateImageUpload(file);
     const path = `${userId}/${randomUUID()}.${validated.extension}`;
-    imageUrl = await uploadStorageFile("menu-photos", path, validated.bytes, validated.file.type);
+    try {
+      imageUrl = await uploadStorageFile("menu-photos", path, validated.bytes, validated.file.type);
+    } catch {
+      throw new AccessError("อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง", 503);
+    }
     uploadedPath = path;
   }
 
@@ -117,7 +126,9 @@ export async function updateMenuItemFromFormForStore(
   }
 
   if (imageUrl !== item.imageUrl) {
-    await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch(console.error);
+    await deleteStorageFile(item.imageUrl, "menu-photos", userId).catch((error) => {
+      console.error("Menu image cleanup failed:", safeErrorMeta(error));
+    });
   }
   return { ...updated, category };
 }
