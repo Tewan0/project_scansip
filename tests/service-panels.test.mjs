@@ -209,7 +209,9 @@ test("report failure shows an error instead of zero revenue and disables export"
   try {
     const tree = await page.ready();
     assert.match(text(tree), /โหลดรายงานไม่สำเร็จ/);
-    assert.equal(button(tree, "ส่งออก CSV (เปิดใน Excel ได้)").props.disabled, true);
+    assert.equal(button(tree, "ดาวน์โหลด Excel (.xlsx)").props.disabled, true);
+    assert.equal(button(tree, "CSV สรุปยอด").props.disabled, true);
+    assert.equal(button(tree, "CSV รายออเดอร์").props.disabled, true);
     assert.equal(text(tree).includes("฿0.00"), false);
   } finally { page.dispose(); }
 });

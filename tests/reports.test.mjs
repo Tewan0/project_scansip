@@ -234,3 +234,300 @@ test("report queries filter old orders before loading items; dashboard counts hi
   assert.equal(seen.find(call => call.options.limit === 5).options.with, undefined);
   assert.equal(seen.find(call => call.options.with?.items).rows.some(row => row.id === "foreign"), false);
 });
+
+// --- Upgraded Sales Report, 2-Mode CSV, and Zero-Dependency XLSX Tests ---
+
+function parseStoredZip(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  // Locate EOCD at the end (no archive comment)
+  const eocdOffset = bytes.byteLength - 22;
+  assert.equal(view.getUint32(eocdOffset, true), 0x06054b50, "EOCD signature must be 0x06054b50");
+  const totalEntries = view.getUint16(eocdOffset + 10, true);
+  const cdSize = view.getUint32(eocdOffset + 12, true);
+  const cdOffset = view.getUint32(eocdOffset + 16, true);
+  assert.equal(cdOffset + cdSize, eocdOffset, "Central directory must end exactly at EOCD");
+
+  const entries = new Map();
+  let cdCursor = cdOffset;
+  const decoder = new TextDecoder("utf-8");
+
+  for (let i = 0; i < totalEntries; i++) {
+    assert.equal(view.getUint32(cdCursor, true), 0x02014b50, "Central Directory header signature");
+    const method = view.getUint16(cdCursor + 10, true);
+    assert.equal(method, 0, "Compression method must be 0 (STORE)");
+    const cdCrc = view.getUint32(cdCursor + 16, true);
+    const cdCompSize = view.getUint32(cdCursor + 20, true);
+    const cdUncompSize = view.getUint32(cdCursor + 24, true);
+    const nameLen = view.getUint16(cdCursor + 28, true);
+    const extraLen = view.getUint16(cdCursor + 30, true);
+    const commentLen = view.getUint16(cdCursor + 32, true);
+    const localOffset = view.getUint32(cdCursor + 42, true);
+    const name = decoder.decode(bytes.subarray(cdCursor + 46, cdCursor + 46 + nameLen));
+    cdCursor += 46 + nameLen + extraLen + commentLen;
+
+    // Verify corresponding local file header
+    assert.equal(view.getUint32(localOffset, true), 0x04034b50, `Local header signature for ${name}`);
+    const localCrc = view.getUint32(localOffset + 14, true);
+    const localSize = view.getUint32(localOffset + 18, true);
+    const localNameLen = view.getUint16(localOffset + 26, true);
+    const localExtraLen = view.getUint16(localOffset + 28, true);
+    assert.equal(localCrc, cdCrc, `CRC mismatch between local and CD for ${name}`);
+    assert.equal(localSize, cdCompSize, `Size mismatch for ${name}`);
+    assert.equal(cdCompSize, cdUncompSize, `Stored size must equal uncompressed size for ${name}`);
+
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const payload = bytes.subarray(dataStart, dataStart + localSize);
+    entries.set(name, { crc: cdCrc, bytes: payload, text: decoder.decode(payload) });
+  }
+  assert.equal(cdCursor, eocdOffset);
+  return entries;
+}
+
+test("range=today returns a single Bangkok calendar day bucket and accurate totals", async () => {
+  const f = setup();
+  f.state.stores[0].name = "คาเฟ่ สแกนซิป";
+  const data = await report(f, "today");
+  assert.equal(data.range, "today");
+  assert.equal(data.dailySales.length, 1);
+  assert.equal(data.dailySales[0].dateStr, "2026-01-02");
+  assert.equal(data.dailySales[0].rawAmount, 40);
+  assert.equal(data.dailySales[0].orderCount, 1);
+  assert.equal(data.dailySales[0].itemQty, 1);
+  assert.equal(data.totalRevenueCents, 4000);
+  assert.equal(data.totalOrdersCount, 1);
+  assert.equal(data.period.startDate, "2026-01-02");
+  assert.equal(data.period.endDate, "2026-01-02");
+  assert.equal(data.period.monthly, false);
+  assert.equal(data.summary.cancelledOrdersCount, 1);
+  assert.equal(data.summary.cancelledAmountCents, 50000);
+});
+
+test("enriched /api/reports returns store, period, summary, categoryBreakdown, >10 allMenuItems, and safe on-demand orderDetails", async () => {
+  const f = fixture("owner", {}, { Date: FixedDate });
+  f.state.stores[0].name = "ร้านกาแฟไทย =SUM(A1)";
+  f.state.stores[0].slug = "thai-cafe";
+  f.state.categories.push(
+    { id: "cat-coffee", storeId: "shop-a", name: "กาแฟ" },
+    { id: "cat-bakery", storeId: "shop-a", name: "เบเกอรี่" },
+    { id: "cat-foreign", storeId: "shop-b", name: "ร้านอื่น" },
+  );
+  f.state.menuItems.push(
+    { id: "m-latte", storeId: "shop-a", categoryId: "cat-coffee", name: "ลาเต้เย็น" },
+    { id: "m-croissant", storeId: "shop-a", categoryId: "cat-bakery", name: "ครัวซองต์" },
+  );
+  f.state.billPayments.push(
+    payment({ id: "pay-1", method: "transfer", amountCents: 12000, transferRef: "SLIP-9988" }),
+  );
+  // 12 distinct menu items across orders to prove allMenuItems is NOT truncated to 10 while topItems stays 10
+  f.state.orders.push(
+    {
+      id: "ord-1", storeId: "shop-a", orderNumber: "ORD-001", tableNumber: 3,
+      createdAt: "2026-01-01T17:15:00Z", totalAmount: "120.00",
+      status: "completed", paymentStatus: "paid", paymentId: "pay-1",
+      customerNote: "หวานน้อย", cancellationReason: null,
+    },
+    {
+      id: "ord-2", storeId: "shop-a", orderNumber: "ORD-002", tableNumber: 5,
+      createdAt: "2026-01-01T17:20:00Z", totalAmount: "660.00",
+      status: "served", paymentStatus: "unpaid", paymentId: null,
+      customerNote: "=1+1", cancellationReason: null,
+    },
+    {
+      id: "ord-cancel", storeId: "shop-a", orderNumber: "ORD-003", tableNumber: 2,
+      createdAt: "2026-01-01T17:25:00Z", totalAmount: "90.00",
+      status: "cancelled", paymentStatus: "unpaid", paymentId: null,
+      cancelledBy: "secret-staff-uid", cancellationReason: "ลูกค้าเปลี่ยนใจ",
+    },
+  );
+  f.state.orderItems.push(
+    { orderId: "ord-1", menuItemId: "m-latte", menuName: "ลาเต้เย็น", quantity: 2, unitPrice: "60.00" },
+    // Fallback by menuName (no menuItemId)
+    { orderId: "ord-2", menuItemId: null, menuName: "ครัวซองต์", quantity: 1, unitPrice: "110.00" },
+    // 10 more uncategorized menus so total = 12 unique items
+    ...Array.from({ length: 10 }, (_, idx) => ({
+      orderId: "ord-2",
+      menuItemId: null,
+      menuName: `เมนูพิเศษ ${String(idx + 1).padStart(2, "0")}`,
+      quantity: 1,
+      unitPrice: String((idx + 1) * 10),
+    })),
+    { orderId: "ord-cancel", menuItemId: "m-latte", menuName: "ลาเต้เย็น", quantity: 1, unitPrice: "90.00" },
+  );
+
+  // Default request omits orderDetails
+  const leanData = await report(f, "7d");
+  assert.equal(leanData.orderDetails, undefined);
+  assert.equal(leanData.orderDetailsTruncated, undefined);
+  assert.deepEqual(leanData.store, { name: "ร้านกาแฟไทย =SUM(A1)", slug: "thai-cafe" });
+  assert.equal(leanData.period.startDate, "2025-12-27");
+  assert.equal(leanData.period.endDate, "2026-01-02");
+  assert.equal(leanData.period.monthly, false);
+  assert.ok(typeof leanData.period.generatedAt === "string" && leanData.period.generatedAt.length > 0);
+  assert.deepEqual(leanData.summary, {
+    totalRevenueCents: 78000,
+    totalOrdersCount: 2,
+    totalItemQty: 13,
+    averageOrderCents: 39000,
+    unpaidOrdersCount: 1,
+    unpaidAmountCents: 66000,
+    cancelledOrdersCount: 1,
+    cancelledAmountCents: 9000,
+  });
+  assert.equal(leanData.topItems.length, 10, "dashboard topItems stays capped at 10");
+  assert.equal(leanData.allMenuItems.length, 12, "allMenuItems includes ALL 12 items");
+  assert.equal(leanData.allMenuItems[0].rank, 1);
+  assert.equal(leanData.allMenuItems[0].name, "ลาเต้เย็น");
+  assert.equal(leanData.allMenuItems[0].categoryName, "กาแฟ");
+  assert.equal(leanData.allMenuItems[0].avgUnitPriceCents, 6000);
+  assert.equal(leanData.allMenuItems[1].name, "ครัวซองต์");
+  assert.equal(leanData.allMenuItems[1].categoryName, "เบเกอรี่");
+
+  // Category attribution: ไม่ระบุหมวดหมู่ (550), กาแฟ (120), เบเกอรี่ (110)
+  assert.deepEqual(
+    leanData.categoryBreakdown.map(c => ({ name: c.name, revenueCents: c.revenueCents })),
+    [
+      { name: "ไม่ระบุหมวดหมู่", revenueCents: 55000 },
+      { name: "กาแฟ", revenueCents: 12000 },
+      { name: "เบเกอรี่", revenueCents: 11000 },
+    ]
+  );
+
+  // On-demand ?includeOrders=1 returns safe orderDetails without leaking internal IDs/users
+  const fullRes = await f.load("app/api/reports/route.ts").GET(
+    new Request("http://localhost/api/reports?range=7d&includeOrders=1")
+  );
+  assert.equal(fullRes.status, 200);
+  const fullData = (await fullRes.json()).data;
+  assert.equal(fullData.orderDetails.length, 3);
+  assert.equal(fullData.orderDetailsTruncated, false);
+  const paidRow = fullData.orderDetails.find(o => o.orderNumber === "ORD-001");
+  assert.equal(paidRow.paymentMethod, "transfer");
+  assert.equal(paidRow.paymentMethodLabel, "เงินโอน");
+  assert.equal(paidRow.transferRef, "SLIP-9988");
+  assert.equal(paidRow.statusLabel, "เสร็จสิ้น");
+  assert.equal(paidRow.paymentStatusLabel, "ชำระแล้ว");
+  assert.equal(paidRow.dateStr, "2026-01-02");
+  assert.equal(paidRow.timeStr, "00:15:00");
+  assert.equal(paidRow.itemsSummary, "ลาเต้เย็น x2");
+
+  const cancelRow = fullData.orderDetails.find(o => o.orderNumber === "ORD-003");
+  assert.equal(cancelRow.statusLabel, "ยกเลิก");
+  assert.equal(cancelRow.cancellationReason, "ลูกค้าเปลี่ยนใจ");
+
+  const serializedOrders = JSON.stringify(fullData.orderDetails);
+  for (const secret of ["cashier-private", "secret-staff-uid", "bill-one", "pay-1", "receivedCents"]) {
+    assert.equal(serializedOrders.includes(secret), false, `orderDetails must never leak ${secret}`);
+  }
+
+  // Test upgraded reportCsv with full enriched dataset
+  const { reportCsv, ordersDetailCsv, reportExportFilename } = f.load("lib/report-export.ts");
+  const summaryCsv = reportCsv({ ...fullData, truncated: true });
+  assert.ok(summaryCsv.startsWith("\uFEFF"));
+  assert.ok(summaryCsv.includes('"\'ร้านกาแฟไทย =SUM(A1)"') === false); // starts with Thai char, not formula
+  assert.ok(summaryCsv.includes('"ร้านกาแฟไทย =SUM(A1)"'));
+  assert.ok(summaryCsv.includes("[ส่วนที่ 1] สรุปภาพรวม (KPI)"));
+  assert.ok(summaryCsv.includes("[ส่วนที่ 2] ยอดขายตามวันที่สั่ง (รวมที่ยังไม่ชำระ)"));
+  assert.ok(summaryCsv.includes("[ส่วนที่ 3] ยอดรับเงินจริงตามวันที่รับเงิน (เวลาไทย)"));
+  assert.ok(summaryCsv.includes("[ส่วนที่ 4] ยอดขายแยกตามหมวดหมู่"));
+  assert.ok(summaryCsv.includes("[ส่วนที่ 5] สรุปยอดขายรายเมนู"));
+  assert.ok(summaryCsv.includes("เกิน 20,000 ออเดอร์"));
+  assert.ok(summaryCsv.includes('"เมนูพิเศษ 01"'));
+  assert.ok(summaryCsv.includes('"เมนูพิเศษ 10"'));
+  assert.ok(summaryCsv.includes('"รวมทั้งหมด"'));
+
+  // Test ordersDetailCsv flat accounting export + formula neutralization
+  const ordersCsv = ordersDetailCsv(fullData);
+  assert.ok(ordersCsv.startsWith("\uFEFF"));
+  assert.ok(ordersCsv.includes('"วันที่สั่ง","เวลา (ไทย)","เลขออเดอร์","โต๊ะ"'));
+  assert.ok(ordersCsv.includes('"ORD-001"'));
+  assert.ok(ordersCsv.includes('"SLIP-9988"'));
+  assert.ok(ordersCsv.includes('"\'=1+1"'), "formula in customerNote must be neutralized");
+  assert.ok(ordersCsv.includes('"ลูกค้าเปลี่ยนใจ"'));
+
+  // Test zero-dependency XLSX generator
+  const { buildSalesReportXlsx, crc32 } = f.load("lib/xlsx-export.ts");
+  const xlsxBytes = buildSalesReportXlsx({
+    ...fullData,
+    allMenuItems: [
+      ...fullData.allMenuItems,
+      {
+        rank: 13,
+        name: "=1+1",
+        categoryName: "กาแฟ",
+        qty: 1,
+        avgUnitPriceCents: 5000,
+        revenueCents: 5000,
+        sharePct: 1.0,
+      },
+    ],
+  });
+  assert.ok(xlsxBytes instanceof Uint8Array || xlsxBytes.byteLength > 0);
+  const zipEntries = parseStoredZip(xlsxBytes);
+
+  // Verify every single entry has a valid IEEE 802.3 CRC-32 checksum
+  for (const [name, entry] of zipEntries) {
+    assert.equal(crc32(entry.bytes), entry.crc, `CRC-32 mismatch for zip entry ${name}`);
+  }
+
+  for (const required of [
+    "[Content_Types].xml",
+    "_rels/.rels",
+    "xl/workbook.xml",
+    "xl/_rels/workbook.xml.rels",
+    "xl/styles.xml",
+    "xl/sharedStrings.xml",
+    "xl/worksheets/sheet1.xml",
+    "xl/worksheets/sheet2.xml",
+    "xl/worksheets/sheet3.xml",
+    "xl/worksheets/sheet4.xml",
+  ]) {
+    assert.ok(zipEntries.has(required), `Missing required OOXML part ${required}`);
+  }
+
+  const workbookXml = zipEntries.get("xl/workbook.xml").text;
+  assert.ok(workbookXml.includes('name="สรุปภาพรวม"'));
+  assert.ok(workbookXml.includes('name="รายวัน"'));
+  assert.ok(workbookXml.includes('name="หมวดหมู่และเมนู"'));
+  assert.ok(workbookXml.includes('name="รายการออเดอร์"'));
+
+  const stylesXml = zipEntries.get("xl/styles.xml").text;
+  assert.ok(stylesXml.includes('formatCode="#,##0.00"'));
+  assert.ok(stylesXml.includes('patternType="gray125"'));
+
+  const sharedStringsXml = zipEntries.get("xl/sharedStrings.xml").text;
+  assert.ok(sharedStringsXml.includes("ร้านกาแฟไทย =SUM(A1)"));
+  assert.ok(sharedStringsXml.includes("ลาเต้เย็น"));
+  assert.ok(sharedStringsXml.includes("ครัวซองต์"));
+  assert.ok(sharedStringsXml.includes("SLIP-9988"));
+  assert.ok(sharedStringsXml.includes("&apos;=1+1"), "formula cell must be neutralized with leading apostrophe");
+
+  const sheet4Xml = zipEntries.get("xl/worksheets/sheet4.xml").text;
+  assert.ok(sheet4Xml.includes('<autoFilter ref="A1:M4"/>'), "Sheet 4 must enable AutoFilter across header + 3 rows");
+  assert.ok(sheet4Xml.includes('state="frozen"'), "Sheet 4 must freeze top header row");
+
+  // Monthly 3m workbook uses รายเดือน sheet name
+  const monthlyZip = parseStoredZip(buildSalesReportXlsx({ ...fullData, range: "3m", period: { ...fullData.period, monthly: true } }));
+  assert.ok(monthlyZip.get("xl/workbook.xml").text.includes('name="รายเดือน"'));
+
+  // Test reportExportFilename sanitization and fallbacks
+  assert.equal(
+    reportExportFilename("xlsx", {
+      range: "7d",
+      store: { name: "My Café", slug: "  Thai Cafe / #1!!  " },
+      period: { startDate: "2025-12-27", endDate: "2026-01-02", monthly: false, generatedAt: "" },
+    }),
+    "scansip-report-thai-cafe-1-2025-12-27_to_2026-01-02.xlsx"
+  );
+  assert.equal(
+    reportExportFilename("summary-csv", {
+      range: "today",
+      store: { name: "ร้านไทยล้วน", slug: "" },
+      period: { startDate: "2026-01-02", endDate: "2026-01-02", monthly: false, generatedAt: "" },
+    }),
+    "scansip-report-store-2026-01-02-summary.csv"
+  );
+  assert.equal(
+    reportExportFilename("orders-csv", { range: "month-1" }),
+    "scansip-report-store-month-1-orders.csv"
+  );
+});

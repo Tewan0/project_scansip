@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { billPayments, orders } from "@/db/schema";
+import { billPayments, categories, menuItems, orders } from "@/db/schema";
 import { and, eq, desc, gte, lt } from "drizzle-orm";
 import { requireStoreAccess, AccessError, apiError } from "@/lib/auth";
 import { createRequestContext } from "@/lib/observability";
@@ -8,9 +8,66 @@ import { BANGKOK_OFFSET_MS, bangkokDateKey, bangkokMonthKey, toBangkokDate } fro
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { bahtToCents, centsToBahtNumber } from "@/lib/money";
 import { summarizeReceipts } from "@/lib/receipt-report";
+import type { OrderDetailEntry } from "@/lib/report-export";
 
 const MAX_REPORT_ORDERS = 20_000;
-const VALID_RANGES = ["7d", "month", "month-1", "month-2", "month-3", "3m"] as const;
+const MAX_EXPORT_ORDER_DETAILS = 5_000;
+const VALID_RANGES = ["today", "7d", "month", "month-1", "month-2", "month-3", "3m"] as const;
+const UNCATEGORIZED_LABEL = "ไม่ระบุหมวดหมู่";
+
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  pending: "รอดำเนินการ",
+  preparing: "กำลังเตรียม",
+  served: "เสิร์ฟแล้ว",
+  completed: "เสร็จสิ้น",
+  cancelled: "ยกเลิก",
+};
+
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  unpaid: "ยังไม่ชำระ",
+  paid: "ชำระแล้ว",
+  refunded: "คืนเงินแล้ว",
+};
+
+const PAYMENT_METHOD_LABELS: Record<"cash" | "transfer", string> = {
+  cash: "เงินสด",
+  transfer: "เงินโอน",
+};
+
+type Bucket = {
+  dayLabel: string;
+  dateStr: string;
+  amountCents: number;
+  orderCount: number;
+  itemQty: number;
+};
+
+type ReportOrderRow = {
+  id: string;
+  status: string;
+  paymentStatus: string;
+  totalAmount: string;
+  createdAt: Date | string;
+  orderNumber?: string | null;
+  tableNumber?: number | null;
+  paymentId?: string | null;
+  customerNote?: string | null;
+  cancellationReason?: string | null;
+  items?: {
+    menuItemId?: string | null;
+    menuName: string;
+    quantity: number;
+    unitPrice: string;
+  }[];
+};
+
+type ReportPaymentRow = {
+  id?: string;
+  method: "cash" | "transfer";
+  amountCents: number;
+  createdAt: Date;
+  transferRef?: string | null;
+};
 
 export async function GET(req: Request) {
   const ctx = createRequestContext(req, "/api/reports");
@@ -22,31 +79,49 @@ export async function GET(req: Request) {
     if (!(VALID_RANGES as readonly string[]).includes(range)) {
       throw new AccessError("ช่วงเวลารายงานไม่ถูกต้อง", 400);
     }
+    const includeOrders = searchParams.get("includeOrders") === "1";
 
     // Shift to Bangkok calendar time; use UTC accessors so server timezone cannot change the day.
     const now = toBangkokDate(Date.now());
     const thaiDays = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
     const thaiMonths = [
       "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-      "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."
+      "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
     ];
     const thaiFullMonths = [
       "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
-      "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"
+      "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
     ];
 
-    const mapBuckets = new Map<string, { dayLabel: string; dateStr: string; amountCents: number }>();
+    const mapBuckets = new Map<string, Bucket>();
     let startDate: Date;
     let endDate: Date;
 
-    if (range === "7d") {
+    if (range === "today") {
+      startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
+      endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
+      const key = startDate.toISOString().slice(0, 10);
+      mapBuckets.set(key, {
+        dayLabel: thaiDays[startDate.getUTCDay()],
+        dateStr: key,
+        amountCents: 0,
+        orderCount: 0,
+        itemQty: 0,
+      });
+    } else if (range === "7d") {
       startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6, 0, 0, 0, 0));
       endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
 
       for (let i = 6; i >= 0; i--) {
         const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
         const key = d.toISOString().slice(0, 10);
-        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amountCents: 0 });
+        mapBuckets.set(key, {
+          dayLabel: thaiDays[d.getUTCDay()],
+          dateStr: key,
+          amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
+        });
       }
     } else if (range === "month") {
       startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
@@ -56,7 +131,13 @@ export async function GET(req: Request) {
       for (let day = 1; day <= lastDay; day++) {
         const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), day));
         const key = d.toISOString().slice(0, 10);
-        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amountCents: 0 });
+        mapBuckets.set(key, {
+          dayLabel: `${day}`,
+          dateStr: key,
+          amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
+        });
       }
     } else if (range === "month-1" || range === "month-2" || range === "month-3") {
       const monthOffset = range === "month-1" ? 1 : range === "month-2" ? 2 : 3;
@@ -70,7 +151,13 @@ export async function GET(req: Request) {
       for (let day = 1; day <= daysInTargetMonth; day++) {
         const d = new Date(Date.UTC(targetYear, targetMonth, day));
         const key = d.toISOString().slice(0, 10);
-        mapBuckets.set(key, { dayLabel: `${day}`, dateStr: key, amountCents: 0 });
+        mapBuckets.set(key, {
+          dayLabel: `${day}`,
+          dateStr: key,
+          amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
+        });
       }
     } else if (range === "3m") {
       const startY = now.getUTCMonth() - 2 < 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
@@ -86,6 +173,8 @@ export async function GET(req: Request) {
           dayLabel: `${thaiMonths[d.getUTCMonth()]} ${yyyy}`,
           dateStr: `${thaiFullMonths[d.getUTCMonth()]} ${yyyy}`,
           amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
         });
       }
     } else {
@@ -94,7 +183,13 @@ export async function GET(req: Request) {
       for (let i = 6; i >= 0; i--) {
         const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - i));
         const key = d.toISOString().slice(0, 10);
-        mapBuckets.set(key, { dayLabel: thaiDays[d.getUTCDay()], dateStr: key, amountCents: 0 });
+        mapBuckets.set(key, {
+          dayLabel: thaiDays[d.getUTCDay()],
+          dateStr: key,
+          amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
+        });
       }
     }
 
@@ -102,64 +197,229 @@ export async function GET(req: Request) {
     // instants and use an exclusive end so sub-millisecond timestamps are included.
     const rangeStart = new Date(startDate.getTime() - BANGKOK_OFFSET_MS);
     const rangeEndExclusive = new Date(endDate.getTime() + 1 - BANGKOK_OFFSET_MS);
-    const [payments, allOrders] = await Promise.all([
-      db.query.billPayments.findMany({
-        columns: { method: true, amountCents: true, createdAt: true },
-        where: and(
-          eq(billPayments.storeId, store.id),
-          gte(billPayments.createdAt, rangeStart),
-          lt(billPayments.createdAt, rangeEndExclusive),
-        ),
+
+    const [payments, allOrders, storeMenuItems, storeCategories] = await Promise.all([
+      includeOrders
+        ? db.query.billPayments.findMany({
+            columns: { id: true, method: true, amountCents: true, createdAt: true, transferRef: true },
+            where: and(
+              eq(billPayments.storeId, store.id),
+              gte(billPayments.createdAt, rangeStart),
+              lt(billPayments.createdAt, rangeEndExclusive),
+            ),
+          })
+        : db.query.billPayments.findMany({
+            columns: { method: true, amountCents: true, createdAt: true },
+            where: and(
+              eq(billPayments.storeId, store.id),
+              gte(billPayments.createdAt, rangeStart),
+              lt(billPayments.createdAt, rangeEndExclusive),
+            ),
+          }),
+      includeOrders
+        ? db.query.orders.findMany({
+            columns: {
+              id: true,
+              orderNumber: true,
+              tableNumber: true,
+              status: true,
+              paymentStatus: true,
+              paymentId: true,
+              totalAmount: true,
+              customerNote: true,
+              cancellationReason: true,
+              createdAt: true,
+            },
+            where: and(
+              eq(orders.storeId, store.id),
+              gte(orders.createdAt, rangeStart),
+              lt(orders.createdAt, rangeEndExclusive),
+            ),
+            with: { items: { columns: { menuItemId: true, menuName: true, quantity: true, unitPrice: true } } },
+            orderBy: [desc(orders.createdAt)],
+            limit: MAX_REPORT_ORDERS,
+          })
+        : db.query.orders.findMany({
+            columns: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true },
+            where: and(
+              eq(orders.storeId, store.id),
+              gte(orders.createdAt, rangeStart),
+              lt(orders.createdAt, rangeEndExclusive),
+            ),
+            with: { items: { columns: { menuItemId: true, menuName: true, quantity: true, unitPrice: true } } },
+            orderBy: [desc(orders.createdAt)],
+            limit: MAX_REPORT_ORDERS,
+          }),
+      db.query.menuItems.findMany({
+        columns: { id: true, name: true, categoryId: true },
+        where: eq(menuItems.storeId, store.id),
       }),
-      db.query.orders.findMany({
-        columns: { id: true, status: true, paymentStatus: true, totalAmount: true, createdAt: true },
-        where: and(
-          eq(orders.storeId, store.id),
-          gte(orders.createdAt, rangeStart),
-          lt(orders.createdAt, rangeEndExclusive),
-        ),
-        with: { items: { columns: { menuName: true, quantity: true, unitPrice: true } } },
-        orderBy: [desc(orders.createdAt)],
-        limit: MAX_REPORT_ORDERS,
+      db.query.categories.findMany({
+        columns: { id: true, name: true },
+        where: eq(categories.storeId, store.id),
       }),
     ]);
+
+    const typedPayments = payments as ReportPaymentRow[];
+    const typedOrders = allOrders as ReportOrderRow[];
+
     const receipts = summarizeReceipts(
-      payments,
+      typedPayments,
       Array.from(mapBuckets, ([key, bucket]) => ({ key, dateStr: bucket.dateStr })),
       range === "3m"
     );
 
-    const itemAgg: Record<string, { name: string; qty: number; revenueCents: number }> = Object.create(null);
+    const categoryNameById = new Map<string, string>();
+    for (const cat of storeCategories) {
+      categoryNameById.set(cat.id, cat.name);
+    }
+    const categoryNameByMenuId = new Map<string, string>();
+    const categoryNameByMenuName = new Map<string, string>();
+    for (const menu of storeMenuItems) {
+      const catName = menu.categoryId ? categoryNameById.get(menu.categoryId) : undefined;
+      if (catName) {
+        categoryNameByMenuId.set(menu.id, catName);
+        if (!categoryNameByMenuName.has(menu.name)) {
+          categoryNameByMenuName.set(menu.name, catName);
+        }
+      }
+    }
+    const resolveCategoryName = (menuItemId: string | null | undefined, menuName: string): string => {
+      if (menuItemId) {
+        const byId = categoryNameByMenuId.get(menuItemId);
+        if (byId) return byId;
+      }
+      return categoryNameByMenuName.get(menuName) ?? UNCATEGORIZED_LABEL;
+    };
+
+    // Lookup map for safe payment metadata when detailed orders are requested.
+    const paymentMetaById = new Map<string, { method: "cash" | "transfer"; transferRef: string | null }>();
+    if (includeOrders) {
+      for (const p of typedPayments) {
+        if (p.id) {
+          paymentMetaById.set(p.id, {
+            method: p.method,
+            transferRef: p.transferRef ?? null,
+          });
+        }
+      }
+    }
+
+    const itemAgg = new Map<string, { name: string; categoryName: string; qty: number; revenueCents: number }>();
+    const categoryAgg = new Map<string, { name: string; qty: number; revenueCents: number }>();
+
     let totalRevenueCents = 0;
     let totalOrdersCount = 0;
+    let totalItemQty = 0;
+    let unpaidOrdersCount = 0;
+    let unpaidAmountCents = 0;
+    let cancelledOrdersCount = 0;
+    let cancelledAmountCents = 0;
+    let totalMenuRevenueCents = 0;
 
-    for (const o of allOrders) {
-      if (o.status === "cancelled" || o.paymentStatus === "refunded") continue;
+    const orderDetails: OrderDetailEntry[] = [];
+    let orderDetailsTruncated = false;
+
+    for (const o of typedOrders) {
       const orderDate = toBangkokDate(o.createdAt);
       if (orderDate < startDate || orderDate > endDate) continue;
 
-      totalOrdersCount++;
       const amtCents = bahtToCents(o.totalAmount);
+      const itemsList = Array.isArray(o.items) ? o.items : [];
+      const orderQty = itemsList.reduce((acc, it) => acc + (Number(it.quantity) || 1), 0);
+
+      if (includeOrders) {
+        if (orderDetails.length < MAX_EXPORT_ORDER_DETAILS) {
+          const paymentMeta = o.paymentId ? paymentMetaById.get(o.paymentId) : undefined;
+          const paymentStatus = o.paymentStatus ?? "unpaid";
+          const createdIso = new Date(o.createdAt).toISOString();
+          const bkkIso = orderDate.toISOString();
+          orderDetails.push({
+            createdAt: createdIso,
+            dateStr: bkkIso.slice(0, 10),
+            timeStr: bkkIso.slice(11, 19),
+            orderNumber: o.orderNumber ?? "",
+            tableNumber: typeof o.tableNumber === "number" ? o.tableNumber : null,
+            status: o.status,
+            statusLabel: ORDER_STATUS_LABELS[o.status] ?? o.status,
+            paymentStatus,
+            paymentStatusLabel: PAYMENT_STATUS_LABELS[paymentStatus] ?? paymentStatus,
+            paymentMethod: paymentMeta?.method ?? null,
+            paymentMethodLabel: paymentMeta ? PAYMENT_METHOD_LABELS[paymentMeta.method] : "",
+            transferRef: paymentMeta?.transferRef ?? null,
+            itemCount: orderQty,
+            itemsSummary: itemsList.map((it) => `${it.menuName} x${Number(it.quantity) || 1}`).join(", "),
+            totalAmountCents: amtCents,
+            customerNote: o.customerNote ?? null,
+            cancellationReason: o.cancellationReason ?? null,
+          });
+        } else {
+          orderDetailsTruncated = true;
+        }
+      }
+
+      if (o.status === "cancelled") {
+        cancelledOrdersCount++;
+        cancelledAmountCents += amtCents;
+        continue;
+      }
+      if (o.paymentStatus === "refunded") continue;
+
+      totalOrdersCount++;
       totalRevenueCents += amtCents;
+      totalItemQty += orderQty;
+
+      if ((o.paymentStatus ?? "unpaid") === "unpaid") {
+        unpaidOrdersCount++;
+        unpaidAmountCents += amtCents;
+      }
 
       const key = range === "3m" ? bangkokMonthKey(o.createdAt) : bangkokDateKey(o.createdAt);
       const entry = mapBuckets.get(key);
-      if (entry) entry.amountCents += amtCents;
+      if (entry) {
+        entry.amountCents += amtCents;
+        entry.orderCount += 1;
+        entry.itemQty += orderQty;
+      }
 
-      if (o.items && Array.isArray(o.items)) {
-        for (const it of o.items) {
-          const qty = Number(it.quantity) || 1;
-          const revCents = bahtToCents(it.unitPrice) * qty;
-          if (!itemAgg[it.menuName]) {
-            itemAgg[it.menuName] = { name: it.menuName, qty: 0, revenueCents: 0 };
+      for (const it of itemsList) {
+        const qty = Number(it.quantity) || 1;
+        const revCents = bahtToCents(it.unitPrice) * qty;
+        const categoryName = resolveCategoryName(it.menuItemId, it.menuName);
+        totalMenuRevenueCents += revCents;
+
+        const existingItem = itemAgg.get(it.menuName);
+        if (existingItem) {
+          existingItem.qty += qty;
+          existingItem.revenueCents += revCents;
+          if (existingItem.categoryName === UNCATEGORIZED_LABEL && categoryName !== UNCATEGORIZED_LABEL) {
+            existingItem.categoryName = categoryName;
           }
-          itemAgg[it.menuName].qty += qty;
-          itemAgg[it.menuName].revenueCents += revCents;
+        } else {
+          itemAgg.set(it.menuName, {
+            name: it.menuName,
+            categoryName,
+            qty,
+            revenueCents: revCents,
+          });
+        }
+
+        const existingCat = categoryAgg.get(categoryName);
+        if (existingCat) {
+          existingCat.qty += qty;
+          existingCat.revenueCents += revCents;
+        } else {
+          categoryAgg.set(categoryName, {
+            name: categoryName,
+            qty,
+            revenueCents: revCents,
+          });
         }
       }
     }
 
     const totalRevenue = centsToBahtNumber(totalRevenueCents);
+    const averageOrderCents = totalOrdersCount > 0 ? Math.round(totalRevenueCents / totalOrdersCount) : 0;
     const salesArray = Array.from(mapBuckets.values());
     const maxAmountCents = Math.max(...salesArray.map((d) => d.amountCents), 100);
 
@@ -171,13 +431,16 @@ export async function GET(req: Request) {
         amountCents: d.amountCents,
         amount: `฿${rawAmount.toLocaleString("th-TH")}`,
         rawAmount,
+        orderCount: d.orderCount,
+        itemQty: d.itemQty,
         heightPct: Math.round((d.amountCents / maxAmountCents) * 100),
         highlight: d.amountCents === maxAmountCents && d.amountCents > 0,
       };
     });
 
-    const topItems = Object.values(itemAgg)
-      .sort((a, b) => b.qty - a.qty)
+    const allItemsList = Array.from(itemAgg.values());
+    const topItems = [...allItemsList]
+      .sort((a, b) => b.qty - a.qty || b.revenueCents - a.revenueCents)
       .slice(0, 10)
       .map((it) => ({
         name: it.name,
@@ -186,18 +449,66 @@ export async function GET(req: Request) {
         revenue: `฿${(it.revenueCents / 100).toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
       }));
 
+    const shareDenominator = totalMenuRevenueCents > 0 ? totalMenuRevenueCents : 0;
+
+    const allMenuItems = [...allItemsList]
+      .sort((a, b) => b.revenueCents - a.revenueCents || b.qty - a.qty || a.name.localeCompare(b.name, "th"))
+      .map((it, idx) => ({
+        rank: idx + 1,
+        name: it.name,
+        categoryName: it.categoryName,
+        qty: it.qty,
+        avgUnitPriceCents: it.qty > 0 ? Math.round(it.revenueCents / it.qty) : 0,
+        revenueCents: it.revenueCents,
+        sharePct: shareDenominator > 0 ? Number(((it.revenueCents / shareDenominator) * 100).toFixed(1)) : 0,
+      }));
+
+    const categoryBreakdown = Array.from(categoryAgg.values())
+      .sort((a, b) => b.revenueCents - a.revenueCents || b.qty - a.qty || a.name.localeCompare(b.name, "th"))
+      .map((cat) => ({
+        name: cat.name,
+        qty: cat.qty,
+        revenueCents: cat.revenueCents,
+        sharePct: shareDenominator > 0 ? Number(((cat.revenueCents / shareDenominator) * 100).toFixed(1)) : 0,
+      }));
+
+    const responseData = {
+      range,
+      store: {
+        name: store.name ?? "",
+        slug: store.slug ?? "",
+      },
+      period: {
+        startDate: startDate.toISOString().slice(0, 10),
+        endDate: endDate.toISOString().slice(0, 10),
+        monthly: range === "3m",
+        generatedAt: new Date().toISOString(),
+      },
+      summary: {
+        totalRevenueCents,
+        totalOrdersCount,
+        totalItemQty,
+        averageOrderCents,
+        unpaidOrdersCount,
+        unpaidAmountCents,
+        cancelledOrdersCount,
+        cancelledAmountCents,
+      },
+      totalRevenueCents,
+      totalRevenue,
+      totalOrdersCount,
+      dailySales: salesFormatted,
+      topItems,
+      categoryBreakdown,
+      allMenuItems,
+      receipts,
+      truncated: typedOrders.length >= MAX_REPORT_ORDERS,
+      ...(includeOrders ? { orderDetails, orderDetailsTruncated } : {}),
+    };
+
     return NextResponse.json({
       success: true,
-      data: {
-        range,
-        totalRevenueCents,
-        totalRevenue,
-        totalOrdersCount,
-        dailySales: salesFormatted,
-        topItems,
-        receipts,
-        truncated: allOrders.length >= MAX_REPORT_ORDERS,
-      },
+      data: responseData,
     }, { headers: PRIVATE_HEADERS });
   } catch (error) { return apiError(error, ctx); }
 }
