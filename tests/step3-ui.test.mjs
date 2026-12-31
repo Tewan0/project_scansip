@@ -658,7 +658,7 @@ test("Step 3B: OrderBoard supports offline banner, audio unlock banner, 10s Undo
     assert.equal(findButton(tree, "แตะเพื่อเปิดเสียงเตือนออเดอร์ใหม่"), undefined);
 
     // 86ing drawer trigger & kitchen print trigger
-    findButton(tree, "ปิดเมนูหมด (86)").props.onClick();
+    findButton(tree, "ปิดเมนูหมด").props.onClick();
     tree = render();
     assert.equal(nodes(tree).find((n) => n.type === "MenuAvailabilityDrawer").props.open, true);
 
@@ -906,7 +906,7 @@ test("Step 3B: FrontdeskBoard supports offline status, audio unlock, ready-to-se
     assert.ok(oscillatorStarts > 0, "entering ready status must trigger two-tone chime");
 
     // 86ing drawer button
-    findButton(tree, "ปิดเมนูหมด (86)").props.onClick();
+    findButton(tree, "ปิดเมนูหมด").props.onClick();
     tree = render();
     assert.equal(nodes(tree).find((n) => n.type === "MenuAvailabilityDrawer").props.open, true);
 

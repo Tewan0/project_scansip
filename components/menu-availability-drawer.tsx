@@ -126,7 +126,7 @@ export function MenuAvailabilityDrawer({
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>ปิดเมนูหมดชั่วคราว (86)</DialogTitle>
+          <DialogTitle>ปิดเมนูหมดชั่วคราว</DialogTitle>
           <DialogDescription>
             สลับสถานะมีจำหน่าย / หมดชั่วคราวได้ทันที ลูกค้าจะเห็นผลเมื่อโหลดหรือส่งออเดอร์
           </DialogDescription>

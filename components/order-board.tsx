@@ -302,7 +302,7 @@ function KitchenOrderBoard() {
         className="min-h-11 gap-2 text-base"
         onClick={() => setMenuDrawerOpen(true)}
       >
-        <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด (86)
+        <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด
       </Button>
       <div className="flex rounded-xl border p-1" role="group" aria-label="สถานะออเดอร์">
         {[["active", "กำลังทำ"], ["served", "ทำเสร็จแล้ว"]].map(([value, label]) =>

@@ -395,7 +395,7 @@ export function FrontdeskBoard() {
             className="min-h-11 gap-1.5"
             onClick={() => setMenuDrawerOpen(true)}
           >
-            <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด (86)
+            <Ban className="size-4" aria-hidden="true" />ปิดเมนูหมด
           </Button>
           <Button variant={service.requests.length ? "default" : "outline"} className={cn("min-h-11 gap-2", service.requests.length > 0 && "bg-amber-700 text-white hover:bg-amber-800")}
             aria-expanded={showRequests} onClick={() => setShowRequests(!showRequests)}>
