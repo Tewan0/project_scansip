@@ -112,6 +112,7 @@ function CustomerOrdering({
   const [selectedCategory, setSelectedCategory] = useState<string>("ทั้งหมด");
   const [isLoading, setIsLoading] = useState(true);
   const [menuLoadError, setMenuLoadError] = useState("");
+  const [storeInactiveMessage, setStoreInactiveMessage] = useState("");
 
   const { draft, ready: cartReady, persistent, updateDraft, beginCheckout, releaseCheckout } = useCustomerCart(cartKey);
   const customerNote = draft.customerNote;
@@ -155,11 +156,19 @@ function CustomerOrdering({
         if (json.success && ["table_closed", "session_expired"].includes(json.reason)) {
           updateDraft(() => ({ items: [], customerNote: "" }));
         }
+        const serverMessage =
+          (typeof json.message === "string" && json.message.trim()) ||
+          (typeof json.error === "string" && json.error.trim()) ||
+          "โต๊ะนี้ยังไม่ได้เปิดใช้งาน กรุณาติดต่อพนักงาน";
+        const inactive = res.status === 403 || json.reason === "store_inactive";
+        if (inactive) {
+          setStoreInactiveMessage(serverMessage);
+        }
         setSessionValidation({
           isValid: false,
           isChecking: false,
-          reason: json.reason,
-          message: json.message || "โต๊ะนี้ยังไม่ได้เปิดใช้งาน กรุณาติดต่อพนักงาน",
+          reason: inactive ? "store_inactive" : json.reason,
+          message: serverMessage,
         });
       }
     } catch (err) {
@@ -187,9 +196,16 @@ function CustomerOrdering({
         catRes.json(),
         menuRes.json(),
       ]);
+      if (storeRes.status === 403 && typeof storeJson?.error === "string" && storeJson.error.trim()) {
+        const message = storeJson.error.trim();
+        setStoreInactiveMessage(message);
+        setMenuLoadError(message);
+        return;
+      }
       if (!storeRes.ok || !catRes.ok || !menuRes.ok || !storeJson.success || !catJson.success || !menuJson.success) {
         throw new Error("โหลดเมนูไม่สำเร็จ รายการในตะกร้ายังเก็บไว้ กรุณาลองอีกครั้ง");
       }
+      setStoreInactiveMessage("");
 
       if (storeJson.success && storeJson.data) {
         setStoreInfo({
@@ -365,7 +381,20 @@ function CustomerOrdering({
     return matchesCategory && matchesSearch;
   });
 
-  if (!sessionValidation.isChecking && !sessionValidation.isValid) {
+  const isStoreInactive =
+    Boolean(storeInactiveMessage) || sessionValidation.reason === "store_inactive";
+
+  if (isStoreInactive || (!sessionValidation.isChecking && !sessionValidation.isValid)) {
+    const blockedHeading = isStoreInactive
+      ? "ร้านยังไม่เปิดให้บริการสั่งอาหาร"
+      : sessionValidation.reason === "qr_expired"
+      ? "QR หมดอายุ"
+      : `โต๊ะ ${tableNumber.padStart(2, "0")} ยังไม่พร้อมสั่งอาหาร`;
+    const blockedMessage = isStoreInactive
+      ? storeInactiveMessage || sessionValidation.message || "ร้านนี้ไม่ได้เปิดให้บริการผ่านระบบนี้"
+      : sessionValidation.message ||
+        "โต๊ะนี้ยังไม่ได้เปิดใช้งาน หรือเช็คบิลออกจากร้านแล้ว กรุณาสแกน QR Code ใหม่จากพนักงาน";
+
     return (
       <div className={`landing ${notoSerifThai.variable} min-h-screen flex flex-col items-center justify-center p-4`}>
         <main id="main-content" className="w-full max-w-sm">
@@ -374,30 +403,30 @@ function CustomerOrdering({
               <div className="w-12 h-12 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-xl flex items-center justify-center mx-auto mb-3">
                 <UtensilsCrossed className="w-6 h-6" aria-hidden="true" />
               </div>
-              <h1 className="font-display text-xl font-bold">
-                {sessionValidation.reason === "qr_expired"
-                  ? "QR หมดอายุ"
-                  : `โต๊ะ ${tableNumber.padStart(2, "0")} ยังไม่พร้อมสั่งอาหาร`}
-              </h1>
+              <h1 className="font-display text-xl font-bold">{blockedHeading}</h1>
             </CardHeader>
             <CardContent className="space-y-4 pb-6">
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                {sessionValidation.message ||
-                  "โต๊ะนี้ยังไม่ได้เปิดใช้งาน หรือเช็คบิลออกจากร้านแล้ว กรุณาสแกน QR Code ใหม่จากพนักงาน"}
+              <p role="status" className="text-xs text-muted-foreground leading-relaxed">
+                {blockedMessage}
               </p>
 
-              <div className="p-3 bg-muted/50 rounded-lg text-xs border border-border">
-                <p className="font-semibold text-foreground">วิธีใช้งาน:</p>
-                <p className="text-muted-foreground mt-0.5">
-                  ติดต่อพนักงานเพื่อตรวจสอบโต๊ะ ออเดอร์ที่ส่งแล้วและบิลเดิมยังอยู่ครบ
-                </p>
-              </div>
+              {!isStoreInactive && (
+                <div className="p-3 bg-muted/50 rounded-lg text-xs border border-border">
+                  <p className="font-semibold text-foreground">วิธีใช้งาน:</p>
+                  <p className="text-muted-foreground mt-0.5">
+                    ติดต่อพนักงานเพื่อตรวจสอบโต๊ะ ออเดอร์ที่ส่งแล้วและบิลเดิมยังอยู่ครบ
+                  </p>
+                </div>
+              )}
 
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={validateSession}
+                onClick={() => {
+                  void validateSession();
+                  void loadData();
+                }}
                 className="w-full min-h-11 text-xs"
               >
                 ลองตรวจสอบสถานะอีกครั้ง

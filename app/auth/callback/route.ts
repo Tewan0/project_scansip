@@ -4,6 +4,7 @@ import { getAccessForUser, AccessError, safeErrorMeta } from "@/lib/auth";
 import { getSupabasePublicEnv } from "@/lib/env";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { homeForRole } from "@/lib/permissions";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
@@ -44,7 +45,9 @@ export async function GET(request: NextRequest) {
   if (error || !data.user) return finish("/owner/login?error=ไม่สามารถเข้าสู่ระบบได้");
   try {
     const access = await getAccessForUser(data.user);
-    return finish(access ? homeForRole(access.role) : "/workspace");
+    if (access) return finish(homeForRole(access.role));
+    if (await isPlatformAdmin(data.user)) return finish("/admin");
+    return finish("/workspace");
   } catch (error) {
     if (!(error instanceof AccessError)) console.error("Login routing failed:", safeErrorMeta(error));
     return finish("/access-denied");

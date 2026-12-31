@@ -5,9 +5,13 @@ import { db } from "@/db";
 import { categories, staff, stores } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
 import { lockAccount } from "@/lib/account-lock";
+import { notifyAdminNewStore } from "@/lib/admin-notify";
+import { verifyTurnstileToken } from "@/lib/anti-bot";
 import { getAccessForUser, pgErrorCode } from "@/lib/auth";
 import { DEFAULT_STORE_CATEGORIES } from "@/lib/store-defaults";
+import { effectiveStoreStatus, resolveInitialStoreStatus } from "@/lib/store-governance";
 import { validateStoreOnboarding } from "@/lib/store-validation";
+import { consumeWriteQuota, STORE_CREATE_LIMITS } from "@/lib/write-rate-limit";
 import { validateImageUrl } from "@/utils/supabase/storage";
 
 export class AlreadyOwnsStoreError extends AccessError {
@@ -26,6 +30,14 @@ export function ownerStoreView(store: typeof stores.$inferSelect) {
     openingTime: store.openingTime,
     closingTime: store.closingTime,
     currency: store.currency,
+    status: effectiveStoreStatus(store),
+    plan: store.plan ?? "free",
+    maxTables: store.maxTables ?? 15,
+    dailyAiLimit: store.dailyAiLimit ?? 100,
+    contactPhone: store.contactPhone ?? null,
+    statusReason: store.statusReason ?? null,
+    reviewedAt: store.reviewedAt ?? null,
+    subscriptionEndsAt: store.subscriptionEndsAt ?? null,
     createdAt: store.createdAt,
     updatedAt: store.updatedAt,
   };
@@ -51,9 +63,15 @@ export async function createStoreForUser(user: User, input: unknown) {
         }
       : input;
 
-  const { name, slug, promptPayNumber, openingTime, closingTime, logoUrl: rawLogoUrl } =
+  const { name, slug, promptPayNumber, contactPhone, openingTime, closingTime, logoUrl: rawLogoUrl } =
     validateStoreOnboarding(normalizedInput);
   const logoUrl = validateImageUrl(rawLogoUrl, "restaurant-logos", user.id);
+
+  const turnstileToken =
+    normalizedInput && typeof normalizedInput === "object" && !Array.isArray(normalizedInput)
+      ? (normalizedInput as Record<string, unknown>).turnstileToken
+      : undefined;
+  await verifyTurnstileToken(turnstileToken);
 
   // Check if user already owns a store before acquiring transaction lock.
   const existingUserStores = await db
@@ -74,13 +92,18 @@ export async function createStoreForUser(user: User, input: unknown) {
     throw new AccessError(`URL Slug "${slug}" มีร้านอื่นใช้งานแล้ว โปรดเลือกชื่อ URL ใหม่`, 409);
   }
 
+  const initialStatus = resolveInitialStoreStatus();
+
+  let created: typeof stores.$inferSelect;
   try {
-    return await db.transaction(async (tx) => {
+    created = await db.transaction(async (tx) => {
       // Serialize store creation with accepting a staff invitation for this account.
       await lockAccount(tx, user.id);
       if (await getAccessForUser(user, tx)) {
         throw new AccessError("บัญชีนี้มีร้านหรือสิทธิ์พนักงานแล้ว กรุณาโหลดหน้าใหม่", 409);
       }
+
+      await consumeWriteQuota(tx, "store-create:user:" + user.id, STORE_CREATE_LIMITS);
 
       const [newStore] = await tx
         .insert(stores)
@@ -90,9 +113,14 @@ export async function createStoreForUser(user: User, input: unknown) {
           slug,
           logoUrl: logoUrl?.trim() || null,
           promptPayNumber,
+          contactPhone,
           openingTime,
           closingTime,
           currency: "THB",
+          status: initialStatus,
+          plan: "free",
+          maxTables: 15,
+          dailyAiLimit: 100,
         })
         .returning();
 
@@ -119,4 +147,16 @@ export async function createStoreForUser(user: User, input: unknown) {
     }
     throw error;
   }
+
+  if (effectiveStoreStatus(created) === "pending_review") {
+    void notifyAdminNewStore({
+      id: created.id,
+      name: created.name,
+      slug: created.slug,
+      contactPhone: created.contactPhone,
+      ownerEmail: user.email ?? null,
+    });
+  }
+
+  return created;
 }

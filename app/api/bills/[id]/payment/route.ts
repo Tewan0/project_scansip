@@ -10,6 +10,7 @@ import { bahtToCents } from "@/lib/money";
 import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, PAYMENT_BODY_BYTES } from "@/lib/request-body";
+import { assertStoreAllowsOperations } from "@/lib/store-governance";
 
 function parseTransferRef(raw: unknown, method: string): string | null {
   if (raw === undefined || raw === null || raw === "") return null;
@@ -28,6 +29,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner", "cashier"]);
+    assertStoreAllowsOperations(store);
     const { id } = await params;
     const body = await readLimitedJson(req, PAYMENT_BODY_BYTES);
     if (!/^[0-9a-f]{64}$/.test(id) || !body || typeof body.anchorOrderId !== "string" || !UUID_RE.test(body.anchorOrderId) ||

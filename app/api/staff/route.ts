@@ -7,6 +7,7 @@ import { PRIVATE_HEADERS } from "@/lib/http";
 import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STAFF_BODY_BYTES } from "@/lib/request-body";
+import { assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 import { consumeWriteQuota, STAFF_WRITE_LIMITS, WriteRateLimitError, writeErrorResponse } from "@/lib/write-rate-limit";
 
 const MAX_STAFF_ROWS = 200;
@@ -37,6 +38,7 @@ export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     const body = await readLimitedJson(req, STAFF_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);
     if (typeof body.email !== "string" || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email.trim()) || body.email.length > 254) throw new AccessError("อีเมลไม่ถูกต้อง", 400);

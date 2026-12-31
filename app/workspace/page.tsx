@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AccessError, getAccessForUser, requireUser } from "@/lib/auth";
 import { homeForRole } from "@/lib/permissions";
+import { isPlatformAdmin } from "@/lib/platform-admin";
 import { listStaffInvitations } from "@/lib/staff-invitations";
 import { StaffInvitations } from "@/components/staff-invitations";
 
@@ -20,6 +21,7 @@ export default async function WorkspacePage() {
     throw error;
   }
   if (access) redirect(homeForRole(access.role));
+  if (await isPlatformAdmin(user)) redirect("/admin");
   const invitations = await listStaffInvitations(user);
   return <StaffInvitations email={user.email ?? ""} invitations={invitations} />;
 }

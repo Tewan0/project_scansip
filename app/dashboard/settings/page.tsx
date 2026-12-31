@@ -8,6 +8,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
 // Shadcn UI Components
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -36,18 +37,35 @@ import {
   Coffee,
   Save,
   Check,
+  Phone,
+  ShieldCheck,
+  Armchair,
+  Sparkles,
 } from "lucide-react";
 import { useSlugAvailability } from "@/hooks/use-slug-availability";
 import { TableCountSettings } from "@/components/table-count-settings";
+import {
+  STORE_PLAN_LABELS,
+  STORE_STATUS_LABELS,
+  type StorePlan,
+  type StoreStatus,
+} from "@/lib/store-governance";
 
 export default function SettingsPage() {
   const router = useRouter();
   const [storeName, setStoreName] = useState("");
   const [promptPayNumber, setPromptPayNumber] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
   const [openingTime, setOpeningTime] = useState("08:00");
   const [closingTime, setClosingTime] = useState("18:00");
   const [currency, setCurrency] = useState("THB");
   const [logoUrl, setLogoUrl] = useState("");
+  const [storeMeta, setStoreMeta] = useState<{
+    status?: StoreStatus;
+    plan?: StorePlan;
+    maxTables?: number;
+    dailyAiLimit?: number;
+  } | null>(null);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -82,6 +100,7 @@ export default function SettingsPage() {
         if (res.ok && json.success && json.data) {
           setStoreName(json.data.name || "");
           setPromptPayNumber(json.data.promptPayNumber || "");
+          setContactPhone(json.data.contactPhone || "");
           setOpeningTime(json.data.openingTime || "08:00");
           setClosingTime(json.data.closingTime || "18:00");
           setCurrency(json.data.currency || "THB");
@@ -89,6 +108,21 @@ export default function SettingsPage() {
           const initialSlug = json.data.slug || "";
           setSlug(initialSlug);
           setOriginalSlug(initialSlug);
+          if (
+            json.data.status !== undefined ||
+            json.data.plan !== undefined ||
+            json.data.maxTables !== undefined ||
+            json.data.dailyAiLimit !== undefined
+          ) {
+            setStoreMeta({
+              status: json.data.status,
+              plan: json.data.plan,
+              maxTables: json.data.maxTables,
+              dailyAiLimit: json.data.dailyAiLimit,
+            });
+          } else {
+            setStoreMeta(null);
+          }
         } else throw new Error("โหลดข้อมูลร้านไม่สำเร็จ");
       } catch (err) {
         console.error("Failed to load store settings:", err);
@@ -178,6 +212,7 @@ export default function SettingsPage() {
         body: JSON.stringify({
           name: storeName.trim(),
           promptPayNumber: promptPayNumber.trim(),
+          contactPhone: contactPhone.trim() || null,
           openingTime,
           closingTime,
           currency,
@@ -193,6 +228,9 @@ export default function SettingsPage() {
           setOriginalSlug(json.data.slug);
           setSlug(json.data.slug);
           resetSlugCheck();
+        }
+        if (json.data?.contactPhone !== undefined) {
+          setContactPhone(json.data.contactPhone || "");
         }
         router.refresh();
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
@@ -264,6 +302,52 @@ export default function SettingsPage() {
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span>{errorMessage}</span>
         </div>
+      )}
+
+      {/* Read-only Store Status & Quota Summary */}
+      {storeMeta && (
+        <Card className="border-border">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-bold flex items-center gap-2">
+              <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+              <span>สถานะร้านและโควตาแพ็กเกจ</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center gap-2 text-xs">
+            {storeMeta.status && (
+              <Badge
+                variant="outline"
+                className={
+                  storeMeta.status === "active"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                    : storeMeta.status === "pending_review"
+                    ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+                    : "border-destructive/40 bg-destructive/10 text-destructive"
+                }
+              >
+                {STORE_STATUS_LABELS[storeMeta.status] ?? storeMeta.status}
+              </Badge>
+            )}
+            {storeMeta.plan && (
+              <Badge variant="secondary">
+                แพ็กเกจ {STORE_PLAN_LABELS[storeMeta.plan] ?? storeMeta.plan}
+              </Badge>
+            )}
+            {typeof storeMeta.maxTables === "number" && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-1 tabular-nums text-foreground">
+                <Armchair className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                สูงสุด {storeMeta.maxTables} โต๊ะ
+              </span>
+            )}
+            {typeof storeMeta.dailyAiLimit === "number" && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2.5 py-1 tabular-nums text-foreground">
+                <Sparkles className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                ผู้ช่วย AI {storeMeta.dailyAiLimit.toLocaleString("th-TH")} ครั้ง/วัน
+                {storeMeta.dailyAiLimit === 0 ? " (ปิดใช้งาน)" : ""}
+              </span>
+            )}
+          </CardContent>
+        </Card>
       )}
 
       <form onSubmit={handleSave} className="space-y-6">
@@ -423,6 +507,30 @@ export default function SettingsPage() {
               {slugError && (
                 <p role="alert" className="text-xs text-destructive">{slugError}</p>
               )}
+            </div>
+
+            {/* Contact Phone / LINE ID */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="contact-phone" className="text-xs flex items-center gap-1.5">
+                  <Phone className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  <span>เบอร์ติดต่อร้าน / LINE ID</span>
+                </Label>
+                <span className="text-[11px] text-muted-foreground">
+                  {contactPhone.length}/40 ตัวอักษร
+                </span>
+              </div>
+              <Input
+                id="contact-phone"
+                maxLength={40}
+                value={contactPhone}
+                onChange={(e) => setContactPhone(e.target.value)}
+                placeholder="เช่น 089-123-4567 หรือ LINE @mycafe"
+                className="h-9 text-xs"
+              />
+              <p className="text-[11px] text-muted-foreground">
+                ข้อมูลติดต่อสำหรับผู้ดูแลระบบในการประสานงาน (ไม่แสดงบนหน้าสั่งอาหารลูกค้า)
+              </p>
             </div>
           </CardContent>
         </Card>

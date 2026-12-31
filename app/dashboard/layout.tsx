@@ -1,6 +1,13 @@
 import type { Metadata } from "next";
 import DashboardShell from "@/components/dashboard-shell";
 import { requirePageAccess } from "@/lib/auth";
+import { isPlatformAdmin } from "@/lib/platform-admin";
+import {
+  effectiveDailyAiLimit,
+  effectiveMaxTables,
+  effectiveStoreStatus,
+  type StorePlan,
+} from "@/lib/store-governance";
 
 export const metadata: Metadata = {
   title: "แดชบอร์ดเจ้าของร้าน",
@@ -9,6 +16,7 @@ export const metadata: Metadata = {
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, store } = await requirePageAccess(["owner"]);
+  const adminAccess = await isPlatformAdmin(user);
   const initialUser = {
     name:
       (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
@@ -23,8 +31,17 @@ export default async function DashboardLayout({ children }: { children: React.Re
   };
   return (
     <DashboardShell
-      initialStore={{ name: store.name, logoUrl: store.logoUrl }}
+      initialStore={{
+        name: store.name,
+        logoUrl: store.logoUrl,
+        status: effectiveStoreStatus(store),
+        statusReason: store.statusReason ?? null,
+        plan: (store.plan ?? "free") as StorePlan,
+        maxTables: effectiveMaxTables(store),
+        dailyAiLimit: effectiveDailyAiLimit(store, 100),
+      }}
       initialUser={initialUser}
+      isPlatformAdmin={adminAccess}
     >
       {children}
     </DashboardShell>

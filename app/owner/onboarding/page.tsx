@@ -9,6 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { notoSerifThai } from "@/app/fonts/serif-thai";
 import { LogoutButton } from "@/components/logout-button";
 import { SafeImage } from "@/components/safe-image";
+import { TurnstileWidget } from "@/components/turnstile-widget";
 import { useSlugAvailability } from "@/hooks/use-slug-availability";
 import { useRouter } from "next/navigation";
 import { createStoreOnboarding } from "@/app/actions/owner-auth";
@@ -29,6 +30,7 @@ import {
   LogOut,
   Upload,
   Trash2,
+  Phone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +47,8 @@ export default function OwnerOnboardingPage() {
   const { slugStatus, slugError, resetSlugCheck } = useSlugAvailability(slug);
 
   const [promptPayNumber, setPromptPayNumber] = useState("");
+  const [contactPhone, setContactPhone] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState("");
   const [openingTime, setOpeningTime] = useState("08:00");
   const [closingTime, setClosingTime] = useState("18:00");
   const [logoUrl, setLogoUrl] = useState("");
@@ -164,6 +168,11 @@ export default function OwnerOnboardingPage() {
       return;
     }
 
+    if (Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim()) && !turnstileToken) {
+      setErrorMessage("กรุณายืนยันตัวตนว่าไม่ใช่บอทก่อนสร้างร้านค้า");
+      return;
+    }
+
     setErrorMessage(null);
     startTransition(async () => {
       try {
@@ -171,9 +180,11 @@ export default function OwnerOnboardingPage() {
           name: storeName.trim(),
           slug: slug.trim(),
           promptpayNumber: promptPayNumber.trim() || null,
+          contactPhone: contactPhone.trim() || null,
           openingTime,
           closingTime,
           logoUrl: logoUrl.trim() || null,
+          turnstileToken: turnstileToken || undefined,
         });
 
         if (result.success) {
@@ -338,6 +349,31 @@ export default function OwnerOnboardingPage() {
                 </p>
               </div>
 
+              {/* Contact Phone / LINE ID */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="onboarding-contact-phone" className="flex items-center gap-1.5 text-xs font-semibold">
+                    <Phone className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                    เบอร์ติดต่อร้าน / LINE ID (ตัวเลือก)
+                  </Label>
+                  <span className="text-[11px] text-muted-foreground">
+                    {contactPhone.length}/40 ตัวอักษร
+                  </span>
+                </div>
+                <Input
+                  id="onboarding-contact-phone"
+                  type="text"
+                  maxLength={40}
+                  placeholder="เช่น 089-123-4567 หรือ LINE @mycafe"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  className="h-10 text-sm"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  สำหรับให้ทีมงานติดต่อยืนยันการเปิดร้านหรือประสานงานสำคัญ
+                </p>
+              </div>
+
               {/* Opening & Closing Hours */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
@@ -468,6 +504,15 @@ export default function OwnerOnboardingPage() {
                   </p>
                 )}
               </div>
+
+              <TurnstileWidget
+                onToken={(token) => setTurnstileToken(token)}
+                onExpire={() => setTurnstileToken("")}
+              />
+
+              <p className="rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                หลังสร้างร้าน คุณสามารถเตรียมเมนูและตั้งค่าร้านได้ทันที ส่วนหน้า QR ลูกค้าและผู้ช่วย AI จะเปิดเมื่อผู้ดูแลระบบอนุมัติร้าน
+              </p>
 
               {/* Submit Button */}
               <div className="pt-2">

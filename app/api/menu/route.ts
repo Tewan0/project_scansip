@@ -14,6 +14,7 @@ import { validateImageUrl } from "@/utils/supabase/storage";
 import { uploadStorageFile } from "@/utils/supabase/storage-io";
 import { readLimitedForm, readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
 import { reserveUploadQuota, validateImageUpload } from "@/lib/upload-policy";
+import { assertStoreAllowsCustomerAccess, assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
 import { assertSameOrigin } from "@/lib/request-origin";
 
@@ -25,6 +26,7 @@ export async function GET(req: Request) {
     const storeParam = new URL(req.url).searchParams.get("store");
     const store = storeParam ? await getStoreBySlugOrId(storeParam) : (await requireStoreAccess(["owner"])).store;
     if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
+    if (storeParam) assertStoreAllowsCustomerAccess(store);
     const items = await db.query.menuItems.findMany({
       where: eq(menuItems.storeId, store.id), with: { category: true }, orderBy: [desc(menuItems.createdAt)], limit: MAX_MENU_ITEMS,
     });
@@ -37,6 +39,7 @@ export async function POST(req: Request) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     let body: Record<string, unknown>;
     let image: FormDataEntryValue | null = null;
     if (req.headers.get("content-type")?.toLowerCase().startsWith("multipart/form-data")) {

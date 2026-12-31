@@ -110,6 +110,9 @@ function fixture({ role = "owner", tableCount = 8 } = {}) {
   dependencies["@/lib/auth"] = loadTs("lib/auth.ts", {
     ...dependencies, "server-only": {}, "@/lib/permissions": loadTs("lib/permissions.ts"),
   });
+  dependencies["@/lib/store-governance"] = loadTs("lib/store-governance.ts", {
+    "@/lib/access-error": dependencies["@/lib/access-error"],
+  });
   dependencies["@/lib/request-origin"] = loadTs("lib/request-origin.ts", { ...dependencies, "server-only": {} }, { URL });
   dependencies["@/lib/image-upload"] = loadTs("lib/image-upload.ts");
   dependencies["@/lib/request-body"] = loadTs("lib/request-body.ts", { ...dependencies, "server-only": {} }, { Request, Response, FormData });

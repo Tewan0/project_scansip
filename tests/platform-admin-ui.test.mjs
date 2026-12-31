@@ -1,0 +1,645 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { fixture } from "./helpers.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
+const read = (rel) => fs.readFileSync(path.join(root, rel), "utf8");
+
+const nodes = (tree) =>
+  Array.isArray(tree)
+    ? tree.flatMap(nodes)
+    : tree?.props
+      ? [tree, ...nodes(tree.props.children)]
+      : [];
+
+const text = (tree) =>
+  typeof tree === "string" || typeof tree === "number"
+    ? String(tree)
+    : Array.isArray(tree)
+      ? tree.map(text).join("")
+      : tree?.props
+        ? text(tree.props.children)
+        : "";
+
+const ui = (names) => Object.fromEntries(names.map((n) => [n, n]));
+
+function renderDashboardShell(props) {
+  const mockLink = ({ href, children, ...p }) => React.createElement("a", { href, ...p }, children);
+  const env = fixture("owner", {
+    "next/link": { default: mockLink },
+    "next/navigation": {
+      usePathname: () => "/dashboard",
+      useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
+    },
+    "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+  });
+  const DashShell = env.load("components/dashboard-shell.tsx").default;
+  const { TooltipProvider } = env.load("components/ui/tooltip.tsx");
+  return renderToStaticMarkup(
+    React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(
+        DashShell,
+        {
+          initialUser: { name: "เจ้าของร้าน", email: "owner@example.test" },
+          ...props,
+        },
+        React.createElement("div", null, React.createElement("h1", null, "ภาพรวมร้านค้า"))
+      )
+    )
+  );
+}
+
+test("DashboardShell renders status banners for pending_review, suspended, rejected, none for active, and /admin link only for platform admins", () => {
+  // 1. pending_review -> amber role="status" banner, no /admin link
+  const pendingHtml = renderDashboardShell({
+    initialStore: { name: "Pending Cafe", logoUrl: null, status: "pending_review" },
+    isPlatformAdmin: false,
+  });
+  assert.match(pendingHtml, /role="status"/);
+  assert.match(pendingHtml, /ร้านค้าอยู่ระหว่างรอการตรวจสอบจากผู้ดูแลระบบ/);
+  assert.doesNotMatch(pendingHtml, /href="\/admin"/);
+  assert.doesNotMatch(pendingHtml, /ผู้ดูแลแพลตฟอร์ม/);
+  assert.equal([...pendingHtml.matchAll(/<main\b[^>]*>/g)].length, 1);
+  assert.equal([...pendingHtml.matchAll(/<h1\b/g)].length, 1);
+
+  // 2. suspended with reason -> destructive role="alert" banner with reason
+  const suspendedHtml = renderDashboardShell({
+    initialStore: {
+      name: "Suspended Cafe",
+      logoUrl: null,
+      status: "suspended",
+      statusReason: "ค้างชำระค่าบริการรอบเดือนนี้",
+    },
+  });
+  assert.match(suspendedHtml, /role="alert"/);
+  assert.match(suspendedHtml, /ร้านค้าถูกระงับการใช้งานชั่วคราว/);
+  assert.match(suspendedHtml, /ค้างชำระค่าบริการรอบเดือนนี้/);
+  assert.match(suspendedHtml, /การแก้ไขข้อมูลและรับออเดอร์ถูกปิดชั่วคราว/);
+
+  // 3. rejected with reason -> destructive role="alert" banner with reason and slug release note
+  const rejectedHtml = renderDashboardShell({
+    initialStore: {
+      name: "Rejected Cafe",
+      logoUrl: null,
+      status: "rejected",
+      statusReason: "ข้อมูลติดต่อร้านไม่ครบถ้วน",
+    },
+  });
+  assert.match(rejectedHtml, /role="alert"/);
+  assert.match(rejectedHtml, /คำขอเปิดร้านยังไม่ผ่านการอนุมัติ/);
+  assert.match(rejectedHtml, /ข้อมูลติดต่อร้านไม่ครบถ้วน/);
+  assert.match(rejectedHtml, /ลิงก์ร้านเดิมถูกคืนกลับสู่ระบบแล้ว/);
+
+  // 4. active -> NO status banner
+  const activeHtml = renderDashboardShell({
+    initialStore: { name: "Active Cafe", logoUrl: null, status: "active" },
+    isPlatformAdmin: false,
+  });
+  assert.doesNotMatch(activeHtml, /role="status"/);
+  assert.doesNotMatch(activeHtml, /role="alert"/);
+  assert.doesNotMatch(activeHtml, /ร้านค้าอยู่ระหว่างรอการตรวจสอบ/);
+  assert.doesNotMatch(activeHtml, /ร้านค้าถูกระงับการใช้งานชั่วคราว/);
+  assert.doesNotMatch(activeHtml, /คำขอเปิดร้านยังไม่ผ่านการอนุมัติ/);
+
+  // 5. isPlatformAdmin={true} -> renders /admin sidebar link
+  const adminHtml = renderDashboardShell({
+    initialStore: { name: "Owner Admin Cafe", logoUrl: null, status: "active" },
+    isPlatformAdmin: true,
+  });
+  assert.match(adminHtml, /href="\/admin"/);
+  assert.match(adminHtml, /ผู้ดูแลแพลตฟอร์ม/);
+});
+
+test("TurnstileWidget renders null immediately when NEXT_PUBLIC_TURNSTILE_SITE_KEY is unset or blank", () => {
+  for (const env of [{}, { NEXT_PUBLIC_TURNSTILE_SITE_KEY: "   " }]) {
+    const f = fixture("anonymous", {}, { process: { env } });
+    const { TurnstileWidget } = f.load("components/turnstile-widget.tsx");
+    const direct = TurnstileWidget({ onToken() {}, onExpire() {} });
+    assert.equal(direct, null);
+    const html = renderToStaticMarkup(React.createElement(TurnstileWidget, { onToken() {}, onExpire() {} }));
+    assert.equal(html, "");
+  }
+});
+
+const SAMPLE_STORES = [
+  {
+    id: "11111111-1111-4111-8111-111111111111",
+    name: "Pending Roasters",
+    slug: "pending-roasters",
+    logoUrl: null,
+    openingTime: "08:00",
+    closingTime: "18:00",
+    currency: "THB",
+    status: "pending_review",
+    plan: "free",
+    maxTables: 15,
+    dailyAiLimit: 100,
+    contactPhone: "081-111-1111",
+    statusReason: null,
+    reviewedBy: null,
+    reviewedAt: null,
+    subscriptionEndsAt: null,
+    createdAt: "2026-06-04T09:00:00Z",
+    updatedAt: "2026-06-04T09:00:00Z",
+    ownerEmail: "pending@example.com",
+    tableCount: 4,
+    menuCount: 12,
+    orderCount: 0,
+  },
+  {
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "Active Drip Bar",
+    slug: "active-drip",
+    logoUrl: null,
+    openingTime: "07:30",
+    closingTime: "19:00",
+    currency: "THB",
+    status: "active",
+    plan: "starter",
+    maxTables: 25,
+    dailyAiLimit: 200,
+    contactPhone: "LINE @activedrip",
+    statusReason: null,
+    reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    reviewedAt: "2026-06-02T10:00:00Z",
+    subscriptionEndsAt: "2026-12-31T16:59:59Z",
+    createdAt: "2026-06-01T08:00:00Z",
+    updatedAt: "2026-06-02T10:00:00Z",
+    ownerEmail: "active@example.com",
+    tableCount: 10,
+    menuCount: 28,
+    orderCount: 145,
+  },
+  {
+    id: "33333333-3333-4333-8333-333333333333",
+    name: "Suspended Tea House",
+    slug: "suspended-tea",
+    logoUrl: null,
+    openingTime: "09:00",
+    closingTime: "20:00",
+    currency: "THB",
+    status: "suspended",
+    plan: "free",
+    maxTables: 15,
+    dailyAiLimit: 0,
+    contactPhone: null,
+    statusReason: "ค้างชำระค่าแพ็กเกจ",
+    reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    reviewedAt: "2026-06-03T10:00:00Z",
+    subscriptionEndsAt: null,
+    createdAt: "2026-05-20T08:00:00Z",
+    updatedAt: "2026-06-03T10:00:00Z",
+    ownerEmail: "tea@example.com",
+    tableCount: 6,
+    menuCount: 9,
+    orderCount: 22,
+  },
+  {
+    id: "44444444-4444-4444-8444-444444444444",
+    name: "Rejected Shop",
+    slug: "rejected-44444444-old-slug",
+    logoUrl: null,
+    openingTime: "08:00",
+    closingTime: "18:00",
+    currency: "THB",
+    status: "rejected",
+    plan: "free",
+    maxTables: 15,
+    dailyAiLimit: 100,
+    contactPhone: null,
+    statusReason: "ไม่พบข้อมูลร้านจริง",
+    reviewedBy: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    reviewedAt: "2026-05-25T10:00:00Z",
+    subscriptionEndsAt: null,
+    createdAt: "2026-05-24T08:00:00Z",
+    updatedAt: "2026-05-25T10:00:00Z",
+    ownerEmail: "reject@example.com",
+    tableCount: 0,
+    menuCount: 0,
+    orderCount: 0,
+  },
+];
+
+const SAMPLE_COUNTS = { all: 4, pending_review: 1, active: 1, suspended: 1, rejected: 1 };
+
+const SAMPLE_LOGS = [
+  {
+    id: "log-1",
+    actorUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorEmail: "admin@scansip.app",
+    action: "admin.approve",
+    targetStoreId: SAMPLE_STORES[1].id,
+    targetStoreName: "Active Drip Bar",
+    targetStoreSlug: "active-drip",
+    detail: JSON.stringify({ previousStatus: "pending_review", nextStatus: "active" }),
+    createdAt: "2026-06-02T10:00:00Z",
+  },
+  {
+    id: "log-2",
+    actorUserId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    actorEmail: "admin@scansip.app",
+    action: "admin.update_quota",
+    targetStoreId: SAMPLE_STORES[1].id,
+    targetStoreName: "Active Drip Bar",
+    targetStoreSlug: "active-drip",
+    detail: JSON.stringify({
+      previousPlan: "free",
+      plan: "starter",
+      maxTables: 25,
+      dailyAiLimit: 200,
+    }),
+    createdAt: "2026-06-02T10:05:00Z",
+  },
+];
+
+test("AdminConsole SSR renders valid WCAG landmarks and optional ownStoreHome quick link", () => {
+  const mockLink = ({ href, children, ...p }) => React.createElement("a", { href, ...p }, children);
+  const env = fixture("owner", {
+    "next/link": { default: mockLink },
+    "next/navigation": { usePathname: () => "/admin", useRouter: () => ({ push() {}, refresh() {} }) },
+    "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+  });
+  const { AdminConsole } = env.load("components/admin-console.tsx");
+
+  const withHomeHtml = renderToStaticMarkup(
+    React.createElement(AdminConsole, {
+      adminEmail: "admin@scansip.app",
+      adminRole: "super_admin",
+      ownStoreHome: "/dashboard",
+      initialStores: SAMPLE_STORES,
+      initialCounts: SAMPLE_COUNTS,
+    })
+  );
+  assert.equal([...withHomeHtml.matchAll(/<main\b[^>]*id="main-content"/g)].length, 1);
+  assert.equal([...withHomeHtml.matchAll(/<h1\b/g)].length, 1);
+  assert.match(withHomeHtml, /href="\/dashboard"/);
+  assert.match(withHomeHtml, /ไปหน้าร้านของฉัน/);
+  assert.match(withHomeHtml, /Pending Roasters/);
+  assert.match(withHomeHtml, /Active Drip Bar/);
+
+  const noHomeHtml = renderToStaticMarkup(
+    React.createElement(AdminConsole, {
+      adminEmail: "ops@scansip.app",
+      adminRole: "ops_reviewer",
+      ownStoreHome: null,
+      initialStores: SAMPLE_STORES,
+      initialCounts: SAMPLE_COUNTS,
+    })
+  );
+  assert.doesNotMatch(noHomeHtml, /ไปหน้าร้านของฉัน/);
+  assert.match(noHomeHtml, /ผู้ตรวจสอบร้านค้า/);
+});
+
+test("AdminConsole supports KPI summary, store actions (approve/reject/suspend/reactivate/quota), and audit log tab", async () => {
+  const slots = [];
+  const effects = [];
+  const patches = [];
+  const fetchedUrls = [];
+  let cursor = 0;
+
+  const react = {
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (value) => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
+    },
+    useRef(value) {
+      return react.useState(() => ({ current: value }))[0];
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || !deps || deps.some((dep, n) => dep !== old.deps[n])) {
+        old?.cleanup?.();
+        slots[i] = { deps };
+        effects.push(() => {
+          slots[i].cleanup = fn();
+        });
+      }
+    },
+  };
+
+  const f = fixture(
+    "owner",
+    {
+      react,
+      "next/link": { default: "Link" },
+      "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+      "@/components/theme-toggle": ui(["ThemeToggle"]),
+      "@/components/logout-button": ui(["LogoutButton"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardDescription", "CardContent"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogHeader", "DialogTitle", "DialogDescription", "DialogFooter"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/ui/label": ui(["Label"]),
+      "@/components/ui/skeleton": ui(["Skeleton"]),
+    },
+    {
+      fetch: async (url, options = {}) => {
+        fetchedUrls.push({ url, method: options.method || "GET" });
+        if (options.method === "PATCH") {
+          patches.push({ url, body: JSON.parse(options.body) });
+          return Response.json({ success: true, data: { id: "updated" } });
+        }
+        if (url.startsWith("/api/admin/audit-logs")) {
+          return Response.json({ success: true, data: SAMPLE_LOGS });
+        }
+        if (url.startsWith("/api/admin/stores")) {
+          return Response.json({ success: true, data: SAMPLE_STORES, counts: SAMPLE_COUNTS });
+        }
+        throw new Error("Unexpected fetch: " + url);
+      },
+    }
+  );
+
+  const { AdminConsole } = f.load("components/admin-console.tsx");
+  const render = () => {
+    cursor = 0;
+    return AdminConsole({
+      adminEmail: "admin@scansip.app",
+      adminRole: "super_admin",
+      ownStoreHome: "/dashboard",
+    });
+  };
+  const flush = async () => {
+    effects.splice(0).forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    return render();
+  };
+
+  try {
+    render();
+    let tree = await flush();
+    const content = text(tree);
+
+    // KPI Strip & Store details
+    for (const expected of [
+      "รอตรวจสอบ",
+      "เปิดใช้งาน",
+      "ถูกระงับชั่วคราว",
+      "ไม่ผ่านการอนุมัติ",
+      "ร้านทั้งหมด",
+      "Pending Roasters",
+      "/r/pending-roasters",
+      "pending@example.com",
+      "081-111-1111",
+      "4 / 15 โต๊ะ",
+      "12 เมนู",
+      "0 ออเดอร์",
+      "AI 100/วัน",
+      "Active Drip Bar",
+      "แพ็กเกจ Starter",
+      "10 / 25 โต๊ะ",
+      "145 ออเดอร์",
+      "Suspended Tea House",
+      "ค้างชำระค่าแพ็กเกจ",
+      "Rejected Shop",
+      "ไม่พบข้อมูลร้านจริง",
+    ]) {
+      assert.ok(content.includes(expected), `Expected AdminConsole to contain "${expected}"`);
+    }
+
+    // 1. Approve pending store
+    const approveBtn = nodes(tree).find((n) => n.type === "Button" && text(n).includes("อนุมัติเปิดร้าน"));
+    assert.ok(approveBtn);
+    await approveBtn.props.onClick();
+    tree = await flush();
+    assert.deepEqual(patches[0], {
+      url: `/api/admin/stores/${SAMPLE_STORES[0].id}`,
+      body: { action: "approve" },
+    });
+
+    // 2. Reject pending store via dialog with slug release warning & required reason
+    const rejectBtn = nodes(tree).find((n) => n.type === "Button" && text(n).includes("ปฏิเสธ & คืนลิงก์"));
+    assert.ok(rejectBtn);
+    rejectBtn.props.onClick();
+    tree = render();
+    assert.match(text(tree), /จะถูกคืนกลับสู่ระบบ/);
+    const reasonTextarea = nodes(tree).find((n) => n.props.id === "admin-action-reason");
+    assert.ok(reasonTextarea);
+    reasonTextarea.props.onChange({ target: { value: "ข้อมูลร้านยังไม่ครบถ้วน" } });
+    tree = render();
+    const dialogs = nodes(tree).filter((n) => n.type === "Dialog");
+    const reasonDialogNode = dialogs.find((d) => d.props.open === true);
+    assert.ok(reasonDialogNode);
+    await nodes(reasonDialogNode).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    tree = await flush();
+    assert.deepEqual(patches[1], {
+      url: `/api/admin/stores/${SAMPLE_STORES[0].id}`,
+      body: { action: "reject", reason: "ข้อมูลร้านยังไม่ครบถ้วน" },
+    });
+
+    // 3. Suspend active store via dialog
+    const suspendBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "ระงับชั่วคราว");
+    assert.ok(suspendBtn);
+    suspendBtn.props.onClick();
+    tree = render();
+    assert.match(text(tree), /หน้าสั่งอาหาร QR สำหรับลูกค้า และผู้ช่วย AI/);
+    nodes(tree).find((n) => n.props.id === "admin-action-reason").props.onChange({ target: { value: "ผิดเงื่อนไข" } });
+    tree = render();
+    const suspendDialogNode = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    await nodes(suspendDialogNode).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    tree = await flush();
+    assert.deepEqual(patches[2], {
+      url: `/api/admin/stores/${SAMPLE_STORES[1].id}`,
+      body: { action: "suspend", reason: "ผิดเงื่อนไข" },
+    });
+
+    // 4. Reactivate suspended store
+    const reactivateBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "เปิดใช้งานอีกครั้ง");
+    assert.ok(reactivateBtn);
+    await reactivateBtn.props.onClick();
+    tree = await flush();
+    assert.deepEqual(patches[3], {
+      url: `/api/admin/stores/${SAMPLE_STORES[2].id}`,
+      body: { action: "reactivate" },
+    });
+
+    // 5. Quota dialog: select Pro preset, set dailyAiLimit=0, set subscriptionEndsAt
+    const quotaBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "แพ็กเกจ / โควตา");
+    assert.ok(quotaBtn);
+    quotaBtn.props.onClick();
+    tree = render();
+    assert.match(text(tree), /ใส่ 0 เพื่อปิดผู้ช่วย AI ของร้านนี้/);
+    const proBtn = nodes(tree).find((n) => n.type === "Button" && text(n).includes("Pro") && text(n).includes("50 โต๊ะ"));
+    assert.ok(proBtn);
+    proBtn.props.onClick();
+    tree = render();
+    assert.equal(nodes(tree).find((n) => n.props.id === "admin-quota-max-tables").props.value, "50");
+    assert.equal(nodes(tree).find((n) => n.props.id === "admin-quota-ai-limit").props.value, "500");
+    nodes(tree).find((n) => n.props.id === "admin-quota-ai-limit").props.onChange({ target: { value: "0" } });
+    nodes(tree).find((n) => n.props.id === "admin-quota-sub-end").props.onChange({ target: { value: "2027-01-31" } });
+    tree = render();
+    const quotaDialogNode = nodes(tree).find((n) => n.type === "Dialog" && n.props.open === true);
+    await nodes(quotaDialogNode).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
+    tree = await flush();
+    assert.deepEqual(patches[4], {
+      url: `/api/admin/stores/${SAMPLE_STORES[0].id}`,
+      body: {
+        action: "update_quota",
+        plan: "pro",
+        maxTables: 50,
+        dailyAiLimit: 0,
+        subscriptionEndsAt: "2027-01-31T23:59:59+07:00",
+      },
+    });
+
+    // 6. Audit logs tab fetches /api/admin/audit-logs and renders Thai action + details
+    const auditTabBtn = nodes(tree).find((n) => n.type === "Button" && n.props.role === "tab" && text(n).includes("ประวัติการดำเนินการ"));
+    assert.ok(auditTabBtn);
+    auditTabBtn.props.onClick();
+    render();
+    tree = await flush();
+    assert.ok(fetchedUrls.some((entry) => entry.url === "/api/admin/audit-logs"));
+    const auditText = text(tree);
+    assert.match(auditText, /อนุมัติเปิดร้าน/);
+    assert.match(auditText, /ปรับแพ็กเกจ \/ โควตา/);
+    assert.match(auditText, /Active Drip Bar/);
+    assert.match(auditText, /admin@scansip\.app/);
+    assert.match(auditText, /โต๊ะสูงสุด 25/);
+  } finally {
+    slots.forEach((slot) => slot?.cleanup?.());
+  }
+});
+
+test("Customer table page displays server 403 Thai error cleanly when store is pending_review or suspended", async () => {
+  const slots = [];
+  const effects = [];
+  let cursor = 0;
+  const react = {
+    use: (value) => value,
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === "function" ? initial() : initial;
+      return [
+        slots[i],
+        (value) => {
+          slots[i] = typeof value === "function" ? value(slots[i]) : value;
+        },
+      ];
+    },
+    useRef(value) {
+      return react.useState(() => ({ current: value }))[0];
+    },
+    useCallback(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || deps.some((dep, idx) => dep !== old.deps[idx])) slots[i] = { fn, deps };
+      return slots[i].fn;
+    },
+    useEffect(fn, deps) {
+      const i = cursor++;
+      const old = slots[i];
+      if (!old || deps.some((dep, idx) => dep !== old.deps[idx])) {
+        old?.cleanup?.();
+        slots[i] = { deps };
+        effects.push(() => {
+          slots[i].cleanup = fn();
+        });
+      }
+    },
+    useSyncExternalStore: (_s, get) => get(),
+  };
+
+  const pendingMsg = "ร้านนี้กำลังอยู่ระหว่างการตรวจสอบจากทีมงาน ยังไม่เปิดให้ลูกค้าสั่งอาหาร";
+  const storage = new Map();
+  const browser = Object.assign(new EventTarget(), {
+    localStorage: {
+      getItem: (k) => storage.get(k) ?? null,
+      setItem: (k, v) => storage.set(k, v),
+      removeItem: (k) => storage.delete(k),
+    },
+  });
+
+  const f = fixture(
+    "anonymous",
+    {
+      react,
+      "next/dynamic": { default: () => "CustomerChatbot" },
+      "next/navigation": { useSearchParams: () => new URLSearchParams("token=qr-1") },
+      "@/components/customer-session-panel": ui(["CustomerSessionPanel"]),
+      "@/components/customer-chatbot": ui(["CustomerChatbot"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/card": ui(["Card", "CardHeader", "CardTitle", "CardContent", "CardFooter"]),
+      "@/components/ui/skeleton": ui(["Skeleton"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogDescription", "DialogTitle"]),
+    },
+    {
+      window: browser,
+      console: { ...console, error() {} },
+      fetch: async (url) => {
+        if (url.startsWith("/api/tables/validate")) {
+          return Response.json(
+            { success: false, valid: false, reason: "store_inactive", error: pendingMsg },
+            { status: 403 }
+          );
+        }
+        if (url.startsWith("/api/store") || url.startsWith("/api/categories") || url.startsWith("/api/menu")) {
+          return Response.json({ success: false, error: pendingMsg }, { status: 403 });
+        }
+        throw new Error("Unexpected fetch: " + url);
+      },
+    }
+  );
+
+  const Page = f.load("app/r/[storeSlug]/table/[tableNumber]/page.tsx").default;
+  const render = () => {
+    cursor = 0;
+    const rootEl = Page({ params: { storeSlug: "pending-cafe", tableNumber: "1" } });
+    return rootEl.type(rootEl.props);
+  };
+
+  try {
+    render();
+    effects.splice(0).forEach((fn) => fn());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const tree = render();
+    const rendered = text(tree);
+    assert.match(rendered, /ร้านยังไม่เปิดให้บริการสั่งอาหาร/);
+    assert.ok(rendered.includes(pendingMsg));
+    assert.doesNotMatch(rendered, /โหลดเมนูไม่สำเร็จ/);
+  } finally {
+    slots.forEach((slot) => slot?.cleanup?.());
+  }
+});
+
+test("Onboarding, Settings UI additions and docs/platform-admin-guide.md are in place", () => {
+  const onboarding = read("app/owner/onboarding/page.tsx");
+  assert.match(onboarding, /htmlFor="onboarding-contact-phone"/);
+  assert.match(onboarding, /id="onboarding-contact-phone"/);
+  assert.match(onboarding, /maxLength=\{40\}/);
+  assert.match(onboarding, /<TurnstileWidget/);
+  assert.match(onboarding, /หลังสร้างร้าน คุณสามารถเตรียมเมนูและตั้งค่าร้านได้ทันที/);
+
+  const settings = read("app/dashboard/settings/page.tsx");
+  assert.match(settings, /htmlFor="contact-phone"/);
+  assert.match(settings, /id="contact-phone"/);
+  assert.match(settings, /สถานะร้านและโควตาแพ็กเกจ/);
+
+  const guidePath = path.join(root, "docs/platform-admin-guide.md");
+  assert.equal(fs.existsSync(guidePath), true, "docs/platform-admin-guide.md must exist");
+  const guide = fs.readFileSync(guidePath, "utf8");
+  for (const token of [
+    "PLATFORM_ADMIN_EMAILS",
+    "platform_admins",
+    "STORE_SIGNUP_MODE",
+    "NEXT_PUBLIC_TURNSTILE_SITE_KEY",
+    "TURNSTILE_SECRET_KEY",
+    "ADMIN_NOTIFY_WEBHOOK_URL",
+  ]) {
+    assert.ok(guide.includes(token), `docs/platform-admin-guide.md should document ${token}`);
+  }
+});

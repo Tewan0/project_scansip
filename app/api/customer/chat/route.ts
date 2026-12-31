@@ -6,6 +6,13 @@ import { AccessError } from "@/lib/auth";
 import { withCustomerSession, customerError } from "@/lib/customer-session";
 import { answerMenuQuestion, CustomerAiError, validateMessages } from "@/lib/customer-ai";
 import { CHAT_BODY_BYTES, readLimitedJson } from "@/lib/request-body";
+import { effectiveDailyAiLimit } from "@/lib/store-governance";
+
+class AiDisabledError extends AccessError {
+  constructor() {
+    super("ร้านนี้ยังไม่ได้เปิดใช้งานผู้ช่วย AI", 403);
+  }
+}
 
 export const runtime = "nodejs";
 // Includes both database phases plus the bounded 20-second provider request.
@@ -35,13 +42,15 @@ export async function POST(req: Request) {
     const input = { storeSlug: body.storeSlug, tableNumber: body.tableNumber,
       sessionToken: req.headers.get("authorization")?.replace(/^Bearer /, "") };
     mark("session_and_menu");
-    const menu = await withCustomerSession(input, async (tx, table) => {
+    const menu = await withCustomerSession(input, async (tx, table, store) => {
+      const storeDailyLimit = effectiveDailyAiLimit(store, dailyStoreLimit());
+      if (storeDailyLimit === 0) throw new AiDisabledError();
       if (!process.env.GEMINI_AI_API_KEY?.trim()) throw new AccessError("ผู้ช่วย AI ยังไม่เปิดใช้งาน กรุณาเลือกเมนูหรือเรียกพนักงานได้ตามปกติ", 503);
       const now = new Date();
       // Lock order is store -> table -> counters. No external requests inside the transaction.
       const limits = [
         { id: `table:${table.id}`, windowKey: createHash("sha256").update(table.currentSessionToken!).digest("hex"), max: 40, cooldown: true },
-        { id: `store:${table.storeId}`, windowKey: now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), max: dailyStoreLimit(), cooldown: false },
+        { id: `store:${table.storeId}`, windowKey: now.toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" }), max: storeDailyLimit, cooldown: false },
       ];
       for (const limit of limits) {
         const [previous] = await tx.select().from(chatRateLimits).where(eq(chatRateLimits.id, limit.id)).for("update");
@@ -70,6 +79,12 @@ export async function POST(req: Request) {
     console.warn("[customer-chat]", { requestId, stage, elapsedMs: Date.now() - startedAt,
       status: error instanceof AccessError ? error.status : 500,
       code: error instanceof CustomerAiError ? error.code : "CHAT_REQUEST_FAILED" });
+    if (error instanceof AiDisabledError) {
+      return NextResponse.json(
+        { success: false, error: error.message },
+        { status: 403, headers: { "Cache-Control": "private, no-store", "X-Request-Id": requestId, "X-Chat-Request-Id": requestId } }
+      );
+    }
     const response = customerError(error, { requestId, route: "/api/customer/chat", method: req.method, startedAt });
     response.headers.set("X-Chat-Request-Id", requestId);
     return response;

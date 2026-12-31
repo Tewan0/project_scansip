@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/db";
-import { billPayments, orders, orderItems, tables } from "@/db/schema";
+import { billPayments, orders, orderItems, stores, tables } from "@/db/schema";
 import { and, eq, inArray, or } from "drizzle-orm";
 import { requireStoreAccess, apiError, AccessError } from "@/lib/auth";
 import { createRequestContext, logAuditEvent } from "@/lib/observability";
@@ -13,6 +13,7 @@ import { assertCustomerQr, customerError } from "@/lib/customer-session";
 import { customerQrProblem } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, ORDER_PATCH_BODY_BYTES } from "@/lib/request-body";
+import { assertStoreAllowsCustomerAccess, assertStoreAllowsOperations } from "@/lib/store-governance";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: Request, { params }: Params) {
@@ -33,6 +34,8 @@ export async function GET(req: Request, { params }: Params) {
           .for("share");
         const table = candidates.find((row) => customerQrProblem(row, token) === null) ?? candidates[0];
         assertCustomerQr(table, token);
+        const tableStore = await tx.query.stores.findFirst({ where: eq(stores.id, table.storeId) });
+        if (tableStore) assertStoreAllowsCustomerAccess(tableStore);
         const current = await tx.query.orders.findFirst({
           where: and(eq(orders.id, id), eq(orders.storeId, table.storeId), eq(orders.tableNumber, table.tableNumber)),
           with: { items: true },
@@ -69,6 +72,7 @@ export async function PATCH(req: Request, { params }: Params) {
   try {
     assertSameOrigin(req);
     const { store, role, user } = await requireStoreAccess();
+    assertStoreAllowsOperations(store);
     const { id } = await params;
     const body = await readLimitedJson(req, ORDER_PATCH_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);

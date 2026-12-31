@@ -15,7 +15,15 @@ import {
   LogOut,
   Armchair,
   ChefHat,
+  ShieldCheck,
+  Clock,
+  AlertTriangle,
 } from "lucide-react";
+import {
+  effectiveStoreStatus,
+  type StorePlan,
+  type StoreStatus,
+} from "@/lib/store-governance";
 
 import {
   Sidebar,
@@ -52,14 +60,24 @@ const navItems = [
 
 export interface DashboardShellProps {
   children: React.ReactNode;
-  initialStore?: { name: string; logoUrl: string | null };
+  initialStore?: {
+    name: string;
+    logoUrl: string | null;
+    status?: StoreStatus;
+    statusReason?: string | null;
+    plan?: StorePlan;
+    maxTables?: number;
+    dailyAiLimit?: number;
+  };
   initialUser?: { name: string; email: string; avatarUrl?: string };
+  isPlatformAdmin?: boolean;
 }
 
 export default function DashboardLayout({
   children,
   initialStore,
   initialUser,
+  isPlatformAdmin = false,
 }: DashboardShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -95,6 +113,8 @@ export default function DashboardLayout({
   const [fetchedStore, setFetchedStore] = useState<{
     name: string;
     logoUrl: string | null;
+    status?: StoreStatus;
+    statusReason?: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -114,6 +134,8 @@ export default function DashboardLayout({
           setFetchedStore({
             name: json.data.name,
             logoUrl: json.data.logoUrl || null,
+            status: json.data.status,
+            statusReason: json.data.statusReason ?? null,
           });
         } else if (json.success && !json.data) {
           router.push("/onboarding");
@@ -131,6 +153,11 @@ export default function DashboardLayout({
   const currentUser = initialUser ?? fetchedUser;
   const storeName = initialStore?.name ?? fetchedStore?.name ?? "แดชบอร์ดเจ้าของร้าน";
   const storeLogoUrl = initialStore ? initialStore.logoUrl : fetchedStore?.logoUrl ?? null;
+  const storeStatus: StoreStatus = effectiveStoreStatus({
+    status: initialStore?.status ?? fetchedStore?.status,
+  });
+  const storeStatusReason =
+    (initialStore ? initialStore.statusReason : fetchedStore?.statusReason)?.trim() || null;
 
   const currentItem = navItems.find((item) => {
     if (item.href === "/dashboard") {
@@ -211,6 +238,28 @@ export default function DashboardLayout({
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
+
+          {isPlatformAdmin && (
+            <SidebarGroup>
+              <SidebarGroupLabel className="text-xs font-semibold text-muted-foreground">
+                แพลตฟอร์ม
+              </SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton
+                      render={<Link href="/admin" />}
+                      tooltip="ผู้ดูแลแพลตฟอร์ม"
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <ShieldCheck aria-hidden="true" />
+                      <span>ผู้ดูแลแพลตฟอร์ม</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          )}
         </SidebarContent>
 
         <SidebarFooter className="border-t border-border p-2">
@@ -270,6 +319,46 @@ export default function DashboardLayout({
           </p>
           <ThemeToggle />
         </header>
+
+        {storeStatus === "pending_review" && (
+          <div
+            role="status"
+            className="flex items-start gap-2.5 border-b border-amber-300/70 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+          >
+            <Clock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              ร้านค้าอยู่ระหว่างรอการตรวจสอบจากผู้ดูแลระบบ — คุณสามารถเพิ่มเมนู ตั้งค่าร้าน และจัดผังโต๊ะล่วงหน้าได้ แต่หน้าสั่งอาหาร QR สำหรับลูกค้าและผู้ช่วย AI จะเปิดใช้งานทันทีหลังได้รับการอนุมัติ
+            </p>
+          </div>
+        )}
+
+        {storeStatus === "suspended" && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed text-destructive sm:text-sm"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              <strong className="font-semibold">ร้านค้าถูกระงับการใช้งานชั่วคราว</strong>
+              {storeStatusReason ? ` — เหตุผล: ${storeStatusReason}` : ""}
+              {" — การแก้ไขข้อมูลและรับออเดอร์ถูกปิดชั่วคราว กรุณาติดต่อผู้ดูแลระบบ"}
+            </p>
+          </div>
+        )}
+
+        {storeStatus === "rejected" && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed text-destructive sm:text-sm"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              <strong className="font-semibold">คำขอเปิดร้านยังไม่ผ่านการอนุมัติ</strong>
+              {storeStatusReason ? ` — เหตุผล: ${storeStatusReason}` : ""}
+              {" — ลิงก์ร้านเดิมถูกคืนกลับสู่ระบบแล้ว กรุณาติดต่อผู้ดูแลระบบ"}
+            </p>
+          </div>
+        )}
 
         <div className="flex-1 overflow-y-auto [--shell-header:3.5rem]">
           {children}

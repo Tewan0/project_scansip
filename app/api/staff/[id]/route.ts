@@ -7,6 +7,7 @@ import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, STAFF_BODY_BYTES } from "@/lib/request-body";
+import { assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 type Params = { params: Promise<{ id: string }> };
 
 export async function DELETE(req: Request, { params }: Params) {
@@ -14,6 +15,7 @@ export async function DELETE(req: Request, { params }: Params) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     const { id } = await params;
     const [deleted] = await db.delete(staff).where(and(
       eq(staff.id, id), eq(staff.storeId, store.id), ne(staff.role, "owner"),
@@ -29,6 +31,7 @@ export async function PATCH(req: Request, { params }: Params) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     const { id } = await params;
     const body = await readLimitedJson(req, STAFF_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);

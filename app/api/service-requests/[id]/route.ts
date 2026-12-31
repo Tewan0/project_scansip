@@ -7,12 +7,14 @@ import { createRequestContext } from "@/lib/observability";
 import { PRIVATE_HEADERS, UUID_RE } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, SERVICE_REQUEST_BODY_BYTES } from "@/lib/request-body";
+import { assertStoreAllowsOperations } from "@/lib/store-governance";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const ctx = createRequestContext(req, "/api/service-requests/[id]");
   try {
     assertSameOrigin(req);
     const { store } = await requireStoreAccess(["owner", "cashier"]);
+    assertStoreAllowsOperations(store);
     const { id } = await params;
     const body = await readLimitedJson(req, SERVICE_REQUEST_BODY_BYTES);
     if (!UUID_RE.test(id) || body?.status !== "resolved") throw new AccessError("ข้อมูลคำขอไม่ถูกต้อง", 400);

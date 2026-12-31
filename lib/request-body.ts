@@ -17,6 +17,7 @@ export const TABLE_BODY_BYTES = 8 * 1024;
 export const ORDER_PATCH_BODY_BYTES = 8 * 1024;
 export const PAYMENT_BODY_BYTES = 512 * 1024;
 export const INVITATION_BODY_BYTES = 4 * 1024;
+export const ADMIN_BODY_BYTES = 16_384;
 
 export function checkBodyHeaders(req: Request, contentType: string, maxBytes: number) {
   if (req.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== contentType) {

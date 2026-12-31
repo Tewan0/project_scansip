@@ -10,6 +10,7 @@ import { PRIVATE_HEADERS } from "@/lib/http";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { readLimitedJson, MENU_BODY_BYTES } from "@/lib/request-body";
 import { deleteMenuItemForStore, patchMenuItemForStore } from "@/lib/services/menu";
+import { assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -34,6 +35,7 @@ export async function PATCH(req: Request, { params }: Params) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     const { id } = await params;
     const body = await readLimitedJson(req, MENU_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -52,6 +54,7 @@ export async function DELETE(req: Request, { params }: Params) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     await deleteMenuItemForStore(store.id, user.id, (await params).id);
     revalidatePath("/dashboard/menu");
     return NextResponse.json({ success: true }, { headers: PRIVATE_HEADERS });

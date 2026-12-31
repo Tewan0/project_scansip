@@ -10,6 +10,7 @@ import { WriteRateLimitError, writeErrorResponse } from "@/lib/write-rate-limit"
 import { deleteStorageFile, extractStoragePath } from "@/utils/supabase/storage";
 import { uploadStorageFile, type StorageBucket } from "@/utils/supabase/storage-io";
 import { assertSameOrigin } from "@/lib/request-origin";
+import { assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 
 export async function POST(req: Request) {
   const ctx = createRequestContext(req, "/api/upload");
@@ -18,6 +19,7 @@ export async function POST(req: Request) {
     const user = await requireUser();
     const access = await getAccessForUser(user);
     if (access && access.role !== "owner") throw new AccessError("คุณไม่มีสิทธิ์อัปโหลดรูปภาพ");
+    if (access) assertStoreAllowsOwnerDashboardWrite(access.store);
     checkBodyHeaders(req, "multipart/form-data", UPLOAD_BODY_BYTES);
     // Reserve before reading multipart data; malformed/failed attempts also count.
     // Commit before contacting Storage so parallel uploads cannot overshoot.
@@ -51,6 +53,7 @@ export async function DELETE(req: Request) {
     const user = await requireUser();
     const access = await getAccessForUser(user);
     if (access && access.role !== "owner") throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพ");
+    if (access) assertStoreAllowsOwnerDashboardWrite(access.store);
     const body = await readLimitedJson(req, UPLOAD_DELETE_BODY_BYTES);
     if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.url !== "string") {
       throw new AccessError("ข้อมูลที่ส่งไม่ถูกต้อง", 400);

@@ -5,7 +5,8 @@ import { eq, and } from "drizzle-orm";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, customerQrExpiresAt, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
-import { safeErrorMeta } from "@/lib/auth";
+import { AccessError, safeErrorMeta } from "@/lib/auth";
+import { assertStoreAllowsCustomerAccess, effectiveStoreStatus } from "@/lib/store-governance";
 import { createRequestContext, logStructured } from "@/lib/observability";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -22,6 +23,17 @@ export async function GET(req: Request) {
     }
     const store = await getStoreBySlugOrId(storeSlug);
     if (!store) return NextResponse.json({ success: false, valid: false, error: "ไม่พบร้านค้า" }, { status: 404, headers });
+    if (effectiveStoreStatus(store) !== "active") {
+      try {
+        assertStoreAllowsCustomerAccess(store);
+      } catch (err) {
+        const message = err instanceof AccessError ? err.message : "ร้านนี้ยังไม่เปิดให้บริการ";
+        return NextResponse.json(
+          { success: false, valid: false, reason: "store_inactive", error: message },
+          { status: 403, headers }
+        );
+      }
+    }
     const [table] = await db.select().from(tables)
       .where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber))).limit(1);
     const problem = customerQrProblem(table, token);

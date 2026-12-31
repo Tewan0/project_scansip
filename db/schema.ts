@@ -42,6 +42,24 @@ export const tableStatusEnum = pgEnum("table_status", [
   "reserved",
 ]);
 
+export const storeStatusEnum = pgEnum("store_status", [
+  "pending_review",
+  "active",
+  "suspended",
+  "rejected",
+]);
+
+export const storePlanEnum = pgEnum("store_plan", [
+  "free",
+  "starter",
+  "pro",
+]);
+
+export const platformAdminRoleEnum = pgEnum("platform_admin_role", [
+  "super_admin",
+  "ops_reviewer",
+]);
+
 // 1. Stores (ร้านค้า)
 export const stores = pgTable("stores", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -53,10 +71,22 @@ export const stores = pgTable("stores", {
   openingTime: text("opening_time").default("08:00"),
   closingTime: text("closing_time").default("18:00"),
   currency: text("currency").default("THB"),
+  status: storeStatusEnum("status").default("active").notNull(),
+  plan: storePlanEnum("plan").default("free").notNull(),
+  maxTables: integer("max_tables").default(15).notNull(),
+  dailyAiLimit: integer("daily_ai_limit").default(100).notNull(),
+  contactPhone: text("contact_phone"),
+  statusReason: text("status_reason"),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  subscriptionEndsAt: timestamp("subscription_ends_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   uniqueIndex("stores_owner_id_unique").on(table.ownerId),
+  index("stores_status_created_at_idx").on(table.status, table.createdAt),
+  check("stores_max_tables_check", sql`${table.maxTables} >= 1 and ${table.maxTables} <= 50`),
+  check("stores_daily_ai_limit_check", sql`${table.dailyAiLimit} >= 0 and ${table.dailyAiLimit} <= 100000`),
 ]).enableRLS();
 
 // 2. Categories (หมวดหมู่อาหาร/เครื่องดื่ม)
@@ -236,6 +266,29 @@ export const staff = pgTable("staff", {
   uniqueIndex("staff_store_email_unique").on(table.storeId, sql`lower(trim(${table.email}))`),
 ]).enableRLS();
 
+// 8. Platform Admins (ผู้ดูแลระบบแพลตฟอร์ม)
+export const platformAdmins = pgTable("platform_admins", {
+  userId: uuid("user_id").primaryKey(),
+  email: text("email").notNull(),
+  role: platformAdminRoleEnum("role").default("super_admin").notNull(),
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}).enableRLS();
+
+// 9. Platform Audit Logs (บันทึกการดำเนินการของผู้ดูแลระบบ)
+export const platformAuditLogs = pgTable("platform_audit_logs", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  actorUserId: uuid("actor_user_id").notNull(),
+  actorEmail: text("actor_email").notNull(),
+  action: text("action").notNull(),
+  targetStoreId: uuid("target_store_id").references(() => stores.id, { onDelete: "set null" }),
+  detail: text("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("platform_audit_logs_created_at_idx").on(table.createdAt),
+  index("platform_audit_logs_store_idx").on(table.targetStoreId),
+]).enableRLS();
+
 // --- Relations ---
 
 export const storesRelations = relations(stores, ({ many }) => ({
@@ -246,6 +299,7 @@ export const storesRelations = relations(stores, ({ many }) => ({
   staff: many(staff),
   billPayments: many(billPayments),
   serviceRequests: many(serviceRequests),
+  platformAuditLogs: many(platformAuditLogs),
 }));
 
 export const categoriesRelations = relations(categories, ({ one, many }) => ({
@@ -326,6 +380,13 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
 export const staffRelations = relations(staff, ({ one }) => ({
   store: one(stores, {
     fields: [staff.storeId],
+    references: [stores.id],
+  }),
+}));
+
+export const platformAuditLogsRelations = relations(platformAuditLogs, ({ one }) => ({
+  targetStore: one(stores, {
+    fields: [platformAuditLogs.targetStoreId],
     references: [stores.id],
   }),
 }));

@@ -13,6 +13,7 @@ import { consumeWriteQuota, ORDER_LIMITS, writeErrorResponse } from "@/lib/write
 import { MAX_PAYMENT_CENTS } from "@/lib/payments";
 import { bahtToCents } from "@/lib/money";
 import { PRIVATE_HEADERS, UUID_V4_RE, UUID_RE } from "@/lib/http";
+import { assertStoreAllowsCustomerAccess } from "@/lib/store-governance";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 export async function GET(req: Request) {
@@ -65,6 +66,7 @@ export async function POST(req: Request) {
       ? await getStoreBySlugOrId(body.storeSlug)
       : await getStoreById(body.storeId);
     if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
+    assertStoreAllowsCustomerAccess(store);
     const data = await db.transaction(async (tx) => {
       // Share-lock the store so concurrent tables do not block each other, while still
       // serializing with sync_tables (which locks stores FOR UPDATE).

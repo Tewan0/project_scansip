@@ -7,6 +7,7 @@ import { AccessError, apiError } from "@/lib/auth";
 import type { ApiLogContext } from "@/lib/observability";
 import { getStoreById, getStoreBySlugOrId } from "@/utils/store";
 import { customerQrProblem, QR_PROBLEM_MESSAGES } from "@/lib/customer-qr";
+import { assertStoreAllowsCustomerAccess } from "@/lib/store-governance";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 export function assertCustomerQr(table: typeof tables.$inferSelect | undefined, token: unknown): asserts table is typeof tables.$inferSelect {
@@ -40,6 +41,7 @@ async function withStoreSession<T>(input: SessionFields & { identifier: unknown 
   }
   const store = await findStore(identifier);
   if (!store) throw new AccessError("ไม่พบร้านค้า", 404);
+  assertStoreAllowsCustomerAccess(store);
   return db.transaction(async (tx) => {
     // Share-lock the store to serialize with sync_tables while letting concurrent tables proceed.
     if (write) await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("share");

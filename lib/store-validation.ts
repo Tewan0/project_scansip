@@ -1,12 +1,20 @@
 import "server-only";
 import { AccessError } from "@/lib/access-error";
 import { UUID_RE } from "@/lib/http";
-import { formatStoreSlug } from "@/lib/slug";
+import { formatStoreSlug, isReservedStoreSlug } from "@/lib/slug";
 
 export function validateStoreSettings(input: unknown) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new AccessError("ข้อมูลตั้งค่าร้านไม่ถูกต้อง", 400);
   const body = input as Record<string, unknown>;
-  const values: { name?: string; slug?: string; promptPayNumber?: string | null; openingTime?: string; closingTime?: string; currency?: string } = {};
+  const values: {
+    name?: string;
+    slug?: string;
+    promptPayNumber?: string | null;
+    contactPhone?: string | null;
+    openingTime?: string;
+    closingTime?: string;
+    currency?: string;
+  } = {};
   if (body.name !== undefined) {
     if (typeof body.name !== "string" || !body.name.trim() || body.name.trim().length > 100) throw new AccessError("กรุณาระบุชื่อร้าน 1–100 ตัวอักษร", 400);
     values.name = body.name.trim();
@@ -18,6 +26,9 @@ export function validateStoreSettings(input: unknown) {
     // Reserve the internal store ID namespace, including normalized uppercase input.
     if (UUID_RE.test(slug)) {
       throw new AccessError("URL ร้านไม่สามารถใช้รูปแบบรหัส UUID ได้ กรุณาใช้ชื่อร้านหรือคำอื่น", 400);
+    }
+    if (isReservedStoreSlug(slug)) {
+      throw new AccessError("ชื่อลิงก์นี้ถูกสงวนไว้สำหรับระบบ กรุณาเลือกชื่ออื่น", 400);
     }
     values.slug = slug;
   }
@@ -36,6 +47,20 @@ export function validateStoreSettings(input: unknown) {
       values.promptPayNumber = number || null;
     }
   }
+  if (body.contactPhone !== undefined) {
+    if (body.contactPhone === null || body.contactPhone === "") {
+      values.contactPhone = null;
+    } else {
+      if (typeof body.contactPhone !== "string" || body.contactPhone.length > 100) {
+        throw new AccessError("เบอร์ติดต่อร้านไม่ถูกต้อง", 400);
+      }
+      const trimmed = body.contactPhone.trim();
+      if (trimmed.length > 40) {
+        throw new AccessError("เบอร์ติดต่อร้านต้องยาวไม่เกิน 40 ตัวอักษร", 400);
+      }
+      values.contactPhone = trimmed || null;
+    }
+  }
   if (body.currency !== undefined) {
     if (body.currency !== "THB") throw new AccessError("ระบบรองรับสกุลเงินบาท (THB) เท่านั้น", 400);
     values.currency = "THB";
@@ -50,6 +75,7 @@ export function validateStoreOnboarding(input: unknown) {
   const fields = validateStoreSettings({
     name: body.name ?? "",
     promptPayNumber: body.promptpayNumber,
+    contactPhone: body.contactPhone,
     openingTime: body.openingTime === undefined ? "08:00" : body.openingTime,
     closingTime: body.closingTime === undefined ? "18:00" : body.closingTime,
   });
@@ -64,6 +90,7 @@ export function validateStoreOnboarding(input: unknown) {
     name,
     slug,
     promptPayNumber: fields.promptPayNumber ?? null,
+    contactPhone: fields.contactPhone ?? null,
     openingTime: fields.openingTime!,
     closingTime: fields.closingTime!,
     logoUrl: body.logoUrl,

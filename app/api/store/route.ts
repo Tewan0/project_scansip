@@ -7,7 +7,9 @@ import { requireStoreAccess, requireUser, apiError, safeErrorMeta, pgErrorCode }
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { validateStoreSettings } from "@/lib/store-validation";
+import { assertStoreAllowsCustomerAccess, assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
 import { createStoreForUser, ownerStoreView } from "@/lib/services/store";
+import { writeErrorResponse } from "@/lib/write-rate-limit";
 import { deleteStorageFile, validateImageUrl } from "@/utils/supabase/storage";
 import { getStoreBySlugOrId } from "@/utils/store";
 import { assertSameOrigin } from "@/lib/request-origin";
@@ -25,6 +27,7 @@ export async function GET(req: Request) {
       if (!foundStore) {
         return NextResponse.json({ success: false, error: "Store not found" }, { status: 404, headers: PRIVATE_HEADERS });
       }
+      assertStoreAllowsCustomerAccess(foundStore);
       // Keep payment identifiers (promptPayNumber) off the unauthenticated store lookup;
       // active tables receive it from the QR-authenticated /api/customer/session endpoint.
       return NextResponse.json({
@@ -64,7 +67,7 @@ export async function POST(req: Request) {
       targetId: created.id,
     });
     return NextResponse.json({ success: true, data: ownerStoreView(created) }, { status: 201, headers: PRIVATE_HEADERS });
-  } catch (error) { return apiError(error, ctx); }
+  } catch (error) { return writeErrorResponse(error, ctx); }
 }
 
 // PUT /api/store - บันทึกการตั้งค่าร้านค้า (ชื่อร้าน, เบอร์พร้อมเพย์, เวลาเปิด-ปิด, โลโก้, slug)
@@ -73,6 +76,7 @@ export async function PUT(req: Request) {
   try {
     assertSameOrigin(req);
     const { store, user } = await requireStoreAccess(["owner"]);
+    assertStoreAllowsOwnerDashboardWrite(store);
     const body = await readLimitedJson(req, STORE_BODY_BYTES);
     const values = validateStoreSettings(body);
     const logoUrl = body.logoUrl === undefined ? undefined

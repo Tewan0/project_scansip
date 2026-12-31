@@ -7,7 +7,13 @@ import { bahtToCents } from "@/lib/money";
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { requireStoreAccess, apiError } from "@/lib/auth";
 import { createRequestContext, logAuditEvent, type ApiLogContext } from "@/lib/observability";
-import { isValidOperationalTableNumber, isValidTableCount, MAX_TABLE_COUNT } from "@/lib/table-settings";
+import { isValidOperationalTableNumber, MIN_TABLE_COUNT } from "@/lib/table-settings";
+import {
+  assertStoreAllowsOperations,
+  assertStoreAllowsOwnerDashboardWrite,
+  effectiveMaxTables,
+  effectiveStoreStatus,
+} from "@/lib/store-governance";
 import { randomBytes } from "node:crypto";
 import { CUSTOMER_QR_LIFETIME_MS, customerQrToken } from "@/lib/customer-qr";
 import { assertSameOrigin } from "@/lib/request-origin";
@@ -49,7 +55,13 @@ export async function GET(req: Request) {
     assertUniqueTables(data);
     return NextResponse.json({
       success: true, data, canManageTables,
-      store: { id: store.id, name: store.name, slug: store.slug },
+      store: {
+        id: store.id,
+        name: store.name,
+        slug: store.slug,
+        status: effectiveStoreStatus(store),
+        maxTables: effectiveMaxTables(store),
+      },
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) { return errorResponse(error, ctx); }
 }
@@ -70,11 +82,16 @@ export async function POST(req: Request) {
     }
     if (action === "sync_tables") {
       if (!canManageTables) throw new TableError("เฉพาะเจ้าของร้านเท่านั้นที่ปรับจำนวนโต๊ะได้", 403);
-      if (!isValidTableCount(count)) {
-        throw new TableError(`กรุณาระบุจำนวนโต๊ะเป็นจำนวนเต็มตั้งแต่ 1–${MAX_TABLE_COUNT}`, 400);
+      assertStoreAllowsOwnerDashboardWrite(store);
+      const maxTables = effectiveMaxTables(store);
+      if (typeof count !== "number" || !Number.isInteger(count) || count < MIN_TABLE_COUNT || count > maxTables) {
+        throw new TableError(`กรุณาระบุจำนวนโต๊ะเป็นจำนวนเต็มตั้งแต่ 1–${maxTables}`, 400);
       }
-    } else if (!isValidOperationalTableNumber(tableNumber)) {
-      throw new TableError("หมายเลขโต๊ะไม่ถูกต้อง", 400);
+    } else {
+      assertStoreAllowsOperations(store);
+      if (!isValidOperationalTableNumber(tableNumber)) {
+        throw new TableError("หมายเลขโต๊ะไม่ถูกต้อง", 400);
+      }
     }
 
     const data = await db.transaction(async (tx) => {

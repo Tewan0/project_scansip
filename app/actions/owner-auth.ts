@@ -15,9 +15,11 @@ export interface CreateStoreInput {
   name: string;
   slug: string;
   promptpayNumber?: string | null;
+  contactPhone?: string | null;
   openingTime?: string;
   closingTime?: string;
   logoUrl?: string | null;
+  turnstileToken?: string;
 }
 
 function resolveOAuthOrigin(headersList: { get(name: string): string | null }): string | null {

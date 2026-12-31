@@ -24,11 +24,12 @@ BEGIN
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relkind = 'r'
     AND c.relname IN ('stores', 'staff', 'tables', 'categories', 'menu_items', 'orders',
-                     'order_items', 'bill_payments', 'service_requests', 'chat_rate_limits')
+                     'order_items', 'bill_payments', 'service_requests', 'chat_rate_limits',
+                     'platform_admins', 'platform_audit_logs')
     AND c.relrowsecurity
     AND NOT has_table_privilege('anon', c.oid, 'SELECT,INSERT,UPDATE,DELETE')
     AND NOT has_table_privilege('authenticated', c.oid, 'SELECT,INSERT,UPDATE,DELETE');
-  IF protected_tables <> 10 THEN RAISE EXCEPTION 'Table access protection changed'; END IF;
+  IF protected_tables <> 12 THEN RAISE EXCEPTION 'Table access protection changed'; END IF;
 
   SELECT count(*) INTO valid_indexes
   FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
