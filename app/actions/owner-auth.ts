@@ -19,6 +19,7 @@ export interface CreateStoreInput {
   address?: string | null;
   socialUrl?: string | null;
   storefrontPhotoPath?: string | null;
+  storefrontPhotoPaths?: string[];
   openingTime?: string;
   closingTime?: string;
   logoUrl?: string | null;

@@ -143,6 +143,7 @@ const SAMPLE_STORES = [
     contactPhone: "081-111-1111",
     address: "ซอยอารีย์ 1 พญาไท กรุงเทพฯ",
     socialUrl: "https://maps.google.com/?q=PendingRoasters",
+    storefrontPhotoCount: 3,
     hasStorefrontPhoto: true,
     hasAdminNotes: true,
     statusReason: null,
@@ -601,7 +602,11 @@ test("AdminConsole Inspector modal fetches store detail, renders storefront phot
   };
 
   let currentAdminNotes = "โทรเช็กเบอร์ร้านแล้ว";
-  const storefrontSignedUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front.jpg?token=sig123";
+  const storefrontSignedUrls = [
+    "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front-1.jpg?token=sig1",
+    "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front-2.jpg?token=sig2",
+    "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner-1/front-3.jpg?token=sig3",
+  ];
   const detailUrl = `/api/admin/stores/${SAMPLE_STORES[0].id}`;
 
   const f = fixture(
@@ -630,8 +635,11 @@ test("AdminConsole Inspector modal fetches store detail, renders storefront phot
             data: {
               store: {
                 ...SAMPLE_STORES[0],
-                storefrontPhotoPath: "owner-1/front.jpg",
-                storefrontPhotoUrl: storefrontSignedUrl,
+                storefrontPhotoPaths: ["owner-1/front-1.jpg", "owner-1/front-2.jpg", "owner-1/front-3.jpg"],
+                storefrontPhotoUrls: storefrontSignedUrls,
+                storefrontPhotoPath: "owner-1/front-1.jpg",
+                storefrontPhotoUrl: storefrontSignedUrls[0],
+                storefrontPhotoCount: 3,
                 adminNotes: currentAdminNotes,
                 hasPromptPay: true,
                 maskedPromptPay: "081***1111",
@@ -727,7 +735,7 @@ test("AdminConsole Inspector modal fetches store detail, renders storefront phot
     let tree = render();
     // Card indicators visible on store cards
     const cardText = text(tree);
-    assert.match(cardText, /มีรูปหน้าร้าน/);
+    assert.match(cardText, /มีรูปหน้าร้าน \(3 รูป\)/);
     assert.match(cardText, /มีลิงก์เพจ\/แผนที่/);
     assert.match(cardText, /มีโน้ตแอดมิน/);
     assert.match(cardText, /64 บิลชำระ/);
@@ -762,14 +770,17 @@ test("AdminConsole Inspector modal fetches store detail, renders storefront phot
       assert.ok(inspectorText.includes(expected), `Inspector should display "${expected}"`);
     }
 
-    const storefrontImg = nodes(openDialog).find(
-      (n) => n.type === "img" && n.props.src === storefrontSignedUrl
-    );
-    assert.ok(storefrontImg, "Storefront signed preview <img> should render");
-    const fullImgLink = nodes(openDialog).find(
-      (n) => n.type === "a" && n.props.href === storefrontSignedUrl && n.props.target === "_blank"
-    );
-    assert.ok(fullImgLink, "Full storefront image external link should render");
+    for (const [idx, expectedUrl] of storefrontSignedUrls.entries()) {
+      assert.ok(inspectorText.includes(`รูปที่ ${idx + 1}/3`), `Inspector should show badge รูปที่ ${idx + 1}/3`);
+      const storefrontImg = nodes(openDialog).find(
+        (n) => n.type === "img" && n.props.src === expectedUrl
+      );
+      assert.ok(storefrontImg, `Storefront signed preview <img> #${idx + 1} should render`);
+      const fullImgLink = nodes(openDialog).find(
+        (n) => n.type === "a" && n.props.href === expectedUrl && n.props.target === "_blank"
+      );
+      assert.ok(fullImgLink, `Full storefront image external link #${idx + 1} should render`);
+    }
     const socialLink = nodes(openDialog).find(
       (n) => n.type === "a" && n.props.href === "https://maps.google.com/?q=PendingRoasters" && n.props.target === "_blank"
     );
@@ -979,10 +990,12 @@ test("OwnerOnboardingPage renders onboarding-address, onboarding-social-url, and
   assert.match(html, /type="url"/);
   assert.match(html, /ต้องขึ้นต้นด้วย https:\/\//);
   assert.match(html, /รูปหน้าร้านจริง \/ เคาน์เตอร์บาร์ \(ส่วนตัว\)/);
+  assert.match(html, /\(0\/5 รูป\)/);
+  assert.match(html, /multiple/);
   assert.match(html, /เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบเพื่อตรวจสอบตัวตน ไม่เผยแพร่บนหน้าสาธารณะ/);
 });
 
-test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath without premature DELETE, and submits updated verification fields", async () => {
+test("SettingsPage loads, edits, uploads/removes multiple private storefrontPhotoPaths without premature DELETE, and submits updated verification fields", async () => {
   const slots = [];
   const effects = [];
   let cursor = 0;
@@ -1016,6 +1029,10 @@ test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath wit
   const calls = [];
   const signedInitialUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/old.jpg?token=t1";
   const signedNewUrl = "https://example.supabase.co/storage/v1/object/sign/store-verifications/owner/new.jpg?token=t2";
+  const signedByPath = {
+    "owner/old.jpg": signedInitialUrl,
+    "owner/new.jpg": signedNewUrl,
+  };
 
   const f = fixture(
     "owner",
@@ -1048,6 +1065,8 @@ test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath wit
               currency: "THB",
               address: "ซอยอารีย์ 1",
               socialUrl: "https://maps.google.com/?q=ari",
+              storefrontPhotoPaths: ["owner/old.jpg"],
+              storefrontPhotoUrls: [signedInitialUrl],
               storefrontPhotoPath: "owner/old.jpg",
               storefrontPhotoUrl: signedInitialUrl,
             },
@@ -1062,11 +1081,16 @@ test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath wit
         }
         if (url === "/api/store" && method === "PUT") {
           const parsed = JSON.parse(options.body);
+          const nextPaths = Array.isArray(parsed.storefrontPhotoPaths) ? parsed.storefrontPhotoPaths : [];
+          const nextUrls = nextPaths.map((p) => signedByPath[p]).filter(Boolean);
           return Response.json({
             success: true,
             data: {
               ...parsed,
-              storefrontPhotoUrl: parsed.storefrontPhotoPath ? signedNewUrl : null,
+              storefrontPhotoPaths: nextPaths,
+              storefrontPhotoUrls: nextUrls,
+              storefrontPhotoPath: nextPaths[0] ?? null,
+              storefrontPhotoUrl: nextUrls[0] ?? null,
             },
           });
         }
@@ -1091,21 +1115,25 @@ test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath wit
     assert.equal(nodes(tree).find((n) => n.props.id === "store-address").props.value, "ซอยอารีย์ 1");
     assert.equal(nodes(tree).find((n) => n.props.id === "store-social-url").props.value, "https://maps.google.com/?q=ari");
     assert.ok(nodes(tree).some((n) => n.type === "img" && n.props.src === signedInitialUrl));
+    assert.match(text(tree), /\(1\/5 รูป\)/);
 
     // Edit address and socialUrl
     nodes(tree).find((n) => n.props.id === "store-address").props.onChange({ target: { value: "ซอยอารีย์ 2 กรุงเทพฯ" } });
     nodes(tree).find((n) => n.props.id === "store-social-url").props.onChange({ target: { value: "https://facebook.com/cafeverify" } });
     tree = render();
 
-    // Upload new storefront photo via file input (second file input after logo)
+    // Upload additional storefront photo via file input (second file input after logo) -> appends to 2/5
     const fileInputs = nodes(tree).filter((n) => n.type === "input" && n.props.type === "file");
     assert.equal(fileInputs.length, 2);
+    assert.equal(fileInputs[1].props.multiple, true);
     const mockFile = new File([new Uint8Array([1, 2, 3])], "front.jpg", { type: "image/jpeg" });
     await fileInputs[1].props.onChange({ target: { files: [mockFile], value: "front.jpg" } });
     tree = render();
+    assert.ok(nodes(tree).some((n) => n.type === "img" && n.props.src === signedInitialUrl));
     assert.ok(nodes(tree).some((n) => n.type === "img" && n.props.src === signedNewUrl));
+    assert.match(text(tree), /\(2\/5 รูป\)/);
 
-    // Submit form -> sends updated address, socialUrl, storefrontPhotoPath
+    // Submit form -> sends updated address, socialUrl, storefrontPhotoPaths (both) & storefrontPhotoPath (first)
     await nodes(tree).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
     tree = render();
     const putCall1 = calls.find((c) => c.url === "/api/store" && c.method === "PUT");
@@ -1113,18 +1141,22 @@ test("SettingsPage loads, edits, uploads/removes private storefrontPhotoPath wit
     const putBody1 = JSON.parse(putCall1.body);
     assert.equal(putBody1.address, "ซอยอารีย์ 2 กรุงเทพฯ");
     assert.equal(putBody1.socialUrl, "https://facebook.com/cafeverify");
-    assert.equal(putBody1.storefrontPhotoPath, "owner/new.jpg");
+    assert.deepEqual(putBody1.storefrontPhotoPaths, ["owner/old.jpg", "owner/new.jpg"]);
+    assert.equal(putBody1.storefrontPhotoPath, "owner/old.jpg");
 
-    // Removing storefront photo makes NO DELETE /api/upload request, and saving sends storefrontPhotoPath: null
-    const removeStorefrontBtn = nodes(tree).find((n) => n.type === "Button" && text(n) === "ลบรูปหน้าร้าน");
-    assert.ok(removeStorefrontBtn);
-    removeStorefrontBtn.props.onClick();
+    // Removing the first photo makes NO DELETE /api/upload request, and saving sends only ["owner/new.jpg"]
+    const removeBtn1 = nodes(tree).find((n) => n.type === "Button" && n.props["aria-label"] === "ลบรูปหน้าร้านรูปที่ 1");
+    assert.ok(removeBtn1);
+    removeBtn1.props.onClick();
     assert.equal(calls.some((c) => c.method === "DELETE"), false, "Removing storefront photo must not call DELETE /api/upload before save");
     tree = render();
+    assert.match(text(tree), /\(1\/5 รูป\)/);
     await nodes(tree).find((n) => n.type === "form").props.onSubmit({ preventDefault() {} });
     const putCalls = calls.filter((c) => c.url === "/api/store" && c.method === "PUT");
     assert.equal(putCalls.length, 2);
-    assert.equal(JSON.parse(putCalls[1].body).storefrontPhotoPath, null);
+    const putBody2 = JSON.parse(putCalls[1].body);
+    assert.deepEqual(putBody2.storefrontPhotoPaths, ["owner/new.jpg"]);
+    assert.equal(putBody2.storefrontPhotoPath, "owner/new.jpg");
   } finally {
     slots.forEach((slot) => slot?.cleanup?.());
   }
@@ -1267,6 +1299,8 @@ test("Onboarding, Settings UI additions and docs/platform-admin-guide.md are in 
     "ADMIN_NOTIFY_WEBHOOK_URL",
     "store-verifications",
     "0018_store_verification_and_admin_notes.sql",
+    "0019_multiple_storefront_photos.sql",
+    "MAX_STOREFRONT_PHOTOS",
     "adminNotes",
     "admin.update_notes",
     "admin.delete_store",

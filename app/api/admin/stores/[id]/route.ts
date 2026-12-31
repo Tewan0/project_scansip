@@ -36,6 +36,7 @@ import {
   extractStoragePath,
   isValidPrivateStoragePath,
   removeStoragePaths,
+  resolveStorefrontPhotoPaths,
   type StorageBucket,
 } from "@/utils/supabase/storage";
 
@@ -119,6 +120,8 @@ export async function GET(req: Request, { params }: Params) {
       throw new AccessError("ไม่พบร้านค้า", 404);
     }
 
+    const storefrontPhotoPaths = resolveStorefrontPhotoPaths(store);
+
     const [
       staffRows,
       sampleMenuItems,
@@ -127,7 +130,7 @@ export async function GET(req: Request, { params }: Params) {
       orderCount,
       billPaymentCount,
       recentAuditLogs,
-      storefrontPhotoUrl,
+      signedStorefrontUrls,
     ] = await Promise.all([
       db
         .select({
@@ -172,11 +175,17 @@ export async function GET(req: Request, { params }: Params) {
         .where(eq(platformAuditLogs.targetStoreId, store.id))
         .orderBy(desc(platformAuditLogs.createdAt))
         .limit(20),
-      store.storefrontPhotoPath
-        ? createSignedStorageUrl("store-verifications", store.storefrontPhotoPath, 300)
-        : Promise.resolve(null),
+      Promise.all(
+        storefrontPhotoPaths.map((filePath) =>
+          createSignedStorageUrl("store-verifications", filePath, 300)
+        )
+      ),
     ]);
 
+    const storefrontPhotoUrls = signedStorefrontUrls.filter(
+      (url): url is string => typeof url === "string" && url.length > 0
+    );
+    const storefrontPhotoUrl = storefrontPhotoUrls[0] ?? null;
     const ownerEmail = staffRows.find((member) => member.role === "owner")?.email ?? null;
     const maskedPromptPay = maskPromptPay(store.promptPayNumber);
 
@@ -199,9 +208,12 @@ export async function GET(req: Request, { params }: Params) {
             contactPhone: store.contactPhone ?? null,
             address: store.address ?? null,
             socialUrl: store.socialUrl ?? null,
-            storefrontPhotoPath: store.storefrontPhotoPath ?? null,
+            storefrontPhotoPaths,
+            storefrontPhotoUrls,
+            storefrontPhotoPath: storefrontPhotoPaths[0] ?? null,
             storefrontPhotoUrl,
-            hasStorefrontPhoto: Boolean(store.storefrontPhotoPath),
+            storefrontPhotoCount: storefrontPhotoPaths.length,
+            hasStorefrontPhoto: storefrontPhotoPaths.length > 0,
             adminNotes: store.adminNotes ?? null,
             statusReason: store.statusReason ?? null,
             reviewedBy: store.reviewedBy ?? null,
@@ -494,13 +506,19 @@ export async function DELETE(req: Request, { params }: Params) {
       }
       const menuPhotoPaths = [...menuPhotoPathSet];
 
-      const storefrontPaths: string[] = [];
+      const storefrontPathSet = new Set<string>();
+      for (const filePath of resolveStorefrontPhotoPaths(existing)) {
+        if (isValidPrivateStoragePath(filePath, existing.ownerId)) {
+          storefrontPathSet.add(filePath);
+        }
+      }
       if (
         existing.storefrontPhotoPath &&
         isValidPrivateStoragePath(existing.storefrontPhotoPath, existing.ownerId)
       ) {
-        storefrontPaths.push(existing.storefrontPhotoPath);
+        storefrontPathSet.add(existing.storefrontPhotoPath);
       }
+      const storefrontPaths = [...storefrontPathSet];
 
       const auditDetail = {
         deletedStoreId: existing.id,

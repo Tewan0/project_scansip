@@ -142,5 +142,6 @@ export function validateStoreOnboarding(input: unknown) {
     closingTime: fields.closingTime!,
     logoUrl: body.logoUrl,
     storefrontPhotoPath: body.storefrontPhotoPath,
+    storefrontPhotoPaths: body.storefrontPhotoPaths,
   };
 }

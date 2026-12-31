@@ -1,6 +1,6 @@
 "use client";
 
-import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT } from "@/lib/image-upload";
+import { imageUploadProblem, IMAGE_ACCEPT, IMAGE_UPLOAD_HINT, MAX_STOREFRONT_PHOTOS } from "@/lib/image-upload";
 import { publicStoreUrlPrefix } from "@/lib/public-origin";
 import { formatStoreSlug } from "@/lib/slug";
 
@@ -54,6 +54,11 @@ function safeHttpsUrl(value: string | null | undefined): string | null {
   }
 }
 
+interface StorefrontPhotoItem {
+  path: string;
+  previewUrl: string;
+}
+
 export default function OwnerOnboardingPage() {
   const router = useRouter();
   const [currentUserEmail, setCurrentUserEmail] = useState<string | null>(null);
@@ -66,8 +71,7 @@ export default function OwnerOnboardingPage() {
   const [contactPhone, setContactPhone] = useState("");
   const [address, setAddress] = useState("");
   const [socialUrl, setSocialUrl] = useState("");
-  const [storefrontPhotoPath, setStorefrontPhotoPath] = useState("");
-  const [storefrontPreviewUrl, setStorefrontPreviewUrl] = useState("");
+  const [storefrontPhotos, setStorefrontPhotos] = useState<StorefrontPhotoItem[]>([]);
   const [isUploadingStorefront, setIsUploadingStorefront] = useState(false);
   const [storefrontUploadError, setStorefrontUploadError] = useState<string | null>(null);
   const storefrontFileInputRef = useRef<HTMLInputElement>(null);
@@ -142,45 +146,80 @@ export default function OwnerOnboardingPage() {
   };
 
   const handleStorefrontFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const selectedFiles = Array.from(e.target.files ?? []);
+    if (selectedFiles.length === 0) return;
 
-    const problem = imageUploadProblem(file);
-    if (problem) {
-      setStorefrontUploadError(problem);
+    const remaining = MAX_STOREFRONT_PHOTOS - storefrontPhotos.length;
+    if (remaining <= 0) {
+      setStorefrontUploadError(`อัปโหลดรูปหน้าร้านได้สูงสุด ${MAX_STOREFRONT_PHOTOS} รูป`);
       e.target.value = "";
       return;
     }
 
-    const previousPath = storefrontPhotoPath;
+    const filesToProcess = selectedFiles.slice(0, remaining);
+    const overflowed = selectedFiles.length > remaining;
+    const validFiles: File[] = [];
+    let firstProblem: string | null = null;
+    for (const file of filesToProcess) {
+      const problem = imageUploadProblem(file);
+      if (problem) {
+        if (!firstProblem) firstProblem = problem;
+      } else {
+        validFiles.push(file);
+      }
+    }
+
+    if (validFiles.length === 0) {
+      setStorefrontUploadError(firstProblem || "ไม่สามารถอัปโหลดรูปหน้าร้านได้");
+      e.target.value = "";
+      return;
+    }
+
     try {
       setIsUploadingStorefront(true);
-      setStorefrontUploadError(null);
+      setStorefrontUploadError(firstProblem);
+      const uploaded: StorefrontPhotoItem[] = [];
+      let uploadError: string | null = firstProblem;
 
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("bucket", "store-verifications");
+      for (const file of validFiles) {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("bucket", "store-verifications");
 
-      const res = await fetch("/api/upload", {
-        method: "POST",
-        body: formData,
-      });
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        });
 
-      const data = await res.json();
-      if (res.ok && data.success && data.path) {
-        setStorefrontPhotoPath(data.path);
-        setStorefrontPreviewUrl(safeHttpsUrl(data.signedUrl || data.url) || "");
-        if (previousPath && previousPath !== data.path) {
-          fetch("/api/upload", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ bucket: "store-verifications", path: previousPath }),
-          }).catch((err) => {
-            console.error("Failed to delete previous storefront photo:", err);
+        const data = await res.json();
+        if (res.ok && data.success && data.path) {
+          uploaded.push({
+            path: data.path,
+            previewUrl: safeHttpsUrl(data.signedUrl || data.url) || "",
           });
+        } else {
+          uploadError = data.error || "เกิดข้อผิดพลาดในการอัปโหลดรูปหน้าร้าน";
+          break;
         }
-      } else {
-        setStorefrontUploadError(data.error || "เกิดข้อผิดพลาดในการอัปโหลดรูปหน้าร้าน");
+      }
+
+      if (uploaded.length > 0) {
+        setStorefrontPhotos((prev) => {
+          const seen = new Set(prev.map((item) => item.path));
+          const next = [...prev];
+          for (const item of uploaded) {
+            if (seen.has(item.path) || next.length >= MAX_STOREFRONT_PHOTOS) continue;
+            seen.add(item.path);
+            next.push(item);
+          }
+          return next;
+        });
+      }
+
+      if (uploadError) {
+        setStorefrontUploadError(uploadError);
+      } else if (overflowed) {
+        setStorefrontUploadError(`อัปโหลดรูปหน้าร้านได้สูงสุด ${MAX_STOREFRONT_PHOTOS} รูป`);
       }
     } catch (err) {
       console.error("Storefront photo upload error:", err);
@@ -191,21 +230,19 @@ export default function OwnerOnboardingPage() {
     }
   };
 
-  const handleRemoveStorefrontPhoto = async () => {
-    const prevPath = storefrontPhotoPath;
-    setStorefrontPhotoPath("");
-    setStorefrontPreviewUrl("");
+  const handleRemoveStorefrontPhoto = async (targetPath: string) => {
+    setStorefrontPhotos((prev) => prev.filter((item) => item.path !== targetPath));
     setStorefrontUploadError(null);
     if (storefrontFileInputRef.current) {
       storefrontFileInputRef.current.value = "";
     }
 
-    if (prevPath) {
+    if (targetPath) {
       try {
         await fetch("/api/upload", {
           method: "DELETE",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ bucket: "store-verifications", path: prevPath }),
+          body: JSON.stringify({ bucket: "store-verifications", path: targetPath }),
         });
       } catch (err) {
         console.error("Failed to delete storefront photo file:", err);
@@ -276,6 +313,7 @@ export default function OwnerOnboardingPage() {
     setErrorMessage(null);
     startTransition(async () => {
       try {
+        const storefrontPhotoPaths = storefrontPhotos.map((item) => item.path);
         const result = await createStoreOnboarding({
           name: storeName.trim(),
           slug: slug.trim(),
@@ -283,7 +321,8 @@ export default function OwnerOnboardingPage() {
           contactPhone: contactPhone.trim() || null,
           address: address.trim() || null,
           socialUrl: socialUrl.trim() || null,
-          storefrontPhotoPath: storefrontPhotoPath.trim() || null,
+          storefrontPhotoPaths,
+          storefrontPhotoPath: storefrontPhotoPaths[0] ?? null,
           openingTime,
           closingTime,
           logoUrl: logoUrl.trim() || null,
@@ -467,7 +506,7 @@ export default function OwnerOnboardingPage() {
                   id="onboarding-contact-phone"
                   type="text"
                   maxLength={40}
-                  placeholder="เช่น 0891234567 หรือ LINE @mycafe"
+                  placeholder="เช่น 089-123-4567 หรือ LINE @mycafe"
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   className="h-10 text-sm"
@@ -667,105 +706,130 @@ export default function OwnerOnboardingPage() {
                   </p>
                 </div>
 
-                {/* Private Storefront Photo Upload */}
-                <div className="space-y-1.5">
-                  <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Camera className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                    รูปหน้าร้านจริง / เคาน์เตอร์บาร์ (ส่วนตัว)
-                  </Label>
+                {/* Private Storefront Photo Upload (up to MAX_STOREFRONT_PHOTOS) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="flex items-center gap-1.5 text-xs font-semibold">
+                      <Camera className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      รูปหน้าร้านจริง / เคาน์เตอร์บาร์ (ส่วนตัว)
+                    </Label>
+                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                      ({storefrontPhotos.length}/{MAX_STOREFRONT_PHOTOS} รูป)
+                    </span>
+                  </div>
 
                   <input
                     ref={storefrontFileInputRef}
                     type="file"
+                    multiple
                     accept={IMAGE_ACCEPT}
                     onChange={handleStorefrontFileChange}
                     className="hidden"
                   />
 
                   <p className="text-[11px] text-muted-foreground">
-                    เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบเพื่อตรวจสอบตัวตน ไม่เผยแพร่บนหน้าสาธารณะ ({IMAGE_UPLOAD_HINT})
+                    เก็บเป็นส่วนตัว เห็นเฉพาะเจ้าของร้านและผู้ดูแลระบบเพื่อตรวจสอบตัวตน ไม่เผยแพร่บนหน้าสาธารณะ (สูงสุด {MAX_STOREFRONT_PHOTOS} รูป · {IMAGE_UPLOAD_HINT})
                   </p>
 
-                  {storefrontPhotoPath ? (
-                    <div className="p-3 rounded-xl bg-background border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="relative w-20 h-14 rounded-lg border border-border overflow-hidden bg-muted shrink-0 flex items-center justify-center">
-                          {storefrontPreviewUrl ? (
-                            <SafeImage
-                              src={storefrontPreviewUrl}
-                              alt="ตัวอย่างรูปหน้าร้านจริง"
-                              sizes="80px"
-                              unoptimized
-                              fallback={<Camera className="size-5 text-muted-foreground" aria-hidden="true" />}
-                            />
-                          ) : (
-                            <Camera className="size-5 text-muted-foreground" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> อัปโหลดรูปหน้าร้านแล้ว
-                          </p>
-                          <p className="text-[11px] text-muted-foreground truncate">
-                            จัดเก็บแบบส่วนตัวสำหรับผู้ดูแลระบบตรวจสอบ
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          className="h-10"
-                          onClick={() => storefrontFileInputRef.current?.click()}
-                          disabled={isUploadingStorefront}
+                  {storefrontPhotos.length > 0 && (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      {storefrontPhotos.map((photo, index) => (
+                        <div
+                          key={photo.path}
+                          className="rounded-xl border border-border bg-background overflow-hidden flex flex-col"
                         >
-                          เปลี่ยนรูป
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          onClick={handleRemoveStorefrontPhoto}
-                          disabled={isUploadingStorefront}
-                          className="size-10 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          aria-label="ลบรูปหน้าร้านจริง"
-                          title="ลบรูปหน้าร้าน"
-                        >
-                          <Trash2 className="w-4 h-4" aria-hidden="true" />
-                        </Button>
-                      </div>
+                          <div className="relative h-24 w-full bg-muted flex items-center justify-center overflow-hidden">
+                            {photo.previewUrl ? (
+                              <SafeImage
+                                src={photo.previewUrl}
+                                alt={`ตัวอย่างรูปหน้าร้านจริง รูปที่ ${index + 1}`}
+                                sizes="180px"
+                                unoptimized
+                                fallback={<Camera className="size-5 text-muted-foreground" aria-hidden="true" />}
+                              />
+                            ) : (
+                              <Camera className="size-5 text-muted-foreground" aria-hidden="true" />
+                            )}
+                            <span className="absolute left-1.5 top-1.5 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-foreground">
+                              รูปที่ {index + 1}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1 px-2 py-1.5 border-t border-border">
+                            <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 flex items-center gap-1 truncate">
+                              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" /> อัปโหลดแล้ว
+                            </span>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => void handleRemoveStorefrontPhoto(photo.path)}
+                              disabled={isUploadingStorefront}
+                              className="size-8 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              aria-label={`ลบรูปหน้าร้านรูปที่ ${index + 1}`}
+                              title="ลบรูปนี้"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isUploadingStorefront}
-                      onClick={() => !isUploadingStorefront && storefrontFileInputRef.current?.click()}
-                      className={`w-full border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-                        isUploadingStorefront
-                          ? "bg-muted/50 border-muted"
-                          : "bg-background border-border hover:border-primary/50 hover:bg-muted/30"
-                      }`}
-                    >
-                      {isUploadingStorefront ? (
-                        <span className="flex flex-col items-center gap-1 py-1">
-                          <Loader2 className="w-5 h-5 animate-spin text-primary" />
-                          <span className="text-xs font-medium text-foreground">กำลังอัปโหลดรูปหน้าร้าน...</span>
-                        </span>
-                      ) : (
-                        <>
-                          <span className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-1.5">
-                            <Upload className="w-4 h-4" />
+                  )}
+
+                  {storefrontPhotos.length < MAX_STOREFRONT_PHOTOS && (
+                    storefrontPhotos.length === 0 ? (
+                      <button
+                        type="button"
+                        disabled={isUploadingStorefront}
+                        onClick={() => !isUploadingStorefront && storefrontFileInputRef.current?.click()}
+                        className={`w-full border border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
+                          isUploadingStorefront
+                            ? "bg-muted/50 border-muted"
+                            : "bg-background border-border hover:border-primary/50 hover:bg-muted/30"
+                        }`}
+                      >
+                        {isUploadingStorefront ? (
+                          <span className="flex flex-col items-center gap-1 py-1">
+                            <Loader2 className="w-5 h-5 animate-spin text-primary" />
+                            <span className="text-xs font-medium text-foreground">กำลังอัปโหลดรูปหน้าร้าน...</span>
                           </span>
-                          <span className="text-xs font-semibold text-foreground">
-                            คลิกเพื่ออัปโหลดรูปหน้าร้านจริง / เคาน์เตอร์บาร์
-                          </span>
-                          <span className="text-[11px] text-muted-foreground mt-0.5">
-                            ช่วยให้ผู้ดูแลระบบตรวจสอบและอนุมัติร้านได้เร็วขึ้น
-                          </span>
-                        </>
-                      )}
-                    </button>
+                        ) : (
+                          <>
+                            <span className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center mb-1.5">
+                              <Upload className="w-4 h-4" />
+                            </span>
+                            <span className="text-xs font-semibold text-foreground">
+                              คลิกเพื่ออัปโหลดรูปหน้าร้านจริง / เคาน์เตอร์บาร์
+                            </span>
+                            <span className="text-[11px] text-muted-foreground mt-0.5">
+                              เลือกได้สูงสุด {MAX_STOREFRONT_PHOTOS} รูป ช่วยให้ผู้ดูแลระบบตรวจสอบและอนุมัติร้านได้เร็วขึ้น
+                            </span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={isUploadingStorefront}
+                        onClick={() => storefrontFileInputRef.current?.click()}
+                        className="w-full min-h-10 text-xs"
+                      >
+                        {isUploadingStorefront ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            <span>กำลังอัปโหลดรูปหน้าร้าน...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              เพิ่มรูปหน้าร้าน (เหลืออีก {MAX_STOREFRONT_PHOTOS - storefrontPhotos.length} รูป)
+                            </span>
+                          </>
+                        )}
+                      </Button>
+                    )
                   )}
 
                   {storefrontUploadError && (

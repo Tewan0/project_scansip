@@ -12,6 +12,7 @@ export type NewStoreNotification = {
   address?: string | null;
   socialUrl?: string | null;
   hasStorefrontPhoto?: boolean;
+  storefrontPhotoCount?: number;
 };
 
 export async function notifyAdminNewStore(store: NewStoreNotification): Promise<void> {
@@ -31,13 +32,22 @@ export async function notifyAdminNewStore(store: NewStoreNotification): Promise<
     return;
   }
 
+  const photoCount =
+    typeof store.storefrontPhotoCount === "number"
+      ? Math.max(0, store.storefrontPhotoCount)
+      : store.hasStorefrontPhoto
+        ? 1
+        : 0;
+
   const lines = [
     `[ScanSip] มีร้านใหม่รอตรวจสอบ: ${store.name}`,
     `• Slug: ${store.slug ?? "-"}`,
     ...(store.contactPhone ? [`• เบอร์ติดต่อ: ${store.contactPhone}`] : []),
     ...(store.address ? [`• ที่อยู่: ${store.address}`] : []),
     ...(store.socialUrl ? [`• ลิงก์ร้าน: ${store.socialUrl}`] : []),
-    ...(store.hasStorefrontPhoto ? [`• รูปหน้าร้าน: แนบแล้ว (ตรวจสอบในหน้า /admin)`] : []),
+    photoCount > 0
+      ? `• รูปหน้าร้าน: แนบแล้ว ${photoCount} รูป (ตรวจสอบในหน้า /admin)`
+      : `• รูปหน้าร้าน: ยังไม่ได้แนบ`,
     ...(store.ownerEmail ? [`• อีเมลเจ้าของร้าน: ${store.ownerEmail}`] : []),
     `• Store ID: ${store.id}`,
   ];

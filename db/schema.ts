@@ -79,6 +79,7 @@ export const stores = pgTable("stores", {
   address: text("address"),
   socialUrl: text("social_url"),
   storefrontPhotoPath: text("storefront_photo_path"),
+  storefrontPhotoPaths: text("storefront_photo_paths").array().notNull().default(sql`'{}'::text[]`),
   adminNotes: text("admin_notes"),
   statusReason: text("status_reason"),
   reviewedBy: uuid("reviewed_by"),
@@ -91,6 +92,7 @@ export const stores = pgTable("stores", {
   index("stores_status_created_at_idx").on(table.status, table.createdAt),
   check("stores_max_tables_check", sql`${table.maxTables} >= 1 and ${table.maxTables} <= 50`),
   check("stores_daily_ai_limit_check", sql`${table.dailyAiLimit} >= 0 and ${table.dailyAiLimit} <= 100000`),
+  check("stores_storefront_photo_paths_check", sql`cardinality(${table.storefrontPhotoPaths}) <= 5`),
 ]).enableRLS();
 
 // 2. Categories (หมวดหมู่อาหาร/เครื่องดื่ม)

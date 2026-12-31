@@ -12,7 +12,12 @@ import { DEFAULT_STORE_CATEGORIES } from "@/lib/store-defaults";
 import { effectiveStoreStatus, resolveInitialStoreStatus } from "@/lib/store-governance";
 import { validateStoreOnboarding } from "@/lib/store-validation";
 import { consumeWriteQuota, STORE_CREATE_LIMITS } from "@/lib/write-rate-limit";
-import { validateImageUrl, validatePrivateStoragePath } from "@/utils/supabase/storage";
+import {
+  resolveStorefrontPhotoPaths,
+  validateImageUrl,
+  validatePrivateStoragePath,
+  validatePrivateStoragePaths,
+} from "@/utils/supabase/storage";
 
 export class AlreadyOwnsStoreError extends AccessError {
   constructor(public store: typeof stores.$inferSelect) {
@@ -21,6 +26,7 @@ export class AlreadyOwnsStoreError extends AccessError {
 }
 
 export function ownerStoreView(store: typeof stores.$inferSelect) {
+  const storefrontPhotoPaths = resolveStorefrontPhotoPaths(store);
   return {
     id: store.id,
     name: store.name,
@@ -37,7 +43,8 @@ export function ownerStoreView(store: typeof stores.$inferSelect) {
     contactPhone: store.contactPhone ?? null,
     address: store.address ?? null,
     socialUrl: store.socialUrl ?? null,
-    storefrontPhotoPath: store.storefrontPhotoPath ?? null,
+    storefrontPhotoPaths,
+    storefrontPhotoPath: storefrontPhotoPaths[0] ?? null,
     statusReason: store.statusReason ?? null,
     reviewedAt: store.reviewedAt ?? null,
     subscriptionEndsAt: store.subscriptionEndsAt ?? null,
@@ -77,9 +84,20 @@ export async function createStoreForUser(user: User, input: unknown) {
     closingTime,
     logoUrl: rawLogoUrl,
     storefrontPhotoPath: rawStorefrontPath,
+    storefrontPhotoPaths: rawStorefrontPaths,
   } = validateStoreOnboarding(normalizedInput);
   const logoUrl = validateImageUrl(rawLogoUrl, "restaurant-logos", user.id);
-  const storefrontPhotoPath = validatePrivateStoragePath(rawStorefrontPath, user.id);
+  let storefrontPhotoPaths: string[];
+  if (rawStorefrontPaths !== undefined) {
+    storefrontPhotoPaths = validatePrivateStoragePaths(rawStorefrontPaths, user.id);
+    if (rawStorefrontPath !== undefined) {
+      validatePrivateStoragePath(rawStorefrontPath, user.id);
+    }
+  } else {
+    const single = validatePrivateStoragePath(rawStorefrontPath, user.id);
+    storefrontPhotoPaths = single ? [single] : [];
+  }
+  const storefrontPhotoPath = storefrontPhotoPaths[0] ?? null;
 
   const turnstileToken =
     normalizedInput && typeof normalizedInput === "object" && !Array.isArray(normalizedInput)
@@ -131,6 +149,7 @@ export async function createStoreForUser(user: User, input: unknown) {
           address,
           socialUrl,
           storefrontPhotoPath,
+          storefrontPhotoPaths,
           openingTime,
           closingTime,
           currency: "THB",
@@ -166,6 +185,7 @@ export async function createStoreForUser(user: User, input: unknown) {
   }
 
   if (effectiveStoreStatus(created) === "pending_review") {
+    const createdPaths = resolveStorefrontPhotoPaths(created);
     void notifyAdminNewStore({
       id: created.id,
       name: created.name,
@@ -173,7 +193,8 @@ export async function createStoreForUser(user: User, input: unknown) {
       contactPhone: created.contactPhone,
       address: created.address,
       socialUrl: created.socialUrl,
-      hasStorefrontPhoto: Boolean(created.storefrontPhotoPath),
+      storefrontPhotoCount: createdPaths.length,
+      hasStorefrontPhoto: createdPaths.length > 0,
       ownerEmail: user.email ?? null,
     });
   }

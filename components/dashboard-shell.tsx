@@ -14,7 +14,6 @@ import {
   Coffee,
   LogOut,
   Armchair,
-  ChefHat,
   ShieldCheck,
   Clock,
   AlertTriangle,
@@ -53,8 +52,6 @@ const navItems = [
   { name: "ประวัติบิล", href: "/dashboard/orders", icon: Receipt },
   { name: "จัดการพนักงาน", href: "/dashboard/staff", icon: Users },
   { name: "รายงานยอดขาย", href: "/dashboard/reports", icon: BarChart3 },
-  { name: "ช่วยงานหน้าร้าน", href: "/frontdesk", icon: Armchair },
-  { name: "ช่วยงานครัว", href: "/kitchen", icon: ChefHat },
   { name: "ตั้งค่าร้านค้า", href: "/dashboard/settings", icon: Settings },
 ];
 

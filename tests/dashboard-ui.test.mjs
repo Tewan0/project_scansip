@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { fixture } from "./helpers.mjs";
 
 const nodes = t => Array.isArray(t) ? t.flatMap(nodes) : t?.props ? [t, ...nodes(t.props.children)] : [];
@@ -84,4 +86,67 @@ test("Dashboard recent orders render distinct non-emerald badges for pending and
   assert.doesNotMatch(cancelledBadge.props.className, /emerald/);
   assert.match(cancelledBadge.props.className, /destructive/);
   assert.match(completedBadge.props.className, /emerald/);
+});
+
+test("Step 2.6 Sidebar Option A: DashboardShell omits /frontdesk & /kitchen while keeping core links, owner permissions, and /dashboard/staff launcher card", () => {
+  const mockLink = ({ href, children, ...p }) => React.createElement("a", { href, ...p }, children);
+  const env = fixture("owner", {
+    "next/link": { default: mockLink },
+    "next/navigation": {
+      usePathname: () => "/dashboard/staff",
+      useRouter: () => ({ push() {}, replace() {}, refresh() {} }),
+    },
+    "@/app/fonts/serif-thai": { notoSerifThai: { variable: "--font-serif-thai" } },
+  });
+
+  const DashShell = env.load("components/dashboard-shell.tsx").default;
+  const { TooltipProvider } = env.load("components/ui/tooltip.tsx");
+  const shellHtml = renderToStaticMarkup(
+    React.createElement(
+      TooltipProvider,
+      null,
+      React.createElement(
+        DashShell,
+        {
+          initialStore: { name: "Sidebar Cafe", logoUrl: null, status: "active" },
+          initialUser: { name: "Owner", email: "owner@example.com" },
+          isPlatformAdmin: true,
+        },
+        React.createElement("div", null, React.createElement("h1", null, "จัดการพนักงาน"))
+      )
+    )
+  );
+
+  // Core 7 owner management links + /admin are present
+  for (const label of [
+    "แดชบอร์ด",
+    "ผังโต๊ะอาหาร",
+    "เมนูอาหาร",
+    "ประวัติบิล",
+    "จัดการพนักงาน",
+    "รายงานยอดขาย",
+    "ตั้งค่าร้านค้า",
+    "ผู้ดูแลแพลตฟอร์ม",
+  ]) {
+    assert.ok(shellHtml.includes(label), `Sidebar should include "${label}"`);
+  }
+  // Operational full-screen links are removed from sidebar
+  assert.doesNotMatch(shellHtml, /ช่วยงานหน้าร้าน/);
+  assert.doesNotMatch(shellHtml, /ช่วยงานครัว/);
+  assert.doesNotMatch(shellHtml, /href="\/frontdesk"/);
+  assert.doesNotMatch(shellHtml, /href="\/kitchen"/);
+
+  // Owner retains direct permission to /frontdesk and /kitchen
+  const { canAccessPath } = env.load("lib/permissions.ts");
+  assert.equal(canAccessPath("owner", "/frontdesk"), true);
+  assert.equal(canAccessPath("owner", "/kitchen"), true);
+
+  // /dashboard/staff renders full-screen operational screen launcher links with min-h-11
+  const StaffPage = env.load("app/dashboard/staff/page.tsx").default;
+  const staffHtml = renderToStaticMarkup(React.createElement(StaffPage));
+  assert.match(staffHtml, /หน้าจอปฏิบัติการสำหรับเครื่องในร้าน/);
+  assert.match(staffHtml, /href="\/frontdesk"[^>]*class="[^"]*min-h-11|class="[^"]*min-h-11[^"]*"[^>]*href="\/frontdesk"/);
+  assert.match(staffHtml, /เปิดจอหน้าร้านเต็มจอ/);
+  assert.match(staffHtml, /href="\/kitchen"[^>]*class="[^"]*min-h-11|class="[^"]*min-h-11[^"]*"[^>]*href="\/kitchen"/);
+  assert.match(staffHtml, /เปิดจอครัว \/ บาร์เต็มจอ/);
 });

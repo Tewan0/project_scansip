@@ -134,6 +134,13 @@
       "when": 1798710689866,
       "tag": "0018_store_verification_and_admin_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798714092496,
+      "tag": "0019_multiple_storefront_photos",
+      "breakpoints": true
     }
   ]
 }

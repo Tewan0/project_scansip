@@ -27,7 +27,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "status", "kind", "paymentStatus", "totalAmount", "createdAt", "updatedAt", "slug", "logoUrl",
     "servingRequired", "deliveredAt", "billId", "transferRef", "name", "description", "imageUrl",
     "price", "isAvailable", "requestKey", "categoryId", "lastUsedAt", "windowKey", "count",
-    "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "adminNotes",
+    "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "storefrontPhotoPaths", "adminNotes",
     "statusReason", "reviewedBy", "reviewedAt",
     "subscriptionEndsAt", "disabledAt", "actorUserId", "actorEmail", "action", "targetStoreId", "detail",
   ];
@@ -36,8 +36,8 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
   ])]));
   const state = {
     stores: [
-      { id: "shop-a", ownerId: "owner", slug: "cafe-a", status: "active", plan: "free", maxTables: 15 },
-      { id: "shop-b", ownerId: "owner-b", slug: "cafe-b", status: "active", plan: "free", maxTables: 15 },
+      { id: "shop-a", ownerId: "owner", slug: "cafe-a", status: "active", plan: "free", maxTables: 15, storefrontPhotoPaths: [] },
+      { id: "shop-b", ownerId: "owner-b", slug: "cafe-b", status: "active", plan: "free", maxTables: 15, storefrontPhotoPaths: [] },
     ],
     staff: ["cashier", "kitchen"].includes(role) ? [{ id: "member-a", storeId: "shop-a", role, userId: role, email: "staff@example.com" }] : [],
     tables: [], orders: [], orderItems: [], menuItems: [], categories: [], serviceRequests: [], billPayments: [], chatRateLimits: [],
@@ -175,7 +175,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
             ...(table.tableName === "serviceRequests" ? { status: "pending", createdAt: new Date(), resolvedAt: null } : {}),
             ...(table.tableName === "orderItems" ? { status: "pending" } : {}),
             ...(table.tableName === "orders" ? { status: "pending", paymentStatus: "unpaid", servingRequired: false, deliveredAt: null } : {}),
-            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Date(), updatedAt: new Date() } : {}),
+            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, storefrontPhotoPaths: [], adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Date(), updatedAt: new Date() } : {}),
             ...(table.tableName === "platformAdmins" ? { role: "super_admin", disabledAt: null, createdAt: new Date() } : {}),
             ...(table.tableName === "platformAuditLogs" ? { detail: null, targetStoreId: null, createdAt: new Date() } : {}),
             ...row,
@@ -218,7 +218,15 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
       createSignedStorageUrl: async (bucket, filePath) =>
         `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?token=mock`,
       validatePrivateStoragePath: (value) => (value ? String(value) : null),
+      validatePrivateStoragePaths: (value) => (Array.isArray(value) ? value.filter(Boolean).map(String) : []),
+      resolveStorefrontPhotoPaths: (store) =>
+        Array.isArray(store?.storefrontPhotoPaths) && store.storefrontPhotoPaths.length > 0
+          ? [...store.storefrontPhotoPaths]
+          : store?.storefrontPhotoPath
+            ? [store.storefrontPhotoPath]
+            : [],
       deletePrivateStorageFile: async () => true,
+      removeStoragePaths: async () => undefined,
       isValidPrivateStoragePath: (filePath, ownerId) =>
         typeof filePath === "string" && filePath.startsWith(`${ownerId}/`),
       ...normalizedOverrides["@/utils/supabase/storage"],

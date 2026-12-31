@@ -1626,3 +1626,275 @@ test("Step 2.5A: reconcileOrphanedUploads('store-verifications') protects refere
     assert.ok(sql0018.includes(token), `Missing ${token} in migration 0018`);
   }
 });
+
+// --- 6. Step 2.6: Multiple Storefront Verification Photos (up to MAX_STOREFRONT_PHOTOS = 5) ---
+
+test("Step 2.6: onboarding accepts up to 5 storefront photos, dedupes, rejects 6th or non-array, and notifies count", async () => {
+  const fivePaths = [
+    "new-user/front-1.jpg",
+    "new-user/front-2.jpg",
+    "new-user/front-3.png",
+    "new-user/front-4.webp",
+    "new-user/front-5.jpg",
+  ];
+  const webhookCalls = [];
+  const fOk = adminFixture(
+    "new-user",
+    { ADMIN_NOTIFY_WEBHOOK_URL: "https://hooks.example.com/notify" },
+    {},
+    {
+      fetch: async (url, options) => {
+        webhookCalls.push({ url, body: JSON.parse(options.body) });
+        return Response.json({ ok: true });
+      },
+    }
+  );
+  const created = await fOk.load("app/actions/owner-auth.ts").createStoreOnboarding({
+    name: "Five Photo Cafe",
+    slug: "five-photo-cafe",
+    storefrontPhotoPaths: [...fivePaths, "new-user/front-1.jpg"], // includes duplicate -> dedupes to 5
+    storefrontPhotoPath: fivePaths[0],
+  });
+  assert.equal(created.success, true);
+  assert.deepEqual(Array.from(created.store.storefrontPhotoPaths), fivePaths);
+  assert.equal(created.store.storefrontPhotoPath, fivePaths[0]);
+  assert.equal("adminNotes" in created.store, false);
+  assert.equal("ownerId" in created.store, false);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(webhookCalls.length, 1);
+  assert.match(webhookCalls[0].body.content, /รูปหน้าร้าน: แนบแล้ว 5 รูป/);
+  assert.equal(webhookCalls[0].body.content.includes("front-1.jpg"), false);
+
+  // Zero photos notifies "ยังไม่ได้แนบ"
+  const zeroWebhookCalls = [];
+  const fZero = adminFixture(
+    "new-user",
+    { ADMIN_NOTIFY_WEBHOOK_URL: "https://hooks.example.com/notify" },
+    {},
+    {
+      fetch: async (_url, options) => {
+        zeroWebhookCalls.push(JSON.parse(options.body));
+        return Response.json({ ok: true });
+      },
+    }
+  );
+  const createdZero = await fZero.load("app/actions/owner-auth.ts").createStoreOnboarding({
+    name: "Zero Photo Cafe",
+    slug: "zero-photo-cafe",
+    storefrontPhotoPaths: [],
+  });
+  assert.equal(createdZero.success, true);
+  assert.deepEqual(Array.from(createdZero.store.storefrontPhotoPaths), []);
+  assert.equal(createdZero.store.storefrontPhotoPath, null);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.match(zeroWebhookCalls[0].content, /รูปหน้าร้าน: ยังไม่ได้แนบ/);
+
+  // 6th distinct photo rejected (400) with 0 DB writes
+  const sixPaths = [...fivePaths, "new-user/front-6.jpg"];
+  const fSix = adminFixture("new-user");
+  const sixRes = await fSix.load("app/api/store/route.ts").POST(
+    new Request("http://localhost/api/store", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({ name: "Six Cafe", slug: "six-cafe", storefrontPhotoPaths: sixPaths }),
+    })
+  );
+  assert.equal(sixRes.status, 400);
+  const sixJson = await sixRes.json();
+  assert.match(sixJson.error, /สูงสุด 5 รูป/);
+  assert.equal(fSix.writes.length, 0);
+
+  // Non-array or foreign path inside array rejected (400) with 0 DB writes
+  for (const badPaths of ["new-user/front-1.jpg", { a: 1 }, ["new-user/front-1.jpg", "other-user/hack.jpg"], [123]]) {
+    const fBad = adminFixture("new-user");
+    const res = await fBad.load("app/api/store/route.ts").POST(
+      new Request("http://localhost/api/store", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "http://localhost" },
+        body: JSON.stringify({ name: "Bad Multi", slug: "bad-multi", storefrontPhotoPaths: badPaths }),
+      })
+    );
+    assert.equal(res.status, 400, JSON.stringify(badPaths));
+    assert.equal(fBad.writes.length, 0);
+  }
+});
+
+test("Step 2.6: /api/store GET signs all photos, PUT diff-deletes only removed paths and rejects 6th photo", async () => {
+  const removed = [];
+  const signedCalls = [];
+  const f = adminFixture("owner", {}, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async createSignedUrl(filePath, expiresIn) {
+              signedCalls.push({ bucket, path: filePath, expiresIn });
+              return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?exp=${expiresIn}` }, error: null };
+            },
+            async remove(paths) {
+              removed.push({ bucket, paths: Array.from(paths) });
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  Object.assign(f.state.stores[0], {
+    name: "Multi Cafe",
+    storefrontPhotoPaths: ["owner/p1.jpg", "owner/p2.jpg", "owner/p3.jpg"],
+    storefrontPhotoPath: "owner/p1.jpg",
+  });
+
+  const storeRoute = f.load("app/api/store/route.ts");
+
+  // Public GET must not expose storefrontPhotoPaths or storefrontPhotoUrls
+  const pubData = (await (await storeRoute.GET(new Request("http://localhost/api/store?store=cafe-a"))).json()).data;
+  assert.equal("storefrontPhotoPaths" in pubData, false);
+  assert.equal("storefrontPhotoUrls" in pubData, false);
+
+  // Owner GET returns all 3 paths and 3 signed URLs
+  const getRes = await storeRoute.GET(new Request("http://localhost/api/store"));
+  assert.equal(getRes.status, 200);
+  const getData = (await getRes.json()).data;
+  assert.deepEqual(getData.storefrontPhotoPaths, ["owner/p1.jpg", "owner/p2.jpg", "owner/p3.jpg"]);
+  assert.equal(getData.storefrontPhotoUrls.length, 3);
+  assert.equal(getData.storefrontPhotoPath, "owner/p1.jpg");
+  assert.equal(getData.storefrontPhotoUrl, getData.storefrontPhotoUrls[0]);
+  assert.equal(signedCalls.length, 3);
+
+  // PUT keeps p1 & p3, removes p2, adds p4 & p5 -> diff-deletes ONLY ["owner/p2.jpg"]
+  const putRes = await storeRoute.PUT(new Request("http://localhost/api/store", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({
+      storefrontPhotoPaths: ["owner/p1.jpg", "owner/p3.jpg", "owner/p4.jpg", "owner/p5.jpg"],
+    }),
+  }));
+  assert.equal(putRes.status, 200);
+  const putData = (await putRes.json()).data;
+  assert.deepEqual(putData.storefrontPhotoPaths, ["owner/p1.jpg", "owner/p3.jpg", "owner/p4.jpg", "owner/p5.jpg"]);
+  assert.equal(putData.storefrontPhotoPath, "owner/p1.jpg");
+  assert.equal(putData.storefrontPhotoUrls.length, 4);
+  assert.deepEqual(removed, [{ bucket: "store-verifications", paths: ["owner/p2.jpg"] }]);
+
+  // PUT with 6 photos rejected (400) with no writes and no deletions
+  const writesBefore = f.writes.length;
+  const sixPut = await storeRoute.PUT(new Request("http://localhost/api/store", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json", origin: "http://localhost" },
+    body: JSON.stringify({
+      storefrontPhotoPaths: [
+        "owner/p1.jpg", "owner/p3.jpg", "owner/p4.jpg", "owner/p5.jpg", "owner/p6.jpg", "owner/p7.jpg",
+      ],
+    }),
+  }));
+  assert.equal(sixPut.status, 400);
+  assert.equal(f.writes.length, writesBefore);
+  assert.equal(removed.length, 1);
+});
+
+test("Step 2.6: Admin list/Inspector return all 5 signed photos, Safe Hard-Delete removes all 5, reconcile protects all, and migration 0019 matches schema", async () => {
+  const fivePaths = [
+    "owner-5/p1.jpg",
+    "owner-5/p2.jpg",
+    "owner-5/p3.jpg",
+    "owner-5/p4.jpg",
+    "owner-5/p5.jpg",
+  ];
+  const removedCalls = [];
+  const f = adminFixture("admin-user", { PLATFORM_ADMIN_EMAILS: "admin@scansip.app" }, {
+    "@/utils/supabase/admin": {
+      createAdminClient: () => ({
+        storage: {
+          from: (bucket) => ({
+            async createSignedUrl(filePath, expiresIn) {
+              return { data: { signedUrl: `https://example.supabase.co/storage/v1/object/sign/${bucket}/${filePath}?exp=${expiresIn}` }, error: null };
+            },
+            async list(prefix) {
+              if (!prefix) return { data: [{ name: "owner-5", id: null }], error: null };
+              return {
+                data: [
+                  ...fivePaths.map((p, idx) => ({ name: p.split("/")[1], id: String(idx + 1), updated_at: "2026-06-01T00:00:00Z" })),
+                  { name: "orphan-6.jpg", id: "99", updated_at: "2026-06-01T00:00:00Z" },
+                ],
+                error: null,
+              };
+            },
+            async remove(paths) {
+              removedCalls.push({ bucket, paths: Array.from(paths) });
+              return { error: null };
+            },
+          }),
+        },
+      }),
+    },
+  });
+  f.state.stores = [{
+    id: STORE_UUID_1,
+    ownerId: "owner-5",
+    name: "Gallery Cafe",
+    slug: "gallery-cafe",
+    logoUrl: null,
+    storefrontPhotoPaths: [...fivePaths],
+    storefrontPhotoPath: fivePaths[0],
+    status: "pending_review",
+    plan: "free",
+    maxTables: 15,
+    dailyAiLimit: 100,
+    createdAt: new Date("2026-06-05T10:00:00Z"),
+    updatedAt: new Date("2026-06-05T10:00:00Z"),
+  }];
+
+  // 1) GET /api/admin/stores returns storefrontPhotoCount: 5 and hasStorefrontPhoto: true
+  const listRes = await f.load("app/api/admin/stores/route.ts").GET(new Request("http://localhost/api/admin/stores"));
+  assert.equal(listRes.status, 200);
+  const listStore = (await listRes.json()).data[0];
+  assert.equal(listStore.storefrontPhotoCount, 5);
+  assert.equal(listStore.hasStorefrontPhoto, true);
+
+  // 2) GET /api/admin/stores/[id] Inspector signs all 5 photos in parallel
+  const detailRoute = f.load("app/api/admin/stores/[id]/route.ts");
+  const inspectRes = await detailRoute.GET(new Request(`http://localhost/api/admin/stores/${STORE_UUID_1}`), params(STORE_UUID_1));
+  assert.equal(inspectRes.status, 200);
+  const inspected = (await inspectRes.json()).data.store;
+  assert.deepEqual(inspected.storefrontPhotoPaths, fivePaths);
+  assert.equal(inspected.storefrontPhotoUrls.length, 5);
+  assert.equal(inspected.storefrontPhotoPath, fivePaths[0]);
+  assert.equal(inspected.storefrontPhotoUrl, inspected.storefrontPhotoUrls[0]);
+  assert.equal(inspected.storefrontPhotoCount, 5);
+
+  // 3) reconcileOrphanedUploads("store-verifications") protects all 5 array entries and deletes only orphan-6.jpg
+  const reconcileSummary = await f.load("lib/storage-reconcile.ts").reconcileOrphanedUploads("store-verifications", {
+    now: Date.parse("2026-06-15T12:00:00Z"),
+  });
+  assert.equal(reconcileSummary.referencedCount, 5);
+  assert.equal(reconcileSummary.orphanCount, 1);
+  assert.deepEqual(Array.from(reconcileSummary.orphans), ["owner-5/orphan-6.jpg"]);
+  assert.deepEqual(removedCalls[0], { bucket: "store-verifications", paths: ["owner-5/orphan-6.jpg"] });
+
+  // 4) DELETE /api/admin/stores/[id] removes all 5 photos from store-verifications post-commit
+  removedCalls.length = 0;
+  const delRes = await detailRoute.DELETE(
+    deleteReq(`http://localhost/api/admin/stores/${STORE_UUID_1}`, { confirmSlug: "gallery-cafe", reason: "ลบเทสต์ 5 รูป" }),
+    params(STORE_UUID_1)
+  );
+  assert.equal(delRes.status, 200);
+  const delData = (await delRes.json()).data;
+  assert.equal(delData.storageRemovedCount, 5);
+  assert.equal(delData.storageCleanupFailed, false);
+  assert.deepEqual(removedCalls, [{ bucket: "store-verifications", paths: fivePaths }]);
+
+  // 5) Migration 0019 SQL checks
+  const sql0019 = fs.readFileSync(path.join(root, "drizzle/0019_multiple_storefront_photos.sql"), "utf8");
+  for (const token of [
+    "SET LOCAL lock_timeout = '3s'",
+    "SET LOCAL statement_timeout = '30s'",
+    'ALTER TABLE "stores" ADD COLUMN IF NOT EXISTS "storefront_photo_paths" text[] DEFAULT \'{}\'::text[] NOT NULL',
+    'UPDATE "stores" SET "storefront_photo_paths" = ARRAY["storefront_photo_path"] WHERE "storefront_photo_path" IS NOT NULL AND cardinality("storefront_photo_paths") = 0',
+    "stores_storefront_photo_paths_check",
+    'cardinality("storefront_photo_paths") <= 5',
+  ]) {
+    assert.ok(sql0019.includes(token), `Missing ${token} in migration 0019`);
+  }
+});

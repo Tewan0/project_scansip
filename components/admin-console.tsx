@@ -79,6 +79,7 @@ export interface AdminStoreRow {
   contactPhone: string | null;
   address: string | null;
   socialUrl: string | null;
+  storefrontPhotoCount?: number;
   hasStorefrontPhoto: boolean;
   hasAdminNotes: boolean;
   statusReason: string | null;
@@ -112,8 +113,11 @@ export interface AdminStoreDetail {
     contactPhone: string | null;
     address: string | null;
     socialUrl: string | null;
+    storefrontPhotoPaths?: string[];
+    storefrontPhotoUrls?: string[];
     storefrontPhotoPath: string | null;
     storefrontPhotoUrl: string | null;
+    storefrontPhotoCount?: number;
     hasStorefrontPhoto: boolean;
     adminNotes: string | null;
     statusReason: string | null;
@@ -266,6 +270,10 @@ function storeRowFromDetail(detail: AdminStoreDetail): AdminStoreRow {
     contactPhone: detail.store.contactPhone,
     address: detail.store.address,
     socialUrl: detail.store.socialUrl,
+    storefrontPhotoCount:
+      detail.store.storefrontPhotoCount ??
+      detail.store.storefrontPhotoPaths?.length ??
+      (detail.store.hasStorefrontPhoto ? 1 : 0),
     hasStorefrontPhoto: detail.store.hasStorefrontPhoto,
     hasAdminNotes: Boolean(detail.store.adminNotes?.trim()),
     statusReason: detail.store.statusReason,
@@ -1204,15 +1212,19 @@ export function AdminConsole({
                               <Badge variant="secondary">
                                 แพ็กเกจ {STORE_PLAN_LABELS[store.plan]}
                               </Badge>
-                              {store.hasStorefrontPhoto && (
-                                <Badge
-                                  variant="outline"
-                                  className="border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-200"
-                                >
-                                  <Camera className="size-3" aria-hidden="true" />
-                                  <span>มีรูปหน้าร้าน</span>
-                                </Badge>
-                              )}
+                              {(() => {
+                                const photoCount =
+                                  store.storefrontPhotoCount ?? (store.hasStorefrontPhoto ? 1 : 0);
+                                return photoCount > 0 ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="border-sky-300 bg-sky-50 text-sky-900 dark:border-sky-700 dark:bg-sky-950/50 dark:text-sky-200"
+                                  >
+                                    <Camera className="size-3" aria-hidden="true" />
+                                    <span>มีรูปหน้าร้าน ({photoCount} รูป)</span>
+                                  </Badge>
+                                ) : null;
+                              })()}
                               {safeHttpsUrl(store.socialUrl) && (
                                 <Badge
                                   variant="outline"
@@ -1818,7 +1830,19 @@ export function AdminConsole({
             (() => {
               const dStore = inspectorDetail.store;
               const dCounts = inspectorDetail.counts;
-              const safePhotoUrl = safeHttpsUrl(dStore.storefrontPhotoUrl);
+              const rawPhotoUrls =
+                Array.isArray(dStore.storefrontPhotoUrls) && dStore.storefrontPhotoUrls.length > 0
+                  ? dStore.storefrontPhotoUrls
+                  : dStore.storefrontPhotoUrl
+                    ? [dStore.storefrontPhotoUrl]
+                    : [];
+              const safePhotoUrls = rawPhotoUrls
+                .map((url) => safeHttpsUrl(url))
+                .filter((url): url is string => Boolean(url));
+              const totalPhotoCount =
+                dStore.storefrontPhotoCount ??
+                dStore.storefrontPhotoPaths?.length ??
+                (safePhotoUrls.length > 0 ? safePhotoUrls.length : dStore.hasStorefrontPhoto ? 1 : 0);
               const safeSocialUrl = safeHttpsUrl(dStore.socialUrl);
               const detailRow = storeRowFromDetail(inspectorDetail);
               const isInspectorBusy = busyStoreId === dStore.id;
@@ -1852,37 +1876,65 @@ export function AdminConsole({
                       </span>
                     </div>
 
-                    {/* Storefront Photo */}
+                    {/* Storefront Photos Gallery */}
                     <div className="space-y-2">
-                      {safePhotoUrl ? (
+                      {safePhotoUrls.length > 0 ? (
                         <div className="space-y-2">
-                          <div className="overflow-hidden rounded-lg border border-border bg-background">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={safePhotoUrl}
-                              alt={`รูปหน้าร้านจริงของ ${dStore.name}`}
-                              loading="lazy"
-                              className="max-h-64 w-full object-cover"
-                            />
-                          </div>
-                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                            <span className="text-muted-foreground">
-                              รูปหน้าร้านจริง (ลิงก์ส่วนตัวอายุ 5 นาที)
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                            <span>
+                              รูปหน้าร้านจริง ({safePhotoUrls.length} รูป · ลิงก์ส่วนตัวอายุ 5 นาที)
                             </span>
-                            <a
-                              href={safePhotoUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex min-h-9 items-center gap-1 font-medium text-primary underline underline-offset-4 hover:opacity-80"
-                            >
-                              <ExternalLink className="size-3.5" aria-hidden="true" />
-                              <span>เปิดรูปเต็ม</span>
-                            </a>
+                          </div>
+                          <div
+                            className={`grid gap-3 ${
+                              safePhotoUrls.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
+                            }`}
+                          >
+                            {safePhotoUrls.map((photoUrl, idx) => (
+                              <div
+                                key={`${photoUrl}-${idx}`}
+                                className="overflow-hidden rounded-lg border border-border bg-background"
+                              >
+                                <div className="relative bg-muted/30">
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={photoUrl}
+                                    alt={`รูปหน้าร้านจริงของ ${dStore.name} รูปที่ ${idx + 1}`}
+                                    loading="lazy"
+                                    className={
+                                      safePhotoUrls.length === 1
+                                        ? "max-h-64 w-full object-cover"
+                                        : "h-44 w-full object-cover"
+                                    }
+                                  />
+                                  <Badge
+                                    variant="secondary"
+                                    className="absolute left-2 top-2 bg-background/90 text-[11px] tabular-nums text-foreground shadow-xs"
+                                  >
+                                    รูปที่ {idx + 1}/{safePhotoUrls.length}
+                                  </Badge>
+                                </div>
+                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+                                  <span className="tabular-nums text-muted-foreground">
+                                    รูปที่ {idx + 1}/{safePhotoUrls.length}
+                                  </span>
+                                  <a
+                                    href={photoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex min-h-9 items-center gap-1 font-medium text-primary underline underline-offset-4 hover:opacity-80"
+                                  >
+                                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                                    <span>เปิดรูปเต็ม</span>
+                                  </a>
+                                </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
-                      ) : dStore.hasStorefrontPhoto ? (
+                      ) : totalPhotoCount > 0 ? (
                         <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
-                          มีไฟล์รูปหน้าร้านในระบบ แต่ไม่สามารถสร้างลิงก์ชั่วคราวได้ในขณะนี้ กรุณาลองรีเฟรช
+                          มีไฟล์รูปหน้าร้านในระบบ ({totalPhotoCount} รูป) แต่ไม่สามารถสร้างลิงก์ชั่วคราวได้ในขณะนี้ กรุณาลองรีเฟรช
                         </div>
                       ) : (
                         <div className="flex items-center gap-2 rounded-lg border border-dashed border-border bg-background px-3 py-3 text-xs text-muted-foreground">

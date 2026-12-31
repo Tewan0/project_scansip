@@ -129,19 +129,19 @@ test("upload attempts share account quota across buckets and cannot spoof identi
   assert.equal((await f.post(upload())).status, 201);
 });
 
-test("onboarding has lower upload limits, permits only logos and cannot reset quota by becoming owner", async () => {
+test("onboarding has lower upload limits (6/min, 15/day), permits logos/verifications and cannot reset quota by becoming owner", async () => {
   const f = setupUpload("new-user");
   assert.equal((await f.post(upload())).status, 403);
-  for (let i = 0; i < 2; i++) assert.equal((await f.post(upload("restaurant-logos"))).status, 201);
+  for (let i = 0; i < 5; i++) assert.equal((await f.post(upload("restaurant-logos"))).status, 201);
   assert.equal((await f.post(upload("restaurant-logos"))).status, 429);
-  assert.equal(f.calls.length, 2);
+  assert.equal(f.calls.length, 5);
   f.state.stores.push({ id: "new-store", ownerId: "new-user", slug: "new" });
   assert.equal((await f.post(upload())).status, 201);
-  assert.ok(f.state.chatRateLimits.every(row => row.count === 4));
+  assert.ok(f.state.chatRateLimits.every(row => row.count === 7));
 });
 
 test("upload daily cap survives minute rollover and module reload, without blocking other accounts", async () => {
-  for (const [role, max] of [["owner", 100], ["new-user", 10]]) {
+  for (const [role, max] of [["owner", 100], ["new-user", 15]]) {
     const f = setupUpload(role);
     await f.post(upload("restaurant-logos"));
     const daily = f.state.chatRateLimits.find(row => row.id.endsWith(":86400000")); daily.count = max;

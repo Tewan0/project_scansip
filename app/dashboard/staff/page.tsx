@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useConfirmation } from "@/hooks/use-confirmation";
 
 // Shadcn UI Components
@@ -32,6 +33,8 @@ import {
   Shield,
   ChefHat,
   Receipt,
+  Armchair,
+  Monitor,
 } from "lucide-react";
 
 interface StaffMember {
@@ -229,6 +232,37 @@ export default function ManageStaffPage() {
           <span>{statusMessage.text}</span>
         </div>
       )}
+
+      {/* Operational Screens Utility Card for Shop Devices */}
+      <Card className="border-border">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Monitor className="size-4 text-foreground" aria-hidden="true" />
+            <CardTitle className="text-base font-bold">หน้าจอปฏิบัติการสำหรับเครื่องในร้าน</CardTitle>
+          </div>
+          <CardDescription className="text-xs">
+            เจ้าของร้านสามารถเปิดจอหน้าร้านหรือจอครัวโดยตรงบน iPad / แท็บเล็ตประจำร้านได้ทันทีโดยไม่ต้องสลับบัญชี
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-2.5">
+          <Button
+            variant="outline"
+            render={<Link href="/frontdesk" />}
+            className="min-h-11 px-4 text-xs sm:text-sm"
+          >
+            <Armchair className="size-4" aria-hidden="true" />
+            <span>เปิดจอหน้าร้านเต็มจอ</span>
+          </Button>
+          <Button
+            variant="outline"
+            render={<Link href="/kitchen" />}
+            className="min-h-11 px-4 text-xs sm:text-sm"
+          >
+            <ChefHat className="size-4" aria-hidden="true" />
+            <span>เปิดจอครัว / บาร์เต็มจอ</span>
+          </Button>
+        </CardContent>
+      </Card>
 
       {/* Add Staff Section with Shadcn Card */}
       <Card className="border-border">

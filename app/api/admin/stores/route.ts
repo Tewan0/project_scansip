@@ -13,6 +13,7 @@ import {
   effectiveStoreStatus,
   type StoreStatus,
 } from "@/lib/store-governance";
+import { resolveStorefrontPhotoPaths } from "@/utils/supabase/storage";
 
 const VALID_STATUS_FILTERS = new Set(["all", "pending_review", "active", "suspended", "rejected"]);
 const MAX_ADMIN_STORES = 200;
@@ -116,35 +117,39 @@ export async function GET(req: Request) {
       for (const row of billPaymentCounts) billPaymentCountByStore.set(row.storeId, Number(row.count) || 0);
     }
 
-    const data = storeRows.map((store) => ({
-      id: store.id,
-      name: store.name,
-      slug: store.slug,
-      logoUrl: store.logoUrl,
-      openingTime: store.openingTime,
-      closingTime: store.closingTime,
-      currency: store.currency,
-      status: effectiveStoreStatus(store),
-      plan: store.plan ?? "free",
-      maxTables: effectiveMaxTables(store),
-      dailyAiLimit: effectiveDailyAiLimit(store, 100),
-      contactPhone: store.contactPhone ?? null,
-      address: store.address ?? null,
-      socialUrl: store.socialUrl ?? null,
-      hasStorefrontPhoto: Boolean(store.storefrontPhotoPath),
-      hasAdminNotes: Boolean(store.adminNotes?.trim()),
-      statusReason: store.statusReason ?? null,
-      reviewedBy: store.reviewedBy ?? null,
-      reviewedAt: store.reviewedAt ?? null,
-      subscriptionEndsAt: store.subscriptionEndsAt ?? null,
-      createdAt: store.createdAt,
-      updatedAt: store.updatedAt,
-      ownerEmail: ownerEmailByStore.get(store.id) ?? null,
-      tableCount: tableCountByStore.get(store.id) ?? 0,
-      menuCount: menuCountByStore.get(store.id) ?? 0,
-      orderCount: orderCountByStore.get(store.id) ?? 0,
-      billPaymentCount: billPaymentCountByStore.get(store.id) ?? 0,
-    }));
+    const data = storeRows.map((store) => {
+      const storefrontPhotoCount = resolveStorefrontPhotoPaths(store).length;
+      return {
+        id: store.id,
+        name: store.name,
+        slug: store.slug,
+        logoUrl: store.logoUrl,
+        openingTime: store.openingTime,
+        closingTime: store.closingTime,
+        currency: store.currency,
+        status: effectiveStoreStatus(store),
+        plan: store.plan ?? "free",
+        maxTables: effectiveMaxTables(store),
+        dailyAiLimit: effectiveDailyAiLimit(store, 100),
+        contactPhone: store.contactPhone ?? null,
+        address: store.address ?? null,
+        socialUrl: store.socialUrl ?? null,
+        storefrontPhotoCount,
+        hasStorefrontPhoto: storefrontPhotoCount > 0,
+        hasAdminNotes: Boolean(store.adminNotes?.trim()),
+        statusReason: store.statusReason ?? null,
+        reviewedBy: store.reviewedBy ?? null,
+        reviewedAt: store.reviewedAt ?? null,
+        subscriptionEndsAt: store.subscriptionEndsAt ?? null,
+        createdAt: store.createdAt,
+        updatedAt: store.updatedAt,
+        ownerEmail: ownerEmailByStore.get(store.id) ?? null,
+        tableCount: tableCountByStore.get(store.id) ?? 0,
+        menuCount: menuCountByStore.get(store.id) ?? 0,
+        orderCount: orderCountByStore.get(store.id) ?? 0,
+        billPaymentCount: billPaymentCountByStore.get(store.id) ?? 0,
+      };
+    });
 
     return NextResponse.json({ success: true, data, counts }, { headers: PRIVATE_HEADERS });
   } catch (error) {

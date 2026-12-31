@@ -47,9 +47,19 @@ export async function reconcileOrphanedUploads(
   const referenced = new Set<string>();
   if (bucket === "store-verifications") {
     const livePaths = await db
-      .select({ path: stores.storefrontPhotoPath })
+      .select({
+        paths: stores.storefrontPhotoPaths,
+        path: stores.storefrontPhotoPath,
+      })
       .from(stores);
     for (const row of livePaths) {
+      if (Array.isArray(row.paths)) {
+        for (const entry of row.paths) {
+          if (typeof entry === "string" && entry.trim()) {
+            referenced.add(entry.trim());
+          }
+        }
+      }
       if (typeof row.path === "string" && row.path.trim()) {
         referenced.add(row.path.trim());
       }

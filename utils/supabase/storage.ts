@@ -1,6 +1,7 @@
 import "server-only";
 import { AccessError } from "@/lib/access-error";
 import { safeErrorMeta } from "@/lib/auth";
+import { MAX_STOREFRONT_PHOTOS } from "@/lib/image-upload";
 import { removeStoragePaths, type StorageBucket } from "@/utils/supabase/storage-io";
 export {
   uploadStorageFile,
@@ -73,6 +74,57 @@ export function validatePrivateStoragePath(
     throw new AccessError("กรุณาอัปโหลดรูปหน้าร้านด้วยบัญชีของร้านนี้", 400);
   }
   return value;
+}
+
+export function resolveStorefrontPhotoPaths(store: {
+  storefrontPhotoPaths?: readonly string[] | null;
+  storefrontPhotoPath?: string | null;
+}): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(store.storefrontPhotoPaths)) {
+    for (const entry of store.storefrontPhotoPaths) {
+      if (typeof entry !== "string") continue;
+      const trimmed = entry.trim();
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      result.push(trimmed);
+      if (result.length >= MAX_STOREFRONT_PHOTOS) break;
+    }
+  }
+  if (result.length === 0 && typeof store.storefrontPhotoPath === "string") {
+    const legacy = store.storefrontPhotoPath.trim();
+    if (legacy) result.push(legacy);
+  }
+  return result;
+}
+
+export function validatePrivateStoragePaths(
+  value: unknown,
+  ownerId: string,
+  existing: readonly string[] = []
+): string[] {
+  if (value === null || value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new AccessError("รายการรูปหน้าร้านไม่ถูกต้อง", 400);
+  }
+  if (value.length > MAX_STOREFRONT_PHOTOS * 4) {
+    throw new AccessError(`อัปโหลดรูปหน้าร้านได้สูงสุด ${MAX_STOREFRONT_PHOTOS} รูป`, 400);
+  }
+  const existingSet = new Set(existing);
+  const result: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    const existingMatch = typeof entry === "string" && existingSet.has(entry) ? entry : null;
+    const validated = validatePrivateStoragePath(entry, ownerId, existingMatch);
+    if (!validated || seen.has(validated)) continue;
+    seen.add(validated);
+    result.push(validated);
+    if (result.length > MAX_STOREFRONT_PHOTOS) {
+      throw new AccessError(`อัปโหลดรูปหน้าร้านได้สูงสุด ${MAX_STOREFRONT_PHOTOS} รูป`, 400);
+    }
+  }
+  return result;
 }
 
 export async function deletePrivateStorageFile(
