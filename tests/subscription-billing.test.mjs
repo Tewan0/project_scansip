@@ -1491,8 +1491,8 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
       storeId: "shop-a",
       tableNumber: i,
       status: occupied ? "occupied" : "available",
-      currentSessionToken: occupied ? "tk_existing_10" : null,
-      currentQrToken: occupied ? "qr_existing_10" : null,
+      currentSessionToken: occupied ? "round-10" : null,
+      currentQrToken: occupied ? "qr-10" : null,
       qrExpiresAt: occupied ? new Date(now + 60 * 60 * 1000) : null,
       sessionStartedAt: occupied ? new Date(now - 60 * 60 * 1000) : null,
     });
@@ -1537,7 +1537,7 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
   // Already-occupied table 10 STILL supports idempotent open_session, staff add-order, renew_qr, and close_session
   const idempotentOccupied = await downRoute.POST(request({ action: "open_session", tableNumber: 10 }));
   assert.equal(idempotentOccupied.status, 200);
-  assert.equal((await idempotentOccupied.json()).data.currentSessionToken, "tk_existing_10");
+  assert.equal((await idempotentOccupied.json()).data.currentSessionToken, "round-10");
 
   const occupiedPos = await staffOrdersRoute.POST(
     new Request("http://localhost/api/staff/orders", {
@@ -1556,7 +1556,7 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
   fDown.state.orders = [];
 
   const renewed = await downRoute.POST(
-    request({ action: "renew_qr", tableNumber: 10, expectedQrToken: "qr_existing_10" })
+    request({ action: "renew_qr", tableNumber: 10, expectedQrToken: "qr-10" })
   );
   assert.equal(renewed.status, 200);
 
@@ -1564,7 +1564,7 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
     request({
       action: "close_session",
       tableNumber: 10,
-      expectedSessionToken: "tk_existing_10",
+      expectedSessionToken: "round-10",
     })
   );
   assert.equal(closed.status, 200);
