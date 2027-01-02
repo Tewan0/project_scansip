@@ -11,6 +11,7 @@ import { isValidOperationalTableNumber, MIN_TABLE_COUNT } from "@/lib/table-sett
 import {
   assertStoreAllowsOperations,
   assertStoreAllowsOwnerDashboardWrite,
+  assertTableWithinPlanQuota,
   effectiveMaxTables,
   effectiveStoreStatus,
   resolveEffectivePlan,
@@ -138,8 +139,9 @@ export async function POST(req: Request) {
 
       // Share-lock the store so concurrent tables do not block each other while still
       // serializing with sync_tables (which locks stores FOR UPDATE).
-      await tx.select({ id: stores.id }).from(stores)
+      const [lockedStore] = await tx.select().from(stores)
         .where(eq(stores.id, store.id)).for("share");
+      if (!lockedStore) throw new TableError("ไม่พบร้านค้า", 404);
       const matchingTables = await tx.select().from(tables)
         .where(and(eq(tables.storeId, store.id), eq(tables.tableNumber, tableNumber)))
         .orderBy(asc(tables.id)).for("update");
@@ -161,6 +163,9 @@ export async function POST(req: Request) {
       if (action === "open_session") {
         // Repeated clicks must not replace the QR of an existing session.
         if (table.status === "occupied" && table.currentSessionToken) return table;
+        // Drain-only soft lock: occupied over-quota tables can finish their round,
+        // but empty tables above the current effective plan quota cannot start new rounds.
+        assertTableWithinPlanQuota(lockedStore, table.tableNumber);
         const [opened] = await tx.update(tables).set({
           status: "occupied", currentSessionToken: "tk_" + randomBytes(16).toString("hex"),
           sessionStartedAt: new Date(),

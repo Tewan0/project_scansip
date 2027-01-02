@@ -1624,7 +1624,10 @@ test("SettingsPage displays effective plan/quotas and links to /dashboard/billin
   const f = fixture(
     "owner",
     {
-      react: rt.react,
+      react: {
+        ...rt.react,
+        useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+      },
       "next/link": { default: "Link" },
       "next/navigation": { useRouter: () => ({ refresh() {}, push() {} }) },
       "@/app/actions/owner-auth": { checkSlugAvailability: async () => ({ available: true }) },
@@ -1677,5 +1680,159 @@ test("SettingsPage displays effective plan/quotas and links to /dashboard/billin
     assert.ok(billingBtn, "SettingsPage should include a link button to /dashboard/billing");
   } finally {
     rt.dispose();
+  }
+});
+
+test("FrontdeskBoard and CounterPosDialog enforce drain-only soft lock on empty over-quota tables while keeping occupied ones active", async () => {
+  const rt = createHookRuntime();
+  const sampleTables = [
+    { id: "t1", tableNumber: 1, status: "available", currentSessionToken: null, currentQrToken: null, qrExpiresAt: null, sessionStartedAt: null },
+    { id: "t6", tableNumber: 6, status: "available", currentSessionToken: null, currentQrToken: null, qrExpiresAt: null, sessionStartedAt: null },
+    { id: "t7", tableNumber: 7, status: "occupied", currentSessionToken: "tk_7", currentQrToken: "qr_7", qrExpiresAt: new Date(Date.now() + 3600_000).toISOString(), sessionStartedAt: new Date().toISOString() },
+  ];
+  let postedOpenCount = 0;
+  const f = fixture(
+    "owner",
+    {
+      react: {
+        ...rt.react,
+        useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(),
+      },
+      "next/link": { default: "Link" },
+      "next/navigation": { useRouter: () => ({ replace() {}, push() {}, refresh() {} }) },
+      "qrcode.react": { QRCodeSVG: "QRCodeSVG" },
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogDescription", "DialogHeader", "DialogTitle"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/counter-pos-dialog": { CounterPosDialog: "CounterPosDialog" },
+      "@/components/menu-availability-drawer": { MenuAvailabilityDrawer: "MenuAvailabilityDrawer" },
+      "@/components/print-sheet": { PrintSheetDialog: "PrintSheetDialog" },
+      "@/hooks/use-confirmation": { useConfirmation: () => ({ confirm: async () => true, confirmationDialog: null }) },
+      "@/hooks/use-online-status": { useOnlineStatus: () => true },
+      "@/hooks/use-wake-lock": { useWakeLock: () => undefined },
+    },
+    {
+      setInterval: () => 1,
+      clearInterval() {},
+      fetch: async (url, init) => {
+        if (String(url).startsWith("/api/bills")) {
+          return Response.json({ success: true, data: [], currentCount: 0, historyCount: 0, pageCount: 1, page: 1 });
+        }
+        if (String(url) === "/api/service-requests") {
+          return Response.json({ success: true, data: [] });
+        }
+        if (init?.method === "POST") {
+          postedOpenCount++;
+          return Response.json({ success: false, error: "blocked" }, { status: 403 });
+        }
+        return Response.json({
+          success: true,
+          data: sampleTables,
+          canManageTables: true,
+          store: { id: "shop-a", name: "Cafe", slug: "cafe", maxTables: 5, effectivePlan: "free" },
+        });
+      },
+    }
+  );
+
+  const { FrontdeskBoard } = f.load("components/frontdesk-board.tsx");
+  const render = () => rt.render(() => FrontdeskBoard());
+
+  try {
+    render();
+    await rt.flush();
+    let tree = render();
+    const initialText = text(tree);
+
+    assert.match(initialText, /มี 1 โต๊ะ \(หมายเลขเกิน 5\) ถูกล็อกการเปิดรอบใหม่ตามแพ็กเกจปัจจุบัน/);
+    const tile6 = nodes(tree).find((n) => n.props?.["data-table"] === 6);
+    const tile7 = nodes(tree).find((n) => n.props?.["data-table"] === 7);
+    assert.ok(tile6 && tile7);
+    assert.equal(tile6.props["data-plan-locked"], "true");
+    assert.match(text(tile6), /ล็อกตามแพ็กเกจ/);
+    assert.equal(tile7.props["data-plan-locked"], undefined);
+
+    // Table 7 (occupied > 5) stays fully operational: has QR, add order, close table
+    tile7.props.onClick();
+    tree = render();
+    const panel7Text = text(tree);
+    assert.match(panel7Text, /สั่งเพิ่มให้โต๊ะ 7/);
+    assert.match(panel7Text, /ปิดโต๊ะ/);
+
+    // Table 6 (available > 5) shows locked panel with disabled CTA and upgrade link, never posts open_session
+    tile6.props.onClick();
+    tree = render();
+    const panel6Text = text(tree);
+    assert.match(panel6Text, /โต๊ะนี้ถูกล็อกตามโควตาแพ็กเกจ/);
+    const lockedBtn = nodes(tree).find((n) => n.type === "Button" && text(n).includes("ล็อกตามแพ็กเกจ (เกิน 5 โต๊ะ)"));
+    assert.ok(lockedBtn);
+    assert.equal(lockedBtn.props.disabled, true);
+    assert.equal(nodes(tree).find((n) => n.type === "Button" && text(n).includes("เปิดโต๊ะและสร้าง QR")), undefined);
+    assert.equal(postedOpenCount, 0);
+
+    // CounterPosDialog passes maxTables=5
+    const posNode = nodes(tree).find((n) => n.type === "CounterPosDialog");
+    assert.equal(posNode?.props.maxTables, 5);
+  } finally {
+    rt.dispose();
+  }
+
+  // CounterPosDialog unit check: disables empty table 6 (>5), keeps occupied table 7 & empty table 1 selectable
+  const rtPos = createHookRuntime();
+  const fPos = fixture(
+    "owner",
+    {
+      react: rtPos.react,
+      "@/components/ui/badge": ui(["Badge"]),
+      "@/components/ui/button": ui(["Button"]),
+      "@/components/ui/dialog": ui(["Dialog", "DialogContent", "DialogDescription", "DialogHeader", "DialogTitle"]),
+      "@/components/ui/input": ui(["Input"]),
+      "@/components/menu-item-detail-dialog": { MenuItemDetailDialog: "MenuItemDetailDialog" },
+    },
+    {
+      fetch: async (url) => {
+        if (String(url).startsWith("/api/menu")) {
+          return Response.json({ success: true, data: [{ id: "m1", name: "ชา", price: "40.00", isAvailable: true, optionGroups: [] }] });
+        }
+        return Response.json({ success: true, data: [] });
+      },
+    }
+  );
+  const { CounterPosDialog } = fPos.load("components/counter-pos-dialog.tsx");
+  const posTables = [
+    { id: "t6", tableNumber: 6, status: "available", currentSessionToken: null, currentQrToken: null, qrExpiresAt: null, sessionStartedAt: null },
+    { id: "t7", tableNumber: 7, status: "occupied", currentSessionToken: "tk_7", currentQrToken: "qr_7", qrExpiresAt: null, sessionStartedAt: null },
+    { id: "t1", tableNumber: 1, status: "available", currentSessionToken: null, currentQrToken: null, qrExpiresAt: null, sessionStartedAt: null },
+  ];
+  const renderPos = () =>
+    rtPos.render(() =>
+      CounterPosDialog({
+        open: true,
+        onOpenChange: () => {},
+        tables: posTables,
+        maxTables: 5,
+        initialChannel: "dine_in",
+      })
+    );
+
+  try {
+    renderPos();
+    await rtPos.flush();
+    const posTree = renderPos();
+    const select = nodes(posTree).find((n) => n.props?.id === "counter-pos-table");
+    assert.ok(select);
+    assert.equal(select.props.value, 1, "should default to first non-locked table (table 1)");
+    const options = nodes(select).filter((n) => n.type === "option");
+    const opt1 = options.find((o) => o.props.value === 1);
+    const opt6 = options.find((o) => o.props.value === 6);
+    const opt7 = options.find((o) => o.props.value === 7);
+    assert.equal(opt1.props.disabled, false);
+    assert.equal(opt6.props.disabled, true);
+    assert.match(text(opt6), /ล็อกตามแพ็กเกจ/);
+    assert.equal(opt7.props.disabled, false);
+    assert.match(text(opt7), /เปิดอยู่/);
+  } finally {
+    rtPos.dispose();
   }
 });

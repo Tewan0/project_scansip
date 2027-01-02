@@ -1469,24 +1469,36 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
   assert.equal((await freeTablesRoute.POST(request({ action: "sync_tables", count: 5 }))).status, 200);
   assert.equal((await freeTablesRoute.POST(request({ action: "sync_tables", count: 6 }))).status, 400);
 
-  // Expired-downgraded Starter store with 10 existing tables
+  // Expired-downgraded Starter store with 10 existing tables:
+  // Table 10 is already occupied before expiry; tables 1..9 are available.
   const fDown = billingFixture("owner");
   fDown.state.stores[0].plan = "starter";
   fDown.state.stores[0].maxTables = 15;
   fDown.state.stores[0].subscriptionEndsAt = new Date(now - 5 * DAY_MS);
+  const MENU_LATTE_ID = "99999999-9999-4999-8999-999999999999";
+  fDown.state.menuItems.push({
+    id: MENU_LATTE_ID,
+    storeId: "shop-a",
+    name: "ลาเต้เย็น",
+    price: "65.00",
+    isAvailable: true,
+    optionGroups: [],
+  });
   for (let i = 1; i <= 10; i++) {
+    const occupied = i === 10;
     fDown.state.tables.push({
       id: `tbl-${i}`,
       storeId: "shop-a",
       tableNumber: i,
-      status: "available",
-      currentSessionToken: null,
-      currentQrToken: null,
-      qrExpiresAt: null,
-      sessionStartedAt: null,
+      status: occupied ? "occupied" : "available",
+      currentSessionToken: occupied ? "tk_existing_10" : null,
+      currentQrToken: occupied ? "qr_existing_10" : null,
+      qrExpiresAt: occupied ? new Date(now + 60 * 60 * 1000) : null,
+      sessionStartedAt: occupied ? new Date(now - 60 * 60 * 1000) : null,
     });
   }
   const downRoute = fDown.load("app/api/tables/route.ts");
+  const staffOrdersRoute = fDown.load("app/api/staff/orders/route.ts");
   const downGet = await (await downRoute.GET(new Request("http://localhost/api/tables"))).json();
   assert.equal(downGet.store.maxTables, 5);
   assert.equal(downGet.store.effectivePlan, "free");
@@ -1495,15 +1507,56 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
   assert.equal((await downRoute.POST(request({ action: "sync_tables", count: 6 }))).status, 400);
   assert.equal((await downRoute.POST(request({ action: "sync_tables", count: 15 }))).status, 400);
 
-  // Existing table 10 STILL supports open_session, renew_qr, close_session without breaking operations!
-  const opened = await downRoute.POST(request({ action: "open_session", tableNumber: 10 }));
-  assert.equal(opened.status, 200);
-  const openedData = (await opened.json()).data;
-  assert.ok(openedData.currentQrToken);
-  assert.ok(openedData.currentSessionToken);
+  // Drain-only soft lock: available table 6 (> 5) CANNOT open a new session (403)
+  const blockedOpen = await downRoute.POST(request({ action: "open_session", tableNumber: 6 }));
+  assert.equal(blockedOpen.status, 403);
+  assert.match((await blockedOpen.json()).error, /สูงสุด 5 โต๊ะ/);
+  assert.equal(fDown.state.tables.find((t) => t.tableNumber === 6).status, "available");
+
+  // Available table 6 (> 5) CANNOT be auto-opened via Counter POS POST /api/staff/orders (403)
+  const blockedPos = await staffOrdersRoute.POST(
+    new Request("http://localhost/api/staff/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({
+        channel: "dine_in",
+        tableNumber: 6,
+        autoOpenTable: true,
+        items: [{ menuItemId: MENU_LATTE_ID, quantity: 1 }],
+      }),
+    })
+  );
+  assert.equal(blockedPos.status, 403);
+  assert.match((await blockedPos.json()).error, /สูงสุด 5 โต๊ะ/);
+  assert.equal(fDown.state.tables.find((t) => t.tableNumber === 6).status, "available");
+
+  // Tables within Free quota (1..5) STILL open normally
+  const okOpen5 = await downRoute.POST(request({ action: "open_session", tableNumber: 5 }));
+  assert.equal(okOpen5.status, 200);
+
+  // Already-occupied table 10 STILL supports idempotent open_session, staff add-order, renew_qr, and close_session
+  const idempotentOccupied = await downRoute.POST(request({ action: "open_session", tableNumber: 10 }));
+  assert.equal(idempotentOccupied.status, 200);
+  assert.equal((await idempotentOccupied.json()).data.currentSessionToken, "tk_existing_10");
+
+  const occupiedPos = await staffOrdersRoute.POST(
+    new Request("http://localhost/api/staff/orders", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", origin: "http://localhost" },
+      body: JSON.stringify({
+        channel: "dine_in",
+        tableNumber: 10,
+        autoOpenTable: true,
+        items: [{ menuItemId: MENU_LATTE_ID, quantity: 1 }],
+      }),
+    })
+  );
+  assert.equal(occupiedPos.status, 201);
+  // Clear order to allow clean close_session
+  fDown.state.orders = [];
 
   const renewed = await downRoute.POST(
-    request({ action: "renew_qr", tableNumber: 10, expectedQrToken: openedData.currentQrToken })
+    request({ action: "renew_qr", tableNumber: 10, expectedQrToken: "qr_existing_10" })
   );
   assert.equal(renewed.status, 200);
 
@@ -1511,11 +1564,35 @@ test("Entitlement Enforcement — Tables API: Free capped at 5, expired-downgrad
     request({
       action: "close_session",
       tableNumber: 10,
-      expectedSessionToken: openedData.currentSessionToken,
+      expectedSessionToken: "tk_existing_10",
     })
   );
   assert.equal(closed.status, 200);
   assert.equal((await closed.json()).data.status, "available");
+
+  // Once table 10 is closed (available), it is now locked and cannot start a new round until renewed!
+  const reopenAfterDrain = await downRoute.POST(request({ action: "open_session", tableNumber: 10 }));
+  assert.equal(reopenAfterDrain.status, 403);
+
+  // Grace period (2 days overdue): table 6 CAN still open normally!
+  const fGrace = billingFixture("owner");
+  fGrace.state.stores[0].plan = "starter";
+  fGrace.state.stores[0].maxTables = 15;
+  fGrace.state.stores[0].subscriptionEndsAt = new Date(now - 2 * DAY_MS);
+  fGrace.state.tables.push({
+    id: "tbl-grace-6",
+    storeId: "shop-a",
+    tableNumber: 6,
+    status: "available",
+    currentSessionToken: null,
+    currentQrToken: null,
+    qrExpiresAt: null,
+    sessionStartedAt: null,
+  });
+  const graceOpen = await fGrace.load("app/api/tables/route.ts").POST(
+    request({ action: "open_session", tableNumber: 6 })
+  );
+  assert.equal(graceOpen.status, 200);
 });
 
 // --- 8. Review Regression Tests: Lock Order, Slip Protection/Replay, Stale Free Expiry, transferredAt & Store Headers ---

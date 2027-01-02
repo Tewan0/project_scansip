@@ -45,6 +45,7 @@ export interface CounterPosDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tables: TableItem[];
+  maxTables?: number | null;
   initialChannel?: OrderChannel;
   initialTableNumber?: number | null;
   onOrderCreated?: (result: CounterPosOrderCreated) => void;
@@ -80,13 +81,18 @@ export function CounterPosDialog({
   open,
   onOpenChange,
   tables,
+  maxTables = null,
   initialChannel = "takeaway",
   initialTableNumber = null,
   onOrderCreated,
 }: CounterPosDialogProps) {
   const sortedTables = [...tables].sort((a, b) => a.tableNumber - b.tableNumber);
+  const isTableLocked = (table: TableItem, limit: number | null) =>
+    limit !== null && table.tableNumber > limit && table.status !== "occupied";
+  const firstSelectableTable =
+    sortedTables.find((t) => !isTableLocked(t, maxTables)) ?? sortedTables[0] ?? null;
   const defaultTableNumber =
-    initialTableNumber ?? sortedTables[0]?.tableNumber ?? null;
+    initialTableNumber ?? firstSelectableTable?.tableNumber ?? null;
 
   const [channel, setChannel] = useState<OrderChannel>(initialChannel);
   const [selectedTableNumber, setSelectedTableNumber] = useState<number | null>(defaultTableNumber);
@@ -119,10 +125,12 @@ export function CounterPosDialog({
   const mountedRef = useRef(false);
   const submittingRef = useRef(false);
   const tablesRef = useRef(tables);
+  const maxTablesRef = useRef(maxTables);
 
   useEffect(() => {
     tablesRef.current = tables;
-  }, [tables]);
+    maxTablesRef.current = maxTables;
+  }, [tables, maxTables]);
 
   const resetAttemptId = useCallback(() => {
     requestIdRef.current = createRequestId();
@@ -193,8 +201,13 @@ export function CounterPosDialog({
     if (!open) return;
     const timer = setTimeout(() => {
       const currentTables = [...tablesRef.current].sort((a, b) => a.tableNumber - b.tableNumber);
+      const limit = maxTablesRef.current;
+      const firstOpen =
+        currentTables.find((t) => limit === null || t.tableNumber <= limit || t.status === "occupied") ??
+        currentTables[0] ??
+        null;
       setChannel(initialChannel);
-      setSelectedTableNumber(initialTableNumber ?? currentTables[0]?.tableNumber ?? null);
+      setSelectedTableNumber(initialTableNumber ?? firstOpen?.tableNumber ?? null);
       setSearch("");
       setActiveCategoryId("all");
       setSubmitError("");
@@ -218,6 +231,7 @@ export function CounterPosDialog({
     selectedTableNumber !== null
       ? sortedTables.find((t) => t.tableNumber === selectedTableNumber) ?? null
       : null;
+  const selectedTableLocked = Boolean(selectedTableObj && isTableLocked(selectedTableObj, maxTables));
 
   const payNowValid =
     channel !== "takeaway" ||
@@ -229,7 +243,7 @@ export function CounterPosDialog({
   const canSubmit =
     !submitting &&
     cart.length > 0 &&
-    (channel === "takeaway" || selectedTableNumber !== null) &&
+    (channel === "takeaway" || (selectedTableNumber !== null && !selectedTableLocked)) &&
     payNowValid;
 
   function addLineToCart(
@@ -450,8 +464,8 @@ export function CounterPosDialog({
                 disabled={submitting}
                 onClick={() => {
                   setChannel("dine_in");
-                  if (selectedTableNumber === null && sortedTables.length > 0) {
-                    setSelectedTableNumber(sortedTables[0].tableNumber);
+                  if (selectedTableNumber === null && firstSelectableTable) {
+                    setSelectedTableNumber(firstSelectableTable.tableNumber);
                   }
                   setSubmitError("");
                   resetAttemptId();
@@ -482,18 +496,25 @@ export function CounterPosDialog({
                   {sortedTables.length === 0 ? (
                     <option value="">ยังไม่มีโต๊ะในร้าน</option>
                   ) : (
-                    sortedTables.map((table) => (
-                      <option key={table.id} value={table.tableNumber}>
-                        โต๊ะ {table.tableNumber} ({table.status === "occupied" ? "เปิดอยู่" : "ว่าง"})
-                      </option>
-                    ))
+                    sortedTables.map((table) => {
+                      const locked = isTableLocked(table, maxTables);
+                      return (
+                        <option key={table.id} value={table.tableNumber} disabled={locked}>
+                          โต๊ะ {table.tableNumber} ({table.status === "occupied" ? "เปิดอยู่" : locked ? "ล็อกตามแพ็กเกจ" : "ว่าง"})
+                        </option>
+                      );
+                    })
                   )}
                 </select>
-                {selectedTableObj && selectedTableObj.status !== "occupied" && (
+                {selectedTableLocked ? (
+                  <span className="text-[11px] text-destructive">
+                    โต๊ะนี้ถูกล็อกตามแพ็กเกจปัจจุบัน (เปิดได้สูงสุด {maxTables} โต๊ะ)
+                  </span>
+                ) : selectedTableObj && selectedTableObj.status !== "occupied" ? (
                   <span className="text-[11px] text-muted-foreground">
                     โต๊ะว่าง · ระบบจะเปิดโต๊ะอัตโนมัติ
                   </span>
-                )}
+                ) : null}
               </div>
             )}
           </div>

@@ -10,6 +10,7 @@ import {
   Check,
   Copy,
   ExternalLink,
+  Lock,
   Printer,
   QrCode,
   RefreshCw,
@@ -240,21 +241,31 @@ export function FrontdeskBoard() {
     </div>;
   }
 
+  const isPlanLocked = (table: TableItem) =>
+    floor.storeMaxTables !== null &&
+    table.tableNumber > floor.storeMaxTables &&
+    table.status !== "occupied";
+  const lockedTablesCount = entries.filter((entry) => isPlanLocked(entry.table)).length;
+
   function renderTile(entry: Entry) {
     const { table, bill, kind, requests } = entry;
+    const locked = isPlanLocked(table);
     const style = KIND_STYLES[kind];
     const isSelected = current?.table.tableNumber === table.tableNumber;
-    return <button key={table.id} type="button" data-table={table.tableNumber} aria-pressed={isSelected}
+    return <button key={table.id} type="button" data-table={table.tableNumber} data-plan-locked={locked ? "true" : undefined} aria-pressed={isSelected}
       onClick={() => choose(table.tableNumber)}
       className={cn("relative flex min-h-28 flex-col rounded-2xl border-2 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-        style.tile, isSelected && "outline outline-[3px] outline-offset-2 outline-foreground")}>
-      {requests.length > 0 && <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">
+        locked ? "border-dashed border-border/80 bg-muted/40 opacity-80" : style.tile,
+        isSelected && "outline outline-[3px] outline-offset-2 outline-foreground")}>
+      {requests.length > 0 ? <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">
         <Bell className="size-3" aria-hidden="true" />{SHORT_REQUEST[requests[0].kind]}{requests.length > 1 ? ` ${requests.length}` : ""}
-      </span>}
+      </span> : locked ? <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+        <Lock className="size-3" aria-hidden="true" />ล็อก
+      </span> : null}
       <span className="text-3xl font-bold leading-none tabular-nums">{pad(table.tableNumber)}</span>
-      <span className={cn("mt-1.5 text-sm font-semibold", style.label)}>{TABLE_KIND_LABELS[kind]}</span>
+      <span className={cn("mt-1.5 text-sm font-semibold", locked ? "text-muted-foreground" : style.label)}>{locked ? "ล็อกตามแพ็กเกจ" : TABLE_KIND_LABELS[kind]}</span>
       <span className="mt-auto flex items-end justify-between gap-2 pt-2 text-xs text-muted-foreground">
-        {kind === "free" ? <span>แตะเพื่อเปิดโต๊ะ</span> : <>
+        {locked ? <span>เกินโควตาแพ็กเกจ</span> : kind === "free" ? <span>แตะเพื่อเปิดโต๊ะ</span> : <>
           <span>เปิด {clock(table.sessionStartedAt)}</span>
           {bill && bill.totalCents > 0 && <strong className="text-sm text-foreground tabular-nums">฿{formatBaht(bill.totalCents)}</strong>}
         </>}
@@ -302,6 +313,7 @@ export function FrontdeskBoard() {
   function renderPanel(entry: Entry) {
     const { table, bill, kind, requests } = entry;
     const occupied = table.status === "occupied";
+    const locked = isPlanLocked(table);
     const canPay = bill && bill.unpaidOrderIds.length > 0;
     const hasPrintableBill = Boolean(
       bill && (bill.orders.some((order) => order.status !== "cancelled") || bill.payments.length > 0)
@@ -310,11 +322,22 @@ export function FrontdeskBoard() {
       <div className="border-b border-border/60 p-4">
         <Button ref={panelCloseRef} variant="ghost" className="mb-2 min-h-11 px-2 @[900px]:hidden" onClick={closePanel}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
         <h2 className="text-2xl font-bold">โต๊ะ {pad(table.tableNumber)}</h2>
-        <p className="text-sm text-muted-foreground">{TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? ` · บิล ${bill.number}` : ""}</p>
+        <p className="text-sm text-muted-foreground">{locked ? "ล็อกตามแพ็กเกจ" : TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? ` · บิล ${bill.number}` : ""}</p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
         {requests.map((request) => renderRequest(request, false))}
-        {!occupied && <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีลูกค้า</p>}
+        {!occupied && locked && (
+          <div role="status" className="rounded-xl border border-amber-300/80 bg-amber-50/80 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              โต๊ะนี้ถูกล็อกตามโควตาแพ็กเกจ
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed">
+              แพ็กเกจปัจจุบันเปิดรับลูกค้ารอบใหม่ได้สูงสุด {floor.storeMaxTables} โต๊ะ (โต๊ะ 1–{floor.storeMaxTables}) โต๊ะเดิมและประวัติออเดอร์ยังอยู่ครบ และจะกลับมาเปิดใช้งานได้ทันทีหลังต่ออายุหรืออัปเกรดแพ็กเกจ
+            </p>
+          </div>
+        )}
+        {!occupied && !locked && <p className="py-8 text-center text-sm text-muted-foreground">ยังไม่มีลูกค้า</p>}
         {occupied && (!bill || !bill.orders.length) && <p className="py-8 text-center text-sm text-muted-foreground">เปิดโต๊ะแล้ว รอลูกค้าสั่งอาหาร</p>}
         {bill && renderOrders(bill)}
         {bill && bill.payments.length > 0 && <details className="rounded-lg border p-3 text-sm">
@@ -325,10 +348,24 @@ export function FrontdeskBoard() {
       <div className="space-y-2 border-t border-border/60 p-4">
         {bill && <div className="flex items-baseline justify-between text-lg font-bold"><span>รวม</span><span className="tabular-nums">฿{formatBaht(bill.totalCents)}</span></div>}
         {bill && bill.paidCents > 0 && <p className="flex justify-between text-sm text-muted-foreground"><span>รับเงินแล้ว</span><span>฿{formatBaht(bill.paidCents)}</span></p>}
-        {!occupied ? <Button className="min-h-12 w-full text-base" disabled={!!floor.processing}
+        {!occupied ? (locked ? <>
+          <Button className="min-h-12 w-full gap-1.5 text-sm" variant="outline" disabled>
+            <Lock className="size-4" aria-hidden="true" />
+            ล็อกตามแพ็กเกจ (เกิน {floor.storeMaxTables} โต๊ะ)
+          </Button>
+          {floor.canManageTables ? (
+            <Button className="min-h-11 w-full" render={<Link href="/dashboard/billing" />}>
+              ต่ออายุ / อัปเกรดแพ็กเกจ
+            </Button>
+          ) : (
+            <p className="text-center text-xs text-muted-foreground">
+              กรุณาแจ้งเจ้าของร้านเพื่อต่ออายุหรืออัปเกรดแพ็กเกจ
+            </p>
+          )}
+        </> : <Button className="min-h-12 w-full text-base" disabled={!!floor.processing}
           onClick={() => floor.performAction("open_session", { tableNumber: table.tableNumber })}>
           {floor.processing === String(table.tableNumber) ? "กำลังเปิดโต๊ะ..." : "เปิดโต๊ะและสร้าง QR"}
-        </Button> : <>
+        </Button>) : <>
           {canPay && <Button className="min-h-12 w-full text-base" variant={kind === "unpaid" ? "default" : "outline"} disabled={bills.busy || bills.stale}
             onClick={() => bills.openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
           <Button
@@ -456,6 +493,27 @@ export function FrontdeskBoard() {
               <Button variant="outline" size="sm" className="min-h-11 gap-1.5" onClick={() => openReceiptPrint(lastPaidBill)}>
                 <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
               </Button>
+            )}
+          </div>
+        )}
+        {lockedTablesCount > 0 && floor.storeMaxTables !== null && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50/90 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+          >
+            <span className="flex items-center gap-2">
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                มี {lockedTablesCount} โต๊ะ (หมายเลขเกิน {floor.storeMaxTables}) ถูกล็อกการเปิดรอบใหม่ตามแพ็กเกจปัจจุบัน · โต๊ะที่เปิดค้างอยู่ยังรับออเดอร์และเช็กบิลได้จนปิดโต๊ะ
+              </span>
+            </span>
+            {floor.canManageTables && (
+              <Link
+                href="/dashboard/billing"
+                className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/80 bg-background px-3 py-1 text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+              >
+                ต่ออายุ / อัปเกรด
+              </Link>
             )}
           </div>
         )}
@@ -705,6 +763,7 @@ export function FrontdeskBoard() {
         open={posOpen}
         onOpenChange={setPosOpen}
         tables={floor.tables}
+        maxTables={floor.storeMaxTables}
         initialChannel={posChannel}
         initialTableNumber={posTableNumber}
         onOrderCreated={handlePosOrderCreated}

@@ -123,6 +123,20 @@ export function assertStoreAllowsOwnerDashboardWrite(store: Pick<GovernedStore, 
   throw new AccessError(`คำขอเปิดร้านไม่ผ่านการอนุมัติ${reasonSuffix} ไม่สามารถแก้ไขข้อมูลร้านได้`, 403);
 }
 
+export function assertTableWithinPlanQuota(
+  store: Pick<GovernedStore, "maxTables" | "plan" | "subscriptionEndsAt">,
+  tableNumber: number,
+  now = new Date()
+): void {
+  const maxTables = effectiveMaxTables(store, now);
+  if (tableNumber > maxTables) {
+    throw new AccessError(
+      `แพ็กเกจปัจจุบันเปิดโต๊ะได้สูงสุด ${maxTables} โต๊ะ (โต๊ะ 1–${maxTables}) กรุณาต่ออายุหรืออัปเกรดแพ็กเกจเพื่อเปิดโต๊ะหมายเลข ${tableNumber}`,
+      403
+    );
+  }
+}
+
 export function buildRejectedSlug(storeId: string, currentSlug: string | null): string {
   return `rejected-${storeId.slice(0, 8)}-${currentSlug || "store"}`.slice(0, 100);
 }

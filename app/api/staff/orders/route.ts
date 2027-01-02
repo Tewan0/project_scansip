@@ -21,7 +21,7 @@ import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { MAX_PAYMENT_CENTS } from "@/lib/payments";
 import { ORDER_BODY_BYTES, readLimitedJson } from "@/lib/request-body";
 import { assertSameOrigin } from "@/lib/request-origin";
-import { assertStoreAllowsOperations } from "@/lib/store-governance";
+import { assertStoreAllowsOperations, assertTableWithinPlanQuota } from "@/lib/store-governance";
 import { MAX_LEGACY_TABLE_NUMBER } from "@/lib/table-settings";
 
 type StaffOrderItemInput = {
@@ -417,7 +417,14 @@ export async function POST(req: Request) {
       }
 
       // Dine-in counter order: follow the exact store -> table lock hierarchy.
-      await tx.select({ id: stores.id }).from(stores).where(eq(stores.id, store.id)).for("share");
+      const [lockedStore] = await tx
+        .select()
+        .from(stores)
+        .where(eq(stores.id, store.id))
+        .for("share");
+      if (!lockedStore) {
+        throw new AccessError("ไม่พบร้านค้า", 404);
+      }
       let [table] = await tx
         .select()
         .from(tables)
@@ -429,6 +436,7 @@ export async function POST(req: Request) {
 
       if (table.status !== "occupied" || !table.currentSessionToken) {
         if (autoOpenTable) {
+          assertTableWithinPlanQuota(lockedStore, table.tableNumber);
           const [opened] = await tx
             .update(tables)
             .set({

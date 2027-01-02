@@ -942,7 +942,7 @@ export function BillingPortal() {
               </div>
               {tablesOverLimit ? (
                 <p className="text-xs leading-relaxed text-amber-900 dark:text-amber-300">
-                  ร้านมีโต๊ะเดิม {usage.tablesUsed} โต๊ะ ซึ่งเกินโควตาแพ็กเกจปัจจุบัน ({usage.maxTables} โต๊ะ) — โต๊ะเดิมทั้งหมดยังคงใช้งานรับออเดอร์และเช็กบิลได้ตามปกติ อัปเกรดแพ็กเกจเพื่อปลดล็อกการเพิ่มโต๊ะ
+                  ร้านมีโต๊ะเดิม {usage.tablesUsed} โต๊ะ ซึ่งเกินโควตาแพ็กเกจปัจจุบัน ({usage.maxTables} โต๊ะ) — โต๊ะที่เปิดค้างอยู่ยังรับออเดอร์และเช็กบิลได้จนปิดโต๊ะ ส่วนโต๊ะว่างหมายเลขเกิน {usage.maxTables} จะถูกล็อกไม่ให้เปิดรอบใหม่จนกว่าจะต่ออายุหรืออัปเกรดแพ็กเกจ
                 </p>
               ) : tablesNearLimit ? (
                 <p className="text-xs text-amber-900 dark:text-amber-300">
