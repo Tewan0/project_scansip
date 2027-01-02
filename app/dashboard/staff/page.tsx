@@ -225,7 +225,7 @@ export default function ManageStaffPage() {
           }`}
         >
           {statusMessage.type === "success" ? (
-            <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="size-4 shrink-0 text-emerald-700 dark:text-emerald-400" />
           ) : (
             <AlertCircle className="size-4 shrink-0 text-destructive" />
           )}
@@ -278,7 +278,7 @@ export default function ManageStaffPage() {
 
         <CardContent>
           <form onSubmit={handleAddStaff} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-3">
-            <div className="xl:col-span-4 space-y-1">
+            <div className="xl:col-span-3 space-y-1">
               <Label htmlFor="staff-name" className="text-xs">ชื่อพนักงาน (ไม่บังคับ)</Label>
               <Input
                 id="staff-name"
@@ -303,7 +303,7 @@ export default function ManageStaffPage() {
               />
             </div>
 
-            <div className="xl:col-span-2 space-y-1">
+            <div className="xl:col-span-3 space-y-1">
               <Label htmlFor="staff-role" className="text-xs">ตำแหน่ง</Label>
               <select
                 id="staff-role"
@@ -356,14 +356,14 @@ export default function ManageStaffPage() {
         <span className="sr-only">กำลังโหลดรายชื่อพนักงาน</span>
               {[1, 2, 3].map((i) => (
                 <div key={i} className="flex items-center justify-between gap-4 py-2 border-b border-border last:border-0">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="size-10 rounded-full" />
-                    <div className="space-y-1">
-                      <Skeleton className="h-4 w-32" />
-                      <Skeleton className="h-3 w-44" />
+                  <div className="flex min-w-0 flex-1 items-center gap-3">
+                    <Skeleton className="size-10 shrink-0 rounded-full" />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <Skeleton className="h-4 w-32 max-w-full" />
+                      <Skeleton className="h-3 w-full max-w-44" />
                     </div>
                   </div>
-                  <Skeleton className="h-6 w-20 rounded" />
+                  <Skeleton className="h-6 w-20 shrink-0 rounded" />
                 </div>
               ))}
             </div>
@@ -386,7 +386,7 @@ export default function ManageStaffPage() {
                 return (
                   <div
                     key={staff.id}
-                    className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 hover:bg-muted/30 transition-colors"
+                    className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 hover:bg-muted/30 transition-colors"
                   >
                     <div className="flex flex-1 items-center gap-3 min-w-0">
                       <Avatar size="default" className="rounded-full border border-border">
@@ -409,7 +409,7 @@ export default function ManageStaffPage() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3 sm:border-0 sm:pt-0">
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 pt-3 lg:border-0 lg:pt-0">
                       {!isOwner && <select aria-label={"บทบาทของ " + staff.name} value={staff.role} disabled={updatingRoleId === staff.id || isDeleting}
                         onChange={(e) => void changeRole(staff.id, e.target.value)} className="min-h-11 rounded-lg border bg-background px-2 text-sm">
                         {staff.role === "manager" && <option value="manager" disabled>เลือกบทบาทใหม่</option>}

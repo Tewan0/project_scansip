@@ -72,12 +72,12 @@ export function CustomerCartDialog({
 }: CustomerCartDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className="landing bottom-0 top-auto max-w-full translate-y-0 rounded-b-none p-0 sm:bottom-auto sm:top-1/2 sm:max-w-md sm:-translate-y-1/2 sm:rounded-xl">
-        <Card className="w-full max-h-[85dvh] gap-0 rounded-b-none border-0 py-0 sm:rounded-xl flex flex-col shadow-xl overflow-hidden bg-card">
-          <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 p-4 border-b border-border">
+      <DialogContent showCloseButton={false} className="landing bottom-0 top-auto w-full max-w-full translate-y-0 rounded-b-none p-0 flex flex-col gap-0 overflow-hidden max-h-[92dvh] sm:bottom-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-md sm:max-h-[calc(100dvh-1.5rem)] sm:-translate-y-1/2 sm:rounded-xl">
+        <Card className="w-full min-h-0 flex-1 max-h-full gap-0 rounded-b-none border-0 py-0 sm:rounded-xl flex flex-col shadow-xl overflow-hidden bg-card">
+          <CardHeader className="flex shrink-0 flex-row items-center justify-between gap-2 p-3 sm:p-4 border-b border-border">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-primary" aria-hidden="true" />
+                <ShoppingBag className="w-4 h-4 shrink-0 text-primary" aria-hidden="true" />
                 <DialogTitle className="text-sm font-bold">
                   ตะกร้าสั่งอาหาร (โต๊ะ {tableNumber.padStart(2, "0")})
                 </DialogTitle>
@@ -225,7 +225,7 @@ export function CustomerCartDialog({
             )}
           </CardContent>
 
-          <CardFooter className="shrink-0 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border flex flex-col gap-3">
+          <CardFooter className="shrink-0 p-3 sm:p-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-border flex flex-col items-stretch gap-3">
             {draftRequestId && (
               <p role="status" className="text-sm text-muted-foreground">
                 มีรายการรอยืนยันผล กรุณาตรวจสอบการส่งเดิมก่อนแก้ตะกร้าหรือสั่งเพิ่ม
@@ -235,9 +235,9 @@ export function CustomerCartDialog({
             {hasUnavailableItems && !draftRequestId && !isLoading && !menuLoadError && (
               <p className="w-full text-sm text-destructive">กรุณานำเมนูที่สั่งไม่ได้ออกจากตะกร้าก่อน</p>
             )}
-            <div className="flex justify-between items-center w-full font-bold">
-              <span className="text-sm text-foreground">ยอดชำระทั้งหมด</span>
-              <span className="text-lg text-primary">฿{cartTotalAmount.toFixed(2)}</span>
+            <div className="flex justify-between items-center gap-2 w-full font-bold">
+              <span className="min-w-0 text-sm text-foreground">ยอดชำระทั้งหมด</span>
+              <span className="shrink-0 text-lg text-primary tabular-nums">฿{cartTotalAmount.toFixed(2)}</span>
             </div>
 
             <Button

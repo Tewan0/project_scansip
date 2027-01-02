@@ -123,25 +123,25 @@ function PrintSheetContent({
 
         <div className="space-y-0.5 border-b border-dashed border-black py-2 text-xs">
           <div className="flex justify-between gap-2">
-            <span>บิล</span>
-            <span className="font-semibold break-all text-right">{job.bill.number}</span>
+            <span className="shrink-0">บิล</span>
+            <span className="min-w-0 break-all text-right font-semibold">{job.bill.number}</span>
           </div>
           {job.bill.channel === "takeaway" ? (
             <div className="flex justify-between gap-2">
-              <span>ประเภท</span>
-              <span className="font-semibold">
+              <span className="shrink-0">ประเภท</span>
+              <span className="min-w-0 break-words text-right font-semibold">
                 สั่งกลับบ้าน · คิว {job.bill.queueLabel || "-"}
               </span>
             </div>
           ) : (
             <div className="flex justify-between gap-2">
-              <span>โต๊ะ</span>
-              <span className="font-semibold">{job.bill.tableNumber ?? "—"}</span>
+              <span className="shrink-0">โต๊ะ</span>
+              <span className="min-w-0 break-words text-right font-semibold">{job.bill.tableNumber ?? "—"}</span>
             </div>
           )}
           <div className="flex justify-between gap-2">
-            <span>เวลา</span>
-            <span className="text-right">{timestamp}</span>
+            <span className="shrink-0">เวลา</span>
+            <span className="min-w-0 break-words text-right">{timestamp}</span>
           </div>
         </div>
 
@@ -302,22 +302,20 @@ function PrintSheetContent({
   return (
     <div
       data-print-kind="qr"
-      className={cn(
-        "scansip-print-sheet scansip-paper-qr mx-auto bg-white p-4 text-center text-black tabular-nums",
-        widthClass
-      )}
+      className="scansip-print-sheet scansip-paper-qr mx-auto bg-white p-4 text-center text-black tabular-nums"
     >
       <div className="space-y-2 border-2 border-black p-3">
         <p className="text-sm font-bold break-words">{job.storeName || "ScanSip"}</p>
         <p className="text-3xl font-extrabold leading-none">โต๊ะ {job.tableNumber}</p>
         <div className="flex justify-center py-2">
-          <div className="bg-white p-2">
+          <div className="w-full max-w-[216px] bg-white p-2">
             <QRCodeSVG
               value={job.orderingUrl}
               size={200}
               level="M"
               fgColor="#000000"
               bgColor="#ffffff"
+              className="mx-auto h-auto w-full max-w-[200px]"
               title={`QR สั่งอาหาร โต๊ะ ${job.tableNumber}`}
             />
           </div>
@@ -407,39 +405,47 @@ export function PrintSheetDialog({
           <DialogHeader>
             <DialogTitle>{dialogTitleForJob(job)}</DialogTitle>
             <DialogDescription>
-              เลือกขนาดกระดาษพิมพ์ความร้อน (58mm / 80mm) แล้วกดพิมพ์เลย
+              {job.kind === "qr"
+                ? "ตรวจสอบป้าย QR โต๊ะ (ขนาดมาตรฐาน 80mm) แล้วกดพิมพ์เลย"
+                : "เลือกขนาดกระดาษพิมพ์ความร้อน (58mm / 80mm) แล้วกดพิมพ์เลย"}
             </DialogDescription>
           </DialogHeader>
 
-          <div
-            className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 p-1.5"
-            role="group"
-            aria-label="ขนาดกระดาษพิมพ์"
-          >
-            {(
-              [
-                ["58", "กระดาษ 58mm"],
-                ["80", "กระดาษ 80mm"],
-              ] as const
-            ).map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                variant={paperWidth === value ? "default" : "ghost"}
-                className="min-h-11 flex-1 text-sm"
-                aria-pressed={paperWidth === value}
-                onClick={() => setPaperWidth(value)}
-              >
-                {label}
-              </Button>
-            ))}
-          </div>
+          {job.kind !== "qr" && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/40 p-1.5"
+              role="group"
+              aria-label="ขนาดกระดาษพิมพ์"
+            >
+              {(
+                [
+                  ["58", "กระดาษ 58mm"],
+                  ["80", "กระดาษ 80mm"],
+                ] as const
+              ).map(([value, label]) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={paperWidth === value ? "default" : "ghost"}
+                  className="min-h-11 min-w-0 flex-1 px-2 text-xs sm:px-3 sm:text-sm"
+                  aria-pressed={paperWidth === value}
+                  onClick={() => setPaperWidth(value)}
+                >
+                  {label}
+                </Button>
+              ))}
+            </div>
+          )}
 
-          <div className="overflow-x-auto rounded-xl border bg-muted/60 p-3">
+          <div className="min-w-0 overflow-x-auto rounded-xl border bg-muted/60 p-3">
             <div
               className={cn(
-                "mx-auto overflow-hidden border border-border bg-white shadow-sm",
-                paperWidth === "58" ? "max-w-[240px]" : "max-w-[320px]"
+                "mx-auto w-full border border-border bg-white shadow-sm",
+                job.kind === "qr"
+                  ? "max-w-[320px]"
+                  : paperWidth === "58"
+                    ? "max-w-[240px] overflow-hidden"
+                    : "max-w-[320px] overflow-hidden"
               )}
             >
               <PrintSheetContent job={job} paperWidth={paperWidth} />

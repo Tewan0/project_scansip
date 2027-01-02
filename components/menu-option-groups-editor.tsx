@@ -219,7 +219,7 @@ export function MenuOptionGroupsEditor({
                   <div
                     role="group"
                     aria-label={`รูปแบบการเลือกกลุ่ม ${group.name || groupIndex + 1}`}
-                    className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5"
+                    className="flex w-full rounded-lg border border-border bg-muted/40 p-0.5 sm:inline-flex sm:w-auto"
                   >
                     <Button
                       type="button"
@@ -233,7 +233,7 @@ export function MenuOptionGroupsEditor({
                           maxSelect: 1,
                         }))
                       }
-                      className="h-7 px-2.5 text-[11px]"
+                      className="h-auto min-h-8 flex-1 whitespace-normal px-2.5 py-1 text-center text-[11px] leading-tight sm:min-h-7"
                     >
                       เลือกได้ 1 อย่าง
                     </Button>
@@ -249,13 +249,13 @@ export function MenuOptionGroupsEditor({
                           maxSelect: prev.maxSelect > 1 ? prev.maxSelect : Math.min(5, Math.max(2, prev.options.length)),
                         }))
                       }
-                      className="h-7 px-2.5 text-[11px]"
+                      className="h-auto min-h-8 flex-1 whitespace-normal px-2.5 py-1 text-center text-[11px] leading-tight sm:min-h-7"
                     >
                       เลือกได้หลายอย่าง
                     </Button>
                   </div>
 
-                  <label className="inline-flex items-center gap-1.5 text-xs text-foreground cursor-pointer select-none">
+                  <label className="inline-flex min-h-11 sm:min-h-9 items-center gap-1.5 px-1 text-xs text-foreground cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={group.required}
@@ -299,16 +299,16 @@ export function MenuOptionGroupsEditor({
 
                 {/* Choices list */}
                 <div className="space-y-1.5 border-t border-border/60 pt-2">
-                  <div className="grid grid-cols-[1fr_5.5rem_auto_auto] items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
+                  <div className="hidden sm:grid sm:grid-cols-[1fr_6rem_4rem_2.75rem] items-center gap-1.5 text-[10px] font-medium text-muted-foreground">
                     <span>ชื่อตัวเลือก *</span>
                     <span>ราคาเพิ่ม (+฿)</span>
-                    <span>พร้อมขาย</span>
+                    <span className="text-center">พร้อมขาย</span>
                     <span className="sr-only">ลบ</span>
                   </div>
                   {group.options.map((opt, optIndex) => (
                     <div
                       key={opt.id}
-                      className="grid grid-cols-[1fr_5.5rem_auto_auto] items-center gap-1.5"
+                      className="grid grid-cols-1 gap-2 rounded-lg border border-border/60 bg-muted/20 p-2 sm:grid-cols-[1fr_6rem_4rem_2.75rem] sm:items-center sm:gap-1.5 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0"
                     >
                       <Input
                         required
@@ -320,59 +320,62 @@ export function MenuOptionGroupsEditor({
                         onChange={(e) =>
                           updateOption(group.id, opt.id, (prev) => ({ ...prev, name: e.target.value }))
                         }
-                        className="h-8 text-xs"
+                        className="h-9 sm:h-8 text-xs"
                       />
-                      <div className="relative">
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground"
+                      <div className="flex items-center gap-2 sm:contents">
+                        <div className="relative flex-1 sm:flex-none">
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground"
+                          >
+                            +฿
+                          </span>
+                          <Input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="0"
+                            aria-label={`ราคาเพิ่ม (บาท) ของตัวเลือกที่ ${optIndex + 1} กลุ่ม ${group.name || groupIndex + 1}`}
+                            value={opt.priceDeltaCents === 0 ? "" : String(opt.priceDeltaCents / 100)}
+                            disabled={disabled}
+                            onChange={(e) =>
+                              updateOption(group.id, opt.id, (prev) => ({
+                                ...prev,
+                                priceDeltaCents: parsePriceDeltaToCents(e.target.value),
+                              }))
+                            }
+                            className="h-9 sm:h-8 pl-7 pr-2 text-xs tabular-nums"
+                          />
+                        </div>
+                        <label className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center gap-1.5 px-2 text-xs text-foreground cursor-pointer select-none sm:px-1">
+                          <input
+                            type="checkbox"
+                            checked={opt.isAvailable}
+                            disabled={disabled}
+                            aria-label={`พร้อมขายตัวเลือก ${opt.name || optIndex + 1}`}
+                            onChange={(e) =>
+                              updateOption(group.id, opt.id, (prev) => ({
+                                ...prev,
+                                isAvailable: e.target.checked,
+                              }))
+                            }
+                            className="size-4 rounded border-border accent-emerald-700"
+                          />
+                          <span className="text-[11px] text-muted-foreground sm:hidden">พร้อมขาย</span>
+                        </label>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          disabled={disabled || group.options.length <= 1}
+                          aria-label={`ลบตัวเลือกที่ ${optIndex + 1} ของกลุ่ม ${group.name || groupIndex + 1}`}
+                          title="ลบตัวเลือก"
+                          onClick={() => removeOption(group.id, opt.id)}
+                          className="size-11 sm:size-8 shrink-0 text-muted-foreground hover:text-destructive sm:justify-self-center"
                         >
-                          +฿
-                        </span>
-                        <Input
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          placeholder="0"
-                          aria-label={`ราคาเพิ่ม (บาท) ของตัวเลือกที่ ${optIndex + 1} กลุ่ม ${group.name || groupIndex + 1}`}
-                          value={opt.priceDeltaCents === 0 ? "" : String(opt.priceDeltaCents / 100)}
-                          disabled={disabled}
-                          onChange={(e) =>
-                            updateOption(group.id, opt.id, (prev) => ({
-                              ...prev,
-                              priceDeltaCents: parsePriceDeltaToCents(e.target.value),
-                            }))
-                          }
-                          className="h-8 pl-7 pr-2 text-xs tabular-nums"
-                        />
+                          <Trash2 className="size-3.5" aria-hidden="true" />
+                        </Button>
                       </div>
-                      <label className="flex items-center justify-center px-1 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={opt.isAvailable}
-                          disabled={disabled}
-                          aria-label={`พร้อมขายตัวเลือก ${opt.name || optIndex + 1}`}
-                          onChange={(e) =>
-                            updateOption(group.id, opt.id, (prev) => ({
-                              ...prev,
-                              isAvailable: e.target.checked,
-                            }))
-                          }
-                          className="size-4 rounded border-border accent-emerald-600"
-                        />
-                      </label>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        disabled={disabled || group.options.length <= 1}
-                        aria-label={`ลบตัวเลือกที่ ${optIndex + 1} ของกลุ่ม ${group.name || groupIndex + 1}`}
-                        title="ลบตัวเลือก"
-                        onClick={() => removeOption(group.id, opt.id)}
-                        className="size-8 text-muted-foreground hover:text-destructive"
-                      >
-                        <Trash2 className="size-3.5" aria-hidden="true" />
-                      </Button>
                     </div>
                   ))}
                   <Button

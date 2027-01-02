@@ -604,13 +604,13 @@ export function BillingPortal() {
         <span className="sr-only">กำลังโหลดข้อมูลแพ็กเกจและบิล</span>
         <div className="space-y-2">
           <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-4 w-80" />
+          <Skeleton className="h-4 w-full max-w-80" />
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card className="p-5">
             <Skeleton className="h-5 w-40" />
             <Skeleton className="mt-3 h-10 w-32" />
-            <Skeleton className="mt-3 h-4 w-64" />
+            <Skeleton className="mt-3 h-4 w-full max-w-64" />
           </Card>
           <Card className="p-5">
             <Skeleton className="h-5 w-40" />
@@ -618,7 +618,7 @@ export function BillingPortal() {
             <Skeleton className="mt-4 h-3 w-full" />
           </Card>
         </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <Card key={i} className="p-5">
               <Skeleton className="h-6 w-24" />
@@ -1056,7 +1056,7 @@ export function BillingPortal() {
                   variant={active ? "default" : "outline"}
                   aria-pressed={active}
                   onClick={() => setSelectedCycle(cycle)}
-                  className="min-h-11 px-3.5 text-xs sm:text-sm"
+                  className="h-auto min-h-11 whitespace-normal px-3.5 py-2 text-left text-xs leading-snug sm:text-sm"
                 >
                   {CYCLE_LABELS[cycle]}
                 </Button>
@@ -1065,7 +1065,7 @@ export function BillingPortal() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {plans.map((plan) => {
             const isCurrentEffective = subscription.effectivePlan === plan.id;
             const isPaid = plan.id === "starter" || plan.id === "pro";
@@ -1183,9 +1183,9 @@ export function BillingPortal() {
                         variant={plan.id === "starter" ? "default" : "outline"}
                         disabled={disableCta}
                         onClick={() => openCheckout(paidPlanId, selectedCycle)}
-                        className="min-h-11 w-full text-sm font-semibold"
+                        className="h-auto min-h-11 w-full whitespace-normal py-2 text-center text-sm font-semibold"
                       >
-                        <CreditCard className="size-4" aria-hidden="true" />
+                        <CreditCard className="size-4 shrink-0" aria-hidden="true" />
                         <span>{ctaLabel}</span>
                       </Button>
                       {pendingRequest && (
@@ -1199,7 +1199,7 @@ export function BillingPortal() {
                       type="button"
                       variant="outline"
                       disabled
-                      className="min-h-11 w-full text-sm"
+                      className="h-auto min-h-11 w-full whitespace-normal py-2 text-center text-sm"
                     >
                       {isCurrentEffective ? "ใช้งานแพ็กเกจฟรีอยู่" : "แพ็กเกจเริ่มต้น"}
                     </Button>
@@ -1233,7 +1233,10 @@ export function BillingPortal() {
                 ยังไม่มีประวัติคำขออัปเกรดหรือต่ออายุแพ็กเกจ
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <p className="border-b border-border/60 px-4 py-1.5 text-[11px] text-muted-foreground lg:hidden">
+                  เลื่อนตารางแนวนอนเพื่อดูรายละเอียดเพิ่มเติม
+                </p>
                 <Table aria-label="ประวัติคำขออัปเกรดและต่ออายุแพ็กเกจ">
                   <TableHeader className="bg-muted/40">
                     <TableRow>
@@ -1256,17 +1259,17 @@ export function BillingPortal() {
                               {STORE_PLAN_LABELS[reqItem.requestedPlan]} · {reqItem.months} เดือน
                             </div>
                             {reqItem.transferRef && (
-                              <div className="mt-0.5 font-mono text-[11px] font-normal text-muted-foreground">
+                              <div className="mt-0.5 break-all font-mono text-[11px] font-normal text-muted-foreground">
                                 อ้างอิง: {reqItem.transferRef}
                               </div>
                             )}
                           </TableCell>
 
-                          <TableCell className="text-right text-xs font-bold tabular-nums text-foreground">
+                          <TableCell className="whitespace-nowrap text-right text-xs font-bold tabular-nums text-foreground">
                             {formatBahtExact(reqItem.amountCents)}
                           </TableCell>
 
-                          <TableCell>
+                          <TableCell className="whitespace-nowrap">
                             <Badge
                               variant="outline"
                               className={requestStatusBadgeClass(reqItem.status)}
@@ -1298,7 +1301,7 @@ export function BillingPortal() {
                             )}
                           </TableCell>
 
-                          <TableCell className="text-right">
+                          <TableCell className="whitespace-nowrap text-right">
                             <div className="flex items-center justify-end gap-1.5">
                               {safeSlip && (
                                 <Button
@@ -1343,7 +1346,7 @@ export function BillingPortal() {
                     })}
                   </TableBody>
                 </Table>
-              </div>
+              </>
             )}
           </CardContent>
         </Card>
@@ -1395,7 +1398,7 @@ export function BillingPortal() {
 
             <div className="space-y-2">
               <Label className="text-xs font-semibold">เลือกระยะเวลา</Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {BILLING_CYCLES.map((m) => {
                   const selected = checkoutMonths === m;
                   return (
@@ -1405,7 +1408,7 @@ export function BillingPortal() {
                       variant={selected ? "default" : "outline"}
                       aria-pressed={selected}
                       onClick={() => setCheckoutMonths(m)}
-                      className="min-h-11 px-2 text-xs"
+                      className="h-auto min-h-11 flex-col gap-0.5 whitespace-normal px-2 py-2 text-center text-xs leading-tight"
                     >
                       {CYCLE_SHORT_LABELS[m]}
                     </Button>
@@ -1542,7 +1545,7 @@ export function BillingPortal() {
             </div>
 
             {/* Optional Transfer Metadata */}
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="billing-transfer-ref" className="text-xs font-semibold">
                   เลขอ้างอิงสลิป (ตัวเลือก)
@@ -1610,7 +1613,7 @@ export function BillingPortal() {
               <Button
                 type="submit"
                 disabled={!canSubmitCheckout}
-                className="min-h-11 font-semibold"
+                className="h-auto min-h-11 whitespace-normal py-2 text-center font-semibold"
               >
                 {isSubmitting ? (
                   <RotateCw className="size-4 animate-spin" aria-hidden="true" />

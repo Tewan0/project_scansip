@@ -169,8 +169,8 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
     {cancelTarget && <Dialog open onOpenChange={open => { if (!open && !busy) setCancelTarget(null); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>ยกเลิกออเดอร์ {cancelTarget.number}</DialogTitle>
-          <DialogDescription>บิล {cancelTarget.billNumber} · กรุณาระบุเหตุผลก่อนยืนยัน ระบบจะบันทึกผู้ดำเนินการและเวลายกเลิก</DialogDescription>
+          <DialogTitle className="break-words">ยกเลิกออเดอร์ {cancelTarget.number}</DialogTitle>
+          <DialogDescription className="break-words">บิล {cancelTarget.billNumber} · กรุณาระบุเหตุผลก่อนยืนยัน ระบบจะบันทึกผู้ดำเนินการและเวลายกเลิก</DialogDescription>
         </DialogHeader>
         <label className="space-y-2 text-sm">
           <span>เหตุผลการยกเลิก</span>
@@ -179,9 +179,9 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
             className="w-full rounded-md border bg-background p-3" placeholder="เช่น ลูกค้าเปลี่ยนใจ หรือวัตถุดิบหมด" />
         </label>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="outline" disabled={busy} onClick={() => setCancelTarget(null)}>กลับ</Button>
-          <Button variant="destructive" disabled={busy || !cancellationReason.trim()} onClick={() => void cancelOrder()}>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setCancelTarget(null)}>กลับ</Button>
+          <Button variant="destructive" className="min-h-11" disabled={busy || !cancellationReason.trim()} onClick={() => void cancelOrder()}>
             {busy ? "กำลังยกเลิก…" : "ยืนยันยกเลิกออเดอร์"}
           </Button>
         </div>
@@ -190,16 +190,16 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
     <Dialog open={!!paymentBill} onOpenChange={(open) => { if (!open && !busy) setPaymentBill(null); }}>
       <DialogContent showCloseButton={!busy}>
         <DialogHeader><DialogTitle>ยืนยันรับเงินรวมทั้งบิล</DialogTitle><DialogDescription>ยืนยันหลังรับเงินสดหรือตรวจยอดโอนแล้ว ระบบจะบันทึกรับเงินของรายการที่ค้างในบิลนี้</DialogDescription></DialogHeader>
-        {paymentBill && <div className="space-y-3 text-sm">
-          <p className="font-semibold">
+        {paymentBill && <div className="min-w-0 space-y-3 text-sm">
+          <p className="break-words font-semibold">
             {paymentBill.channel === "takeaway"
               ? `สั่งกลับบ้าน · คิว ${paymentBill.queueLabel || "-"}`
-              : `โต๊ะ ${paymentBill.tableNumber ?? "—"}`} · {paymentBill.number}
+              : `โต๊ะ ${paymentBill.tableNumber ?? "—"}`} · <span className="break-all">{paymentBill.number}</span>
           </p>
           <p>{paymentBill.openedAt ? "เปิดโต๊ะ" : "สั่งครั้งแรก"} {time(paymentBill.openedAt || paymentBill.firstOrderedAt)}</p>
           <p>รับเงินสำหรับ {paymentBill.unpaidOrderIds.length} ออเดอร์ · รวม <strong className="text-xl">฿{formatBaht(paymentBill.unpaidCents)}</strong></p>
-          <fieldset disabled={busy} className="space-y-3"><legend className="mb-2 font-medium">ช่องทางรับเงิน</legend>
-            <div className="flex gap-3">{(["cash", "transfer"] as const).map((value) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-lg border px-3"><input type="radio" name="payment-method" value={value} checked={method === value} onChange={() => { setMethod(value); setTransferChecked(false); setTransferRef(""); }} />{value === "cash" ? "เงินสด" : "โอน / พร้อมเพย์"}</label>)}</div>
+          <fieldset disabled={busy} className="min-w-0 space-y-3"><legend className="mb-2 font-medium">ช่องทางรับเงิน</legend>
+            <div className="grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">{(["cash", "transfer"] as const).map((value) => <label key={value} className="flex min-h-11 items-center gap-2 rounded-lg border px-3"><input type="radio" name="payment-method" value={value} checked={method === value} onChange={() => { setMethod(value); setTransferChecked(false); setTransferRef(""); }} />{value === "cash" ? "เงินสด" : "โอน / พร้อมเพย์"}</label>)}</div>
             {method === "cash" ? <>
               <div className="space-y-1.5">
                 <p className="text-xs text-muted-foreground">เลือกยอดรับเงินด่วน</p>
@@ -227,7 +227,7 @@ export function useBills({ initialView = "current", activeOnly = false }: { init
           </fieldset>
           <p className="text-xs text-muted-foreground">ยอดนี้หักรายการที่รับเงินแล้วและยกเลิกแล้ว หากมีการเปลี่ยนรายการ ระบบจะให้ตรวจยอดใหม่</p>
           {error && <p role="alert" className="text-destructive">{error}</p>}
-          <div className="flex flex-wrap gap-2"><Button className="min-h-11 flex-1" disabled={busy || !paymentValid} onClick={() => void pay()}>{busy ? "กำลังบันทึก…" : "ยืนยันว่าได้รับเงินแล้ว"}</Button><Button variant="outline" className="min-h-11" disabled={busy} onClick={() => setPaymentBill(null)}>ย้อนกลับ</Button></div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row"><Button variant="outline" className="min-h-11 w-full sm:w-auto" disabled={busy} onClick={() => setPaymentBill(null)}>ย้อนกลับ</Button><Button className="min-h-11 w-full sm:flex-1" disabled={busy || !paymentValid} onClick={() => void pay()}>{busy ? "กำลังบันทึก…" : "ยืนยันว่าได้รับเงินแล้ว"}</Button></div>
         </div>}
       </DialogContent>
     </Dialog>

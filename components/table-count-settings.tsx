@@ -78,7 +78,7 @@ export function TableCountSettings() {
             {storeMaxTables !== null && maxAllowedTables < 50 && (
               <Link
                 href="/dashboard/billing"
-                className="text-xs font-medium text-primary underline underline-offset-4 hover:opacity-80"
+                className="inline-flex min-h-11 items-center text-xs font-medium text-primary underline underline-offset-4 hover:opacity-80 sm:min-h-0"
               >
                 อัปเกรดแพ็กเกจเพื่อเพิ่มโต๊ะ
               </Link>

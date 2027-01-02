@@ -176,7 +176,7 @@ export default function DashboardPage() {
         </div>
 
         {/* 3 Metric Cards Skeleton */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((i) => (
             <Card key={i} className="p-5 justify-between h-36">
               <div className="flex justify-between items-start">
@@ -228,7 +228,7 @@ export default function DashboardPage() {
       {/* Top Header with Live Refresh Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               ภาพรวมร้านค้า
             </h1>
@@ -257,23 +257,23 @@ export default function DashboardPage() {
 
       {error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{error} · กำลังแสดงข้อมูลที่โหลดได้ครั้งล่าสุด</p>}
       {/* 3 Metric Cards Bento Grid using Shadcn Card */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-3 gap-4">
         {/* Metric 1: Sales */}
         <Card className="justify-between border-border/80 hover:border-foreground/20 hover:-translate-y-0.5 hover:shadow-md transition-all animate-fadeIn shadow-xs">
           <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <CardDescription className="text-xs font-semibold uppercase tracking-wider">
                 ยอดขายวันนี้
               </CardDescription>
-              <div className="size-9 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
+              <div className="size-9 shrink-0 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center">
                 <Banknote className="size-4" />
               </div>
             </div>
-            <CardTitle className="text-3xl font-extrabold tracking-tight mt-1">
+            <CardTitle className="text-2xl xl:text-3xl font-extrabold tracking-tight mt-1 tabular-nums">
               {todaySalesDisplay}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="py-3 text-xs flex items-center gap-1.5">
+          <CardFooter className="py-3 text-xs flex flex-wrap items-center gap-1.5">
             <span className={`font-semibold flex items-center gap-0.5 ${(stats?.growthPercent ?? 0) < 0 ? "text-destructive" : (stats?.growthPercent ?? 0) > 0 ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}`}>
               {(stats?.growthPercent ?? 0) < 0 ? <TrendingDown className="size-3.5" /> : (stats?.growthPercent ?? 0) > 0 ? <TrendingUp className="size-3.5" /> : <Minus className="size-3.5" />}
               {stats?.growthPercent === null ? "เมื่อวานไม่มียอดขาย" : `${(stats?.growthPercent ?? 0) > 0 ? "+" : ""}${stats?.growthPercent ?? 0}%`}
@@ -285,32 +285,32 @@ export default function DashboardPage() {
         {/* Metric 2: Orders Count */}
         <Card className="justify-between border-border/80 hover:border-foreground/20 hover:-translate-y-0.5 hover:shadow-md transition-all animate-fadeIn animation-delay-100 shadow-xs">
           <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <CardDescription className="text-xs font-semibold uppercase tracking-wider">
                 จำนวนออเดอร์วันนี้
               </CardDescription>
-              <div className="size-9 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center">
+              <div className="size-9 shrink-0 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center justify-center">
                 <Receipt className="size-4" />
               </div>
             </div>
-            <CardTitle className="text-3xl font-extrabold tracking-tight mt-1">
+            <CardTitle className="text-2xl xl:text-3xl font-extrabold tracking-tight mt-1 tabular-nums">
               {stats?.todayOrdersCount ?? 0}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="py-3 text-xs flex items-center gap-1.5 text-muted-foreground">
+          <CardFooter className="py-3 text-xs flex flex-wrap items-center gap-1.5 text-muted-foreground">
             <CheckCircle2 className="size-3.5 text-emerald-700 dark:text-emerald-400" />
             <span>เสร็จสิ้น {stats?.completedOrdersCount ?? 0} ออเดอร์</span>
           </CardFooter>
         </Card>
 
         {/* Metric 3: Best Menu Item */}
-        <Card className="justify-between border-border/80 hover:border-foreground/20 hover:-translate-y-0.5 hover:shadow-md transition-all sm:col-span-2 lg:col-span-1 animate-fadeIn animation-delay-200 shadow-xs">
+        <Card className="justify-between border-border/80 hover:border-foreground/20 hover:-translate-y-0.5 hover:shadow-md transition-all sm:col-span-2 md:col-span-1 lg:col-span-1 animate-fadeIn animation-delay-200 shadow-xs">
           <CardHeader className="pb-2">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <CardDescription className="text-xs font-semibold uppercase tracking-wider">
                 เมนูขายดีประจำวัน
               </CardDescription>
-              <div className="size-9 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center">
+              <div className="size-9 shrink-0 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 flex items-center justify-center">
                 <Coffee className="size-4" />
               </div>
             </div>
@@ -318,7 +318,7 @@ export default function DashboardPage() {
               {stats?.topMenu.name || "ยังไม่มีข้อมูล"}
             </CardTitle>
           </CardHeader>
-          <CardFooter className="py-3 text-xs flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-semibold">
+          <CardFooter className="py-3 text-xs flex flex-wrap items-center gap-1.5 text-amber-700 dark:text-amber-400 font-semibold">
             <Flame className="size-3.5" />
             <span>{stats?.topMenu.count ?? 0} รายการที่สั่ง</span>
           </CardFooter>
@@ -329,10 +329,10 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Left: 7 Days Sales Trend Chart */}
         <Card className="xl:col-span-2 flex flex-col justify-between border-border">
-          <CardHeader className="flex flex-row items-center justify-between pb-2 border-b border-border">
-            <div className="flex items-center gap-2">
-              <LineChart className="size-5 text-foreground" />
-              <div>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2 border-b border-border">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <LineChart className="size-5 shrink-0 text-foreground" />
+              <div className="min-w-0">
                 <CardTitle className="text-base font-bold">ยอดขาย (7 วันล่าสุด)</CardTitle>
                 <CardDescription className="text-xs">ยอดสั่งซื้อที่ไม่ยกเลิก รวมรายการที่ยังไม่ชำระ</CardDescription>
               </div>
@@ -384,26 +384,34 @@ export default function DashboardPage() {
 
               {/* True-circle HTML data markers with hover/focus value tooltips */}
               <div className="pointer-events-none absolute inset-x-0 top-0 bottom-6">
-                {points.map((pt, i) => (
-                  <div
-                    key={i}
-                    tabIndex={0}
-                    aria-label={`${pt.label}: ฿${pt.sales.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-                    className="group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex size-5 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
-                    style={{ left: `${(pt.x / chartWidth) * 100}%`, top: `${(pt.y / chartHeight) * 100}%` }}
-                  >
-                    <span className="size-2.5 rounded-full border-2 border-primary bg-background transition-transform group-hover:scale-125 group-focus:scale-125" />
-                    <span className="pointer-events-none absolute -top-7 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] font-medium text-background opacity-0 shadow-xs transition-opacity group-hover:opacity-100 group-focus:opacity-100 tabular-nums">
-                      ฿{pt.sales.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
-                    </span>
-                  </div>
-                ))}
+                {points.map((pt, i) => {
+                  const tooltipAlignClass =
+                    i === 0
+                      ? "left-0"
+                      : i === points.length - 1
+                        ? "right-0 left-auto"
+                        : "left-1/2 -translate-x-1/2";
+                  return (
+                    <div
+                      key={i}
+                      tabIndex={0}
+                      aria-label={`${pt.label}: ฿${pt.sales.toLocaleString("th-TH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                      className="group pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex size-9 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                      style={{ left: `${(pt.x / chartWidth) * 100}%`, top: `${(pt.y / chartHeight) * 100}%` }}
+                    >
+                      <span className="size-2.5 rounded-full border-2 border-primary bg-background transition-transform group-hover:scale-125 group-focus:scale-125" />
+                      <span className={`pointer-events-none absolute -top-7 ${tooltipAlignClass} z-10 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] font-medium text-background opacity-0 shadow-xs transition-opacity group-hover:opacity-100 group-focus:opacity-100 tabular-nums`}>
+                        ฿{pt.sales.toLocaleString("th-TH", { maximumFractionDigits: 0 })}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* X-Axis Labels */}
-              <div className="absolute bottom-0 left-0 w-full flex justify-between text-xs text-muted-foreground px-2 select-none">
+              <div className="absolute bottom-0 left-0 w-full flex justify-between gap-1 text-xs text-muted-foreground px-2 select-none">
                 {points.map((pt, i) => (
-                  <span key={i} className="text-center w-12 text-[11px] truncate">
+                  <span key={i} className="flex-1 min-w-0 text-center text-[11px] truncate">
                     {pt.label}
                   </span>
                 ))}
@@ -424,14 +432,14 @@ export default function DashboardPage() {
             </Badge>
           </CardHeader>
 
-          <CardContent className="p-0 flex-1 overflow-x-auto overflow-y-auto max-h-[340px]">
+          <CardContent className="p-0 flex-1">
             {(!stats?.recentOrders || stats.recentOrders.length === 0) ? (
               <div className="flex flex-col items-center justify-center p-8 text-center text-muted-foreground gap-2">
                 <ShoppingBag className="size-8 opacity-30" />
                 <p className="text-xs">ยังไม่มีคำสั่งซื้อเข้ามาในวันนี้</p>
               </div>
             ) : (
-              <Table>
+              <Table containerClassName="max-h-[340px] overflow-y-auto">
                 <TableHeader className="bg-muted/40 sticky top-0 z-10">
                   <TableRow>
                     <TableHead className="text-xs py-2">ออเดอร์</TableHead>
@@ -443,7 +451,7 @@ export default function DashboardPage() {
                   {stats.recentOrders.map((order) => (
                     <TableRow key={order.id} className="hover:bg-muted/40">
                       <TableCell className="py-2.5">
-                        <div className="font-bold text-xs flex items-center gap-1.5 text-foreground">
+                        <div className="font-bold text-xs flex flex-wrap items-center gap-1.5 text-foreground">
                           <span>{order.id}</span>
                           {order.tableNumber && (
                             <span className="text-[10px] font-normal text-muted-foreground bg-muted px-1.5 py-0.5 rounded flex items-center gap-0.5">
@@ -456,7 +464,7 @@ export default function DashboardPage() {
                           <span>{order.time}</span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-right font-bold text-xs py-2.5">
+                      <TableCell className="whitespace-nowrap text-right font-bold text-xs py-2.5 tabular-nums">
                         {order.total}
                       </TableCell>
                       <TableCell className="text-right py-2.5">

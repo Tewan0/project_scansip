@@ -312,7 +312,7 @@ function KitchenOrderBoard() {
         <Button ref={soundButtonRef} variant="outline" className="min-h-12 gap-2 text-base" aria-expanded={soundMenu} aria-haspopup="menu" onClick={() => setSoundMenu(!soundMenu)}>
           {soundEnabled ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}เสียง
         </Button>
-        {soundMenu && <div role="menu" aria-label="ตั้งค่าเสียงเตือน" className="absolute right-0 z-20 mt-2 w-60 space-y-1 rounded-xl border bg-popover p-2 shadow-lg">
+        {soundMenu && <div role="menu" aria-label="ตั้งค่าเสียงเตือน" className="absolute left-0 sm:left-auto sm:right-0 z-20 mt-2 w-60 max-w-[calc(100vw-1.5rem)] space-y-1 rounded-xl border bg-popover p-2 shadow-lg">
           <Button variant="ghost" className="min-h-12 w-full justify-start" onClick={() => {
             const next = !soundEnabled;
             setSoundPreference(next ? "true" : "false");
@@ -354,7 +354,7 @@ function KitchenOrderBoard() {
         role="status"
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400 bg-amber-50 p-3 text-base text-amber-950 dark:border-amber-700 dark:bg-amber-950/50 dark:text-amber-100"
       >
-        <span className="font-medium">{undoTarget.label}</span>
+        <span className="min-w-0 flex-1 break-words font-medium">{undoTarget.label}</span>
         <div className="flex items-center gap-2">
           <Button
             type="button"
@@ -381,7 +381,7 @@ function KitchenOrderBoard() {
 
     {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-base text-destructive">{error}</p>}
     {loading ? <OrderCardsSkeleton /> : visible.length === 0 ? <p className="rounded-2xl border p-10 text-center text-xl text-muted-foreground">ไม่มีออเดอร์ในสถานะนี้</p> :
-    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
+    <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
       {visible.map((order) => {
         const elapsedMin = Math.max(0, Math.floor((now - new Date(order.createdAt).getTime()) / 60000));
         const tone = waitTone(elapsedMin);
@@ -389,10 +389,10 @@ function KitchenOrderBoard() {
         return (
           <article key={order.id} data-order={order.id} data-tone={tone}
             className={cn("flex flex-col overflow-hidden rounded-2xl border border-t-8 bg-card", TONE_STYLES[tone].border)}>
-            <header className="flex items-start justify-between gap-3 p-4 pb-2">
-              <div className="min-w-0">
+            <header className="flex flex-wrap items-start justify-between gap-3 p-4 pb-2">
+              <div className="min-w-0 flex-1">
                 {order.channel === "takeaway" ? (
-                  <h2 className="inline-flex items-center rounded-lg bg-teal-600 px-2.5 py-1 text-xl font-extrabold text-white dark:bg-teal-500 dark:text-teal-950">
+                  <h2 className="inline-flex max-w-full items-center break-words rounded-lg bg-teal-600 px-2.5 py-1 text-xl font-extrabold text-white dark:bg-teal-500 dark:text-teal-950">
                     กลับบ้าน · คิว {order.queueLabel || "-"}
                   </h2>
                 ) : (
@@ -415,18 +415,20 @@ function KitchenOrderBoard() {
             <ul>
               {order.items.map((item) => {
                 const optionsSummary = formatSelectedOptionsSummary(item.selectedOptions);
-                return <li key={item.id} className="flex items-center gap-3 border-t px-4 py-2.5">
-                <span className={cn("text-xl font-bold tabular-nums", item.status === "ready" && "opacity-40")}>{item.quantity}×</span>
-                <span className={cn("min-w-0 flex-1 break-words text-xl", item.status === "ready" && "opacity-40")}>
+                return <li key={item.id} className="flex flex-wrap items-center gap-2.5 border-t px-4 py-2.5 sm:flex-nowrap">
+                <span className={cn("shrink-0 text-xl font-bold tabular-nums", item.status === "ready" && "opacity-40")}>{item.quantity}×</span>
+                <span className={cn("min-w-[9.5rem] flex-1 break-words text-xl", item.status === "ready" && "opacity-40")}>
                   <span className={item.status === "ready" ? "line-through" : undefined}>{item.menuName}</span>
                   {optionsSummary && <span className="mt-0.5 block text-base font-semibold text-sky-800 dark:text-sky-300">{optionsSummary}</span>}
                   {item.specialInstruction && <span className="block text-base font-medium text-amber-700 dark:text-amber-400">{item.specialInstruction}</span>}
                   {item.status === "preparing" && <span className="block text-sm font-medium text-amber-700 dark:text-amber-400">{COOKING_LABELS.preparing}</span>}
                 </span>
-                {item.status === "pending" && <Button variant="outline" className="min-h-16 min-w-16 text-base" disabled={working}
-                  onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่ม</Button>}
-                {item.status !== "ready" && <Button className="min-h-16 min-w-16 bg-emerald-700 text-base text-white hover:bg-emerald-800" disabled={working}
-                  onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>เสร็จ</Button>}
+                {item.status !== "ready" && <div className="ml-auto flex shrink-0 gap-2">
+                  {item.status === "pending" && <Button variant="outline" className="min-h-16 min-w-16 text-base" disabled={working}
+                    onClick={() => update(order.id, { itemId: item.id, itemStatus: "preparing" })}>เริ่ม</Button>}
+                  <Button className="min-h-16 min-w-16 bg-emerald-700 text-base text-white hover:bg-emerald-800" disabled={working}
+                    onClick={() => update(order.id, { itemId: item.id, itemStatus: "ready" })}>เสร็จ</Button>
+                </div>}
               </li>;
               })}
             </ul>

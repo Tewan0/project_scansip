@@ -11,6 +11,7 @@ interface TurnstileRenderOptions {
   "expired-callback"?: () => void;
   "error-callback"?: () => void;
   theme?: "auto" | "light" | "dark";
+  size?: "normal" | "flexible" | "compact";
 }
 
 interface TurnstileApi {
@@ -63,6 +64,7 @@ function TurnstileWidgetInner({
         widgetIdRef.current = window.turnstile.render(containerRef.current, {
           sitekey: siteKey,
           theme: "auto",
+          size: "flexible",
           callback: (token) => {
             setLoadFailed(false);
             onTokenRef.current(token);
@@ -132,8 +134,8 @@ function TurnstileWidgetInner({
   }, [siteKey]);
 
   return (
-    <div className="space-y-1.5">
-      <div ref={containerRef} className="min-h-16" />
+    <div className="space-y-1.5 w-full max-w-full overflow-x-auto">
+      <div ref={containerRef} className="min-h-16 w-full" />
       {loadFailed && (
         <p role="alert" className="text-xs text-destructive">
           ไม่สามารถโหลดระบบยืนยันตัวตนป้องกันบอทได้ กรุณารีเฟรชหน้าแล้วลองใหม่

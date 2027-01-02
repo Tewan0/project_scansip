@@ -475,7 +475,7 @@ function CustomerOrdering({
         "โต๊ะนี้ยังไม่ได้เปิดใช้งาน หรือเช็คบิลออกจากร้านแล้ว กรุณาสแกน QR Code ใหม่จากพนักงาน";
 
     return (
-      <div className={`landing ${notoSerifThai.variable} min-h-screen flex flex-col items-center justify-center p-4`}>
+      <div className={`landing ${notoSerifThai.variable} min-h-dvh flex flex-col items-center justify-center p-4`}>
         <main id="main-content" className="w-full max-w-sm">
           <Card className="landing-card w-full rounded-none text-center">
             <CardHeader className="pt-8 pb-4">
@@ -518,8 +518,8 @@ function CustomerOrdering({
   }
 
   return (
-    <div className={`landing ${notoSerifThai.variable} min-h-screen pb-[calc(7rem+env(safe-area-inset-bottom))]`}>
-      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-md border-b border-border shadow-2xs px-4 py-3">
+    <div className={`landing ${notoSerifThai.variable} min-h-dvh pb-[calc(7rem+env(safe-area-inset-bottom))]`}>
+      <header className="sticky top-0 z-30 bg-background/95 backdrop-blur-md border-b border-border shadow-2xs px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3">
         <div className="max-w-md mx-auto flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <div className="relative w-9 h-9 rounded-xl overflow-hidden bg-primary flex items-center justify-center text-primary-foreground shadow-2xs shrink-0">
@@ -535,18 +535,18 @@ function CustomerOrdering({
                 <Coffee className="w-5 h-5" aria-hidden="true" />
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               {isLoading ? (
                 <SkeletonRegion label="กำลังโหลดข้อมูลร้าน" className="space-y-2">
-                  <Skeleton className="h-4 w-32" />
-                  <Skeleton className="h-3 w-40" />
+                  <Skeleton className="h-4 w-full max-w-32" />
+                  <Skeleton className="h-3 w-full max-w-40" />
                 </SkeletonRegion>
               ) : (
                 <>
                   <h1 className="font-display truncate text-base font-bold leading-tight text-foreground">
                     {storeInfo.name}
                   </h1>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="truncate text-xs tabular-nums text-muted-foreground">
                     เวลาทำการ {storeInfo.openingTime} - {storeInfo.closingTime}
                   </p>
                 </>
@@ -570,7 +570,7 @@ function CustomerOrdering({
             >
               <ShoppingBag className="size-4 text-foreground" aria-hidden="true" />
               {cartTotalItemsCount > 0 && (
-                <span className="absolute -top-1.5 -right-1.5 flex size-4.5 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground shadow-xs animate-popIn">
+                <span className="absolute -top-1.5 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground shadow-xs animate-popIn">
                   {cartTotalItemsCount}
                 </span>
               )}
@@ -635,13 +635,13 @@ function CustomerOrdering({
             placeholder="ค้นหาชื่อเมนู เช่น กาแฟ, ชา..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-11 h-11 text-base bg-card rounded-xl border border-border shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary"
+            className="w-full pl-9 pr-11 h-11 text-base bg-card rounded-xl border border-border shadow-2xs focus:outline-none focus:ring-1 focus:ring-primary [&::-webkit-search-cancel-button]:hidden"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery("")}
-              className="absolute right-1 top-1/2 -translate-y-1/2 flex size-9 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+              className="absolute right-0 top-1/2 -translate-y-1/2 flex size-11 items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               aria-label="ล้างคำค้นหา"
             >
               <X className="size-3.5" aria-hidden="true" />
@@ -657,7 +657,7 @@ function CustomerOrdering({
           </SkeletonRegion>
         ) : (
           <div className="relative mb-3">
-            <div className="flex gap-2 overflow-x-auto pb-2 pr-8 scrollbar-none">
+            <div className="flex gap-2 overflow-x-auto overscroll-x-contain pb-2 pr-8 scrollbar-none">
               <Button
                 type="button"
                 variant={selectedCategory === "ทั้งหมด" ? "default" : "outline"}
@@ -689,8 +689,8 @@ function CustomerOrdering({
             <div role="status" className="space-y-2.5">
               <span className="sr-only">กำลังโหลดเมนูอาหารและเครื่องดื่ม</span>
               {[1, 2, 3, 4, 5].map((i) => (
-                <Card key={i} className="p-3 flex gap-3 border-border shadow-2xs">
-                  <Skeleton className="w-20 h-20 rounded-lg shrink-0" />
+                <Card key={i} className="p-3 flex flex-row gap-3 border-border shadow-2xs">
+                  <Skeleton className="size-16 min-[375px]:size-20 rounded-lg shrink-0" />
                   <div className="flex-1 flex flex-col justify-between py-0.5 space-y-2">
                     <div className="space-y-1.5">
                       <Skeleton className="h-4 w-3/4 rounded" />
@@ -740,7 +740,7 @@ function CustomerOrdering({
                     aria-label={`ดูรายละเอียด ${item.name}`}
                     className="flex min-w-0 flex-1 flex-row gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed"
                   >
-                    <div className="w-20 h-20 rounded-lg bg-muted overflow-hidden shrink-0 relative flex items-center justify-center border border-border">
+                    <div className="size-16 min-[375px]:size-20 rounded-lg bg-muted overflow-hidden shrink-0 relative flex items-center justify-center border border-border">
                       {item.imageUrl ? (
                         <SafeImage
                           src={item.imageUrl}
@@ -819,20 +819,20 @@ function CustomerOrdering({
             onClick={() => setIsCartOpen(true)}
             disabled={!cartReady}
             aria-label={`เปิดตะกร้า ${cartTotalItemsCount} รายการ`}
-            className="w-full h-12 shadow-xl shadow-primary/15 hover:shadow-2xl flex items-center justify-between cursor-pointer rounded-xl px-4 active:scale-[0.99] transition-all"
+            className="w-full h-12 shadow-xl shadow-primary/15 hover:shadow-2xl flex items-center justify-between gap-2 cursor-pointer rounded-xl px-4 active:scale-[0.99] transition-all"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <span
                 key={cartTotalItemsCount}
-                className="w-6 h-6 rounded-full bg-primary-foreground text-primary flex items-center justify-center font-bold text-xs animate-popIn"
+                className="min-w-6 h-6 shrink-0 rounded-full bg-primary-foreground px-1.5 text-primary flex items-center justify-center font-bold text-xs tabular-nums animate-popIn"
               >
                 {cartTotalItemsCount}
               </span>
-              <span className="font-semibold text-sm">{cart.length ? "ดูรายการในตะกร้า" : "เปิดตะกร้า"}</span>
+              <span className="min-w-0 truncate font-semibold text-sm">{cart.length ? "ดูรายการในตะกร้า" : "เปิดตะกร้า"}</span>
             </div>
-            <div className="flex items-center gap-1 font-bold text-base">
+            <div className="flex shrink-0 items-center gap-1 font-bold text-base tabular-nums">
               <span>฿{cartTotalAmount.toFixed(2)}</span>
-              <ChevronRight className="w-4 h-4 ml-1" aria-hidden="true" />
+              <ChevronRight className="w-4 h-4 ml-1 shrink-0" aria-hidden="true" />
             </div>
           </Button>
         </div>

@@ -129,7 +129,8 @@ test("FFND-05, FFND-10 & FFND-12: FrontdeskBoard uses container queries + overfl
   assert.match(fb, /@\[900px\]:flex-row/);
   assert.match(fb, /@\[900px\]:overflow-y-auto/);
   assert.match(fb, /event\.key === "Escape"/);
-  assert.match(fb, /role=\{panelOpen \? "dialog" : undefined\}/);
+  assert.match(fb, /role=\{panelVisible && isOverlay \? "dialog" : undefined\}/);
+  assert.match(fb, /aria-modal=\{panelVisible && isOverlay \? true : undefined\}/);
 
   const ops = read("components/operations-shell.tsx");
   assert.match(ops, /lg:flex-nowrap/);

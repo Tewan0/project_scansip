@@ -37,7 +37,7 @@ export function useConfirmation() {
       <DialogContent initialFocus={cancelRef}>
         <DialogHeader>
           <DialogTitle>{request.title}</DialogTitle>
-          <DialogDescription className="whitespace-pre-line">{request.description}</DialogDescription>
+          <DialogDescription className="whitespace-pre-line break-words">{request.description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <Button ref={cancelRef} type="button" variant="outline" onClick={() => finish(false)}>ยกเลิก</Button>

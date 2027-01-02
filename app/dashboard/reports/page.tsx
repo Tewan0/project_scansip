@@ -399,12 +399,12 @@ export default function SalesReportsPage() {
 
       {/* Controls & Export Bar */}
       <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
           {/* Date Range Selector */}
-          <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 min-h-11 sm:min-h-9 shadow-2xs focus-within:ring-2 focus-within:ring-ring">
+          <div className="flex min-w-0 flex-1 items-center gap-2 bg-card border border-border rounded-lg px-3 min-h-11 sm:min-h-9 shadow-2xs focus-within:ring-2 focus-within:ring-ring">
             <Calendar className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
             <select
-              className="bg-card border-none text-xs text-card-foreground cursor-pointer outline-none w-full min-h-11 sm:min-h-9"
+              className="bg-card border-none text-xs text-card-foreground cursor-pointer outline-none min-w-0 w-full min-h-11 sm:min-h-9"
               aria-label="ช่วงเวลาของรายงาน"
               value={dateRange}
               onChange={(e) => changeRange(e.target.value)}
@@ -431,7 +431,7 @@ export default function SalesReportsPage() {
             disabled={isRefreshing || isLoading}
             variant="outline"
             size="sm"
-            className="h-11 sm:h-9 text-xs"
+            className="h-11 sm:h-9 shrink-0 text-xs"
           >
             <RefreshCw className={isRefreshing ? "animate-spin" : ""} data-icon="inline-start" />
             <span>รีเฟรช</span>
@@ -488,7 +488,7 @@ export default function SalesReportsPage() {
       {isFreeLimited && !lockedMessage && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
         >
           <div className="flex min-w-0 flex-1 items-start gap-2">
             <Lock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
@@ -500,7 +500,7 @@ export default function SalesReportsPage() {
             variant="outline"
             size="sm"
             render={<Link href="/dashboard/billing" />}
-            className="min-h-11 sm:min-h-9 shrink-0 border-amber-400/70 bg-background text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
+            className="min-h-11 sm:min-h-9 shrink-0 self-start sm:self-center border-amber-400/70 bg-background text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
           >
             ดูแพ็กเกจ / อัปเกรด
           </Button>
@@ -530,7 +530,7 @@ export default function SalesReportsPage() {
       {isLoading ? (
         <div role="status" className="space-y-6">
           <span className="sr-only">กำลังโหลดรายงานยอดขายและรับเงิน</span>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             {[0, 1, 2].map((item) => (
               <Card key={item} className="h-28 justify-between p-4">
                 <Skeleton className="h-4 w-24" />
@@ -538,7 +538,7 @@ export default function SalesReportsPage() {
               </Card>
             ))}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card className="p-5 h-28 justify-between">
               <Skeleton className="h-4 w-32" />
               <Skeleton className="h-8 w-44" />
@@ -620,14 +620,14 @@ export default function SalesReportsPage() {
           </div>
 
           {/* Top Quick KPI Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <Card className="border-border">
               <CardHeader className="p-5 flex flex-wrap flex-row items-center justify-between gap-3 pb-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <CardDescription className="text-xs uppercase font-semibold tracking-wider">
                     ยอดขายรวม · {activeRangeLabel}
                   </CardDescription>
-                  <CardTitle className="text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
+                  <CardTitle className="text-2xl lg:text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
                     ฿
                     {(reportData?.totalRevenue || 0).toLocaleString("th-TH", {
                       minimumFractionDigits: 2,
@@ -635,7 +635,7 @@ export default function SalesReportsPage() {
                     })}
                   </CardTitle>
                 </div>
-                <div className="size-10 rounded-lg bg-muted border border-border flex items-center justify-center text-foreground">
+                <div className="size-10 shrink-0 rounded-lg bg-muted border border-border flex items-center justify-center text-foreground">
                   <Banknote className="size-5" />
                 </div>
               </CardHeader>
@@ -654,15 +654,15 @@ export default function SalesReportsPage() {
 
             <Card className="border-border">
               <CardHeader className="p-5 flex flex-wrap flex-row items-center justify-between gap-3 pb-2">
-                <div>
+                <div className="min-w-0 flex-1">
                   <CardDescription className="text-xs uppercase font-semibold tracking-wider">
                     จำนวนออเดอร์ทั้งหมด · {activeRangeLabel}
                   </CardDescription>
-                  <CardTitle className="text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
+                  <CardTitle className="text-2xl lg:text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
                     {(reportData?.totalOrdersCount || 0).toLocaleString("th-TH")} ออเดอร์
                   </CardTitle>
                 </div>
-                <div className="size-10 rounded-lg bg-muted border border-border flex items-center justify-center text-foreground">
+                <div className="size-10 shrink-0 rounded-lg bg-muted border border-border flex items-center justify-center text-foreground">
                   <TrendingUp className="size-5" />
                 </div>
               </CardHeader>
@@ -704,10 +704,10 @@ export default function SalesReportsPage() {
                 <div className="flex min-w-0 gap-2">
                   <div
                     aria-hidden="true"
-                    className="flex h-[200px] w-20 shrink-0 flex-col justify-between text-right text-xs tabular-nums text-muted-foreground"
+                    className="flex h-[200px] w-12 sm:w-16 shrink-0 flex-col justify-between text-right text-xs tabular-nums text-muted-foreground"
                   >
-                    <span>{maxSaleAmount.toLocaleString("th-TH")}</span>
-                    <span>{(maxSaleAmount / 2).toLocaleString("th-TH")}</span>
+                    <span>{maxSaleAmount.toLocaleString("th-TH", { maximumFractionDigits: 0 })}</span>
+                    <span>{(maxSaleAmount / 2).toLocaleString("th-TH", { maximumFractionDigits: 0 })}</span>
                     <span>0</span>
                   </div>
                   <div
@@ -734,30 +734,38 @@ export default function SalesReportsPage() {
                           gridTemplateColumns: `repeat(${Math.max(dailySales.length, 1)}, minmax(0, 1fr))`,
                         }}
                       >
-                        {dailySales.map((item) => (
-                          <div key={item.dateStr} className="min-w-0 text-center">
-                            <div
-                              className="group relative flex h-[200px] items-end justify-center focus-visible:outline-2 focus-visible:outline-ring"
-                              tabIndex={0}
-                              aria-label={`${item.dateStr}: ${item.amount}`}
-                              title={`${item.dateStr}: ${item.amount}`}
-                            >
+                        {dailySales.map((item, idx) => {
+                          const barTooltipAlign =
+                            idx === 0
+                              ? "left-0 translate-x-0"
+                              : idx === dailySales.length - 1
+                                ? "right-0 left-auto translate-x-0"
+                                : "left-1/2 -translate-x-1/2";
+                          return (
+                            <div key={item.dateStr} className="min-w-0 text-center">
                               <div
-                                className={`w-full max-w-12 rounded-t-sm ${item.highlight ? "bg-primary" : "bg-primary/50"}`}
-                                style={{ height: `${(item.rawAmount / maxSaleAmount) * 200}px` }}
-                              />
-                              <span className="pointer-events-none absolute inset-x-0 top-1 rounded bg-foreground px-0.5 py-1 text-[10px] text-background opacity-0 group-hover:opacity-100 group-focus:opacity-100">
-                                {item.amount}
-                              </span>
-                            </div>
-                            <div className="mt-2 text-[11px] text-muted-foreground">{item.day}</div>
-                            {(dateRange === "7d" || dateRange === "today") && (
-                              <div className="text-[10px] text-muted-foreground">
-                                {item.dateStr.slice(8)}/{item.dateStr.slice(5, 7)}
+                                className="group relative flex h-[200px] items-end justify-center focus-visible:outline-2 focus-visible:outline-ring"
+                                tabIndex={0}
+                                aria-label={`${item.dateStr}: ${item.amount}`}
+                                title={`${item.dateStr}: ${item.amount}`}
+                              >
+                                <div
+                                  className={`w-full max-w-12 rounded-t-sm ${item.highlight ? "bg-primary" : "bg-primary/50"}`}
+                                  style={{ height: `${(item.rawAmount / maxSaleAmount) * 200}px` }}
+                                />
+                                <span className={`pointer-events-none absolute top-1 ${barTooltipAlign} z-10 whitespace-nowrap rounded bg-foreground px-1.5 py-1 text-[10px] text-background opacity-0 group-hover:opacity-100 group-focus:opacity-100 tabular-nums`}>
+                                  {item.amount}
+                                </span>
                               </div>
-                            )}
-                          </div>
-                        ))}
+                              <div className="mt-2 text-[11px] text-muted-foreground">{item.day}</div>
+                              {(dateRange === "7d" || dateRange === "today") && (
+                                <div className="text-[10px] text-muted-foreground">
+                                  {item.dateStr.slice(8)}/{item.dateStr.slice(5, 7)}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -784,13 +792,13 @@ export default function SalesReportsPage() {
                 </Badge>
               </CardHeader>
 
-              <CardContent className="p-0 flex-1 overflow-x-auto max-h-[340px]">
+              <CardContent className="p-0 flex-1">
                 {topItems.length === 0 ? (
                   <div className="py-12 text-center text-muted-foreground text-xs">
                     ยังไม่มีข้อมูลการขายในช่วงเวลานี้
                   </div>
                 ) : (
-                  <Table>
+                  <Table containerClassName="max-h-[340px] overflow-y-auto">
                     <TableHeader className="bg-muted/40">
                       <TableRow>
                         <TableHead className="text-xs">รายการ</TableHead>
@@ -804,10 +812,10 @@ export default function SalesReportsPage() {
                           <TableCell className="font-semibold text-xs text-foreground whitespace-normal break-words max-w-[180px]">
                             {item.name}
                           </TableCell>
-                          <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                          <TableCell className="whitespace-nowrap text-right text-xs text-muted-foreground tabular-nums">
                             {item.qty}
                           </TableCell>
-                          <TableCell className="text-right text-xs font-bold text-foreground tabular-nums">
+                          <TableCell className="whitespace-nowrap text-right text-xs font-bold text-foreground tabular-nums">
                             {item.revenue}
                           </TableCell>
                         </TableRow>
@@ -836,7 +844,7 @@ export default function SalesReportsPage() {
                   {categoryBreakdown.length} หมวดหมู่
                 </Badge>
               </CardHeader>
-              <CardContent className="p-0 overflow-x-auto">
+              <CardContent className="p-0">
                 <Table aria-label="ยอดขายแยกตามหมวดหมู่">
                   <TableHeader className="bg-muted/40">
                     <TableRow>
@@ -849,16 +857,16 @@ export default function SalesReportsPage() {
                   <TableBody>
                     {categoryBreakdown.map((cat) => (
                       <TableRow key={cat.name} className="hover:bg-muted/30">
-                        <TableCell className="font-medium text-xs text-foreground">
+                        <TableCell className="font-medium text-xs text-foreground whitespace-normal break-words max-w-[160px] sm:max-w-none">
                           {cat.name}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                        <TableCell className="whitespace-nowrap text-right text-xs text-muted-foreground tabular-nums">
                           {cat.qty.toLocaleString("th-TH")}
                         </TableCell>
-                        <TableCell className="text-right text-xs font-semibold text-foreground tabular-nums">
+                        <TableCell className="whitespace-nowrap text-right text-xs font-semibold text-foreground tabular-nums">
                           ฿{formatBahtDisplay(cat.revenueCents)}
                         </TableCell>
-                        <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
+                        <TableCell className="whitespace-nowrap text-right text-xs text-muted-foreground tabular-nums">
                           {cat.sharePct.toFixed(1)}%
                         </TableCell>
                       </TableRow>

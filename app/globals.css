@@ -238,6 +238,7 @@
   }
   html, body {
     @apply bg-background text-foreground;
+    overflow-x: clip;
     font-family: var(--font-prompt), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
 
@@ -299,11 +300,22 @@ label:has(input:disabled, select:disabled, textarea:disabled) {
     min-height: 44px;
   }
 
-  [data-slot="button"],
-  [data-slot="sidebar-menu-button"] {
+  [data-slot="button"]:not([data-variant="link"]):not([data-size="icon-xs"]),
+  [data-slot="sidebar-menu-button"]:not(:is([data-collapsible="icon"] *)) {
     min-height: 44px;
     min-width: 44px;
   }
+
+  [data-slot="sidebar-wrapper"] {
+    --sidebar-width-icon: 3.75rem;
+  }
+}
+
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }
 
 /* Native page controls need the same keyboard indicator as shared components. */

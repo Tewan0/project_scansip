@@ -84,8 +84,8 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
     ? generatePromptPayPayload(effectivePromptPay, totals.unpaid)
     : null;
   return <section aria-label="ออเดอร์และบริการของโต๊ะ" className={cn("mb-4 rounded-xl border bg-card transition-all", hasOrders ? "p-4 space-y-3" : "p-3 space-y-2.5")}>
-    <div className="flex items-center justify-between gap-2">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
         <h2 className="font-bold text-sm">ออเดอร์ของโต๊ะรอบนี้</h2>
         {hasOrders ? (
           <Badge variant="secondary" className="text-[10px] py-0 px-1.5 h-4.5 font-normal">
@@ -126,7 +126,7 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
             // Asking for the bill only becomes the main action once the table has ordered something.
             variant={kind === "bill" && hasOrders ? "default" : "outline"}
             className={cn(
-              "min-h-11 whitespace-normal transition-all",
+              "h-auto min-h-11 py-2 whitespace-normal text-center transition-all",
               pending && kind === "bill" && "border-emerald-500/50 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 animate-pulse",
               pending && kind === "assistance" && "border-amber-500/50 bg-amber-500/10 text-amber-700 dark:text-amber-300 animate-pulse"
             )}
@@ -169,8 +169,8 @@ export function CustomerSessionPanel({ storeSlug, tableNumber, sessionToken, ena
       <p className="mt-3 text-xs">{order.status === "cancelled" ? "ไม่นับในยอดรวม" : order.paymentStatus === "paid" ? "ชำระแล้ว" : order.paymentStatus === "refunded" ? "คืนเงินแล้ว" : "ยังไม่ชำระ"}</p>
     </details>)}
     {orders.length > 0 && <div className="space-y-1 border-t pt-3 text-sm">
-      <p className="flex justify-between gap-2"><span>ยอดรวมรอบโต๊ะ (ไม่รวมยกเลิก)</span><strong>฿{totals.total.toFixed(2)}</strong></p>
-      <p className="flex justify-between gap-2"><span>ยอดที่ยังไม่ชำระ</span><strong>฿{totals.unpaid.toFixed(2)}</strong></p>
+      <p className="flex justify-between gap-2"><span className="min-w-0">ยอดรวมรอบโต๊ะ (ไม่รวมยกเลิก)</span><strong className="shrink-0 tabular-nums">฿{totals.total.toFixed(2)}</strong></p>
+      <p className="flex justify-between gap-2"><span className="min-w-0">ยอดที่ยังไม่ชำระ</span><strong className="shrink-0 tabular-nums">฿{totals.unpaid.toFixed(2)}</strong></p>
       {effectivePromptPay && totals.unpaid > 0 && !error && !loading && (
         <details className="group pt-2">
           <summary className="flex min-h-12 cursor-pointer select-none items-center justify-between gap-3 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 font-medium text-foreground shadow-2xs transition-all duration-200 hover:bg-primary/10 hover:border-primary/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring list-none [&::-webkit-details-marker]:hidden">

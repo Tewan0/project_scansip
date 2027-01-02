@@ -85,6 +85,7 @@ export function FrontdeskBoard() {
   const { confirm, confirmationDialog } = useConfirmation();
   const [selected, setSelected] = useState<number | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [isOverlay, setIsOverlay] = useState(false);
   const [menuOrder, setMenuOrder] = useState<string | null>(null);
   const [showRequests, setShowRequests] = useState(false);
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
@@ -185,15 +186,44 @@ export function FrontdeskBoard() {
     });
   }
 
+  // Track whether the board container is narrower than 900px (overlay bill panel mode) so body
+  // scroll lock, Escape binding, and dialog ARIA stay strictly in sync across resize/rotation.
+  useEffect(() => {
+    const el = containerRef.current;
+    if (el && typeof ResizeObserver !== "undefined") {
+      const observer = new ResizeObserver((entries) => {
+        const width = entries[0]?.contentRect.width ?? el.clientWidth;
+        setIsOverlay(width < 900);
+      });
+      observer.observe(el);
+      return () => observer.disconnect();
+    }
+    if (typeof window === "undefined") return;
+    const measure = () => {
+      const width =
+        containerRef.current?.clientWidth ??
+        (typeof window.innerWidth === "number" ? window.innerWidth : 1024);
+      setIsOverlay(width < 900);
+    };
+    const timer = setTimeout(measure, 0);
+    if (typeof window.addEventListener === "function") {
+      window.addEventListener("resize", measure);
+      return () => {
+        clearTimeout(timer);
+        window.removeEventListener("resize", measure);
+      };
+    }
+    return () => clearTimeout(timer);
+  }, []);
+
   // On narrow containers (<900px) the bill panel covers the screen; lock scroll, handle Escape,
   // move focus into the overlay, and restore focus to the selected table tile when closed.
   const panelVisible = panelOpen && current !== null;
   useEffect(() => {
-    if (!panelVisible) return;
-    const containerWidth = containerRef.current?.clientWidth ?? (typeof window !== "undefined" ? window.innerWidth : 1024);
-    if (containerWidth >= 900) return;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    if (!panelVisible || !isOverlay) return;
+    const body = typeof document !== "undefined" ? document.body : null;
+    const previousOverflow = body?.style?.overflow ?? "";
+    if (body?.style) body.style.overflow = "hidden";
     panelCloseRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -207,10 +237,10 @@ export function FrontdeskBoard() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      if (body?.style) body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [panelVisible]);
+  }, [panelVisible, isOverlay]);
 
   function choose(tableNumber: number) {
     lastFocusedTable.current = tableNumber;
@@ -234,7 +264,7 @@ export function FrontdeskBoard() {
 
   function renderRequest(request: StaffRequest, withTable: boolean) {
     return <div key={request.id} className="flex items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-      <span className="font-medium">{withTable ? `โต๊ะ ${request.tableNumber} · ` : ""}{REQUEST_LABELS[request.kind]} · {clock(request.createdAt)}</span>
+      <span className="min-w-0 flex-1 break-words font-medium">{withTable ? `โต๊ะ ${request.tableNumber} · ` : ""}{REQUEST_LABELS[request.kind]} · {clock(request.createdAt)}</span>
       <Button className="min-h-11 shrink-0" disabled={service.busy.includes(request.id)} onClick={() => service.resolve(request.id)}>
         {service.busy.includes(request.id) ? "กำลังบันทึก…" : "ช่วยแล้ว"}
       </Button>
@@ -257,17 +287,19 @@ export function FrontdeskBoard() {
       className={cn("relative flex min-h-28 flex-col rounded-2xl border-2 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
         locked ? "border-dashed border-border/80 bg-muted/40 opacity-80" : style.tile,
         isSelected && "outline outline-[3px] outline-offset-2 outline-foreground")}>
-      {requests.length > 0 ? <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">
-        <Bell className="size-3" aria-hidden="true" />{SHORT_REQUEST[requests[0].kind]}{requests.length > 1 ? ` ${requests.length}` : ""}
-      </span> : locked ? <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
-        <Lock className="size-3" aria-hidden="true" />ล็อก
-      </span> : null}
-      <span className="text-3xl font-bold leading-none tabular-nums">{pad(table.tableNumber)}</span>
+      <span className="flex w-full items-start justify-between gap-1">
+        <span className="text-3xl font-bold leading-none tabular-nums">{pad(table.tableNumber)}</span>
+        {requests.length > 0 ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-700 px-2 py-0.5 text-xs font-semibold text-white">
+          <Bell className="size-3" aria-hidden="true" />{SHORT_REQUEST[requests[0].kind]}{requests.length > 1 ? ` ${requests.length}` : ""}
+        </span> : locked ? <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+          <Lock className="size-3" aria-hidden="true" />ล็อก
+        </span> : null}
+      </span>
       <span className={cn("mt-1.5 text-sm font-semibold", locked ? "text-muted-foreground" : style.label)}>{locked ? "ล็อกตามแพ็กเกจ" : TABLE_KIND_LABELS[kind]}</span>
-      <span className="mt-auto flex items-end justify-between gap-2 pt-2 text-xs text-muted-foreground">
+      <span className="mt-auto flex w-full flex-wrap items-end justify-between gap-x-2 gap-y-0.5 pt-2 text-xs text-muted-foreground">
         {locked ? <span>เกินโควตาแพ็กเกจ</span> : kind === "free" ? <span>แตะเพื่อเปิดโต๊ะ</span> : <>
-          <span>เปิด {clock(table.sessionStartedAt)}</span>
-          {bill && bill.totalCents > 0 && <strong className="text-sm text-foreground tabular-nums">฿{formatBaht(bill.totalCents)}</strong>}
+          <span className="whitespace-nowrap">เปิด {clock(table.sessionStartedAt)}</span>
+          {bill && bill.totalCents > 0 && <strong className="whitespace-nowrap text-sm text-foreground tabular-nums">฿{formatBaht(bill.totalCents)}</strong>}
         </>}
       </span>
     </button>;
@@ -278,9 +310,9 @@ export function FrontdeskBoard() {
       const cancellable = !["completed", "cancelled"].includes(order.status) && !order.deliveredAt && order.paymentStatus === "unpaid";
       const servable = order.servingRequired && !order.deliveredAt && order.status === "served";
       return <div key={order.id} className="space-y-2 border-t border-border/60 py-3 first:border-t-0">
-        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>ครั้งที่ {index + 1} · {order.orderNumber} · {clock(order.createdAt)}</span>
-          <span className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 break-words">ครั้งที่ {index + 1} · <span className="break-all">{order.orderNumber}</span> · {clock(order.createdAt)}</span>
+          <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
             <span className={cn("rounded-full px-2 py-0.5", servable ? "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-200" : "bg-muted text-foreground")}>
               {order.deliveredAt ? "เสิร์ฟแล้ว" : ORDER_STATUS_LABELS[order.status]}
             </span>
@@ -319,12 +351,12 @@ export function FrontdeskBoard() {
       bill && (bill.orders.some((order) => order.status !== "cancelled") || bill.payments.length > 0)
     );
     return <>
-      <div className="border-b border-border/60 p-4">
+      <div className="shrink-0 border-b border-border/60 p-4">
         <Button ref={panelCloseRef} variant="ghost" className="mb-2 min-h-11 px-2 @[900px]:hidden" onClick={closePanel}><ArrowLeft aria-hidden="true" /> กลับไปผังโต๊ะ</Button>
         <h2 className="text-2xl font-bold">โต๊ะ {pad(table.tableNumber)}</h2>
-        <p className="text-sm text-muted-foreground">{locked ? "ล็อกตามแพ็กเกจ" : TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? ` · บิล ${bill.number}` : ""}</p>
+        <p className="break-words text-sm text-muted-foreground">{locked ? "ล็อกตามแพ็กเกจ" : TABLE_KIND_LABELS[kind]}{occupied && table.sessionStartedAt ? ` · เปิดรอบ ${clock(table.sessionStartedAt)}` : ""}{bill ? <> · บิล <span className="break-all">{bill.number}</span></> : ""}</p>
       </div>
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 [@media(max-height:540px)]:flex-none [@media(max-height:540px)]:overflow-visible">
         {requests.map((request) => renderRequest(request, false))}
         {!occupied && locked && (
           <div role="status" className="rounded-xl border border-amber-300/80 bg-amber-50/80 p-4 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -342,10 +374,10 @@ export function FrontdeskBoard() {
         {bill && renderOrders(bill)}
         {bill && bill.payments.length > 0 && <details className="rounded-lg border p-3 text-sm">
           <summary className="min-h-11 cursor-pointer font-medium">ประวัติรับเงิน {bill.payments.length} ครั้ง</summary>
-          <ul className="space-y-1 pt-2">{bill.payments.map((payment) => <li key={payment.id}>{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {clock(payment.createdAt)}{payment.method === "cash" ? ` · ทอน ฿${formatBaht(payment.changeCents)}` : payment.transferRef ? ` · อ้างอิง ${payment.transferRef}` : ""}</li>)}</ul>
+          <ul className="space-y-1 pt-2">{bill.payments.map((payment) => <li key={payment.id} className="break-words">{payment.method === "cash" ? "เงินสด" : "เงินโอน"} ฿{formatBaht(payment.amountCents)} · {clock(payment.createdAt)}{payment.method === "cash" ? ` · ทอน ฿${formatBaht(payment.changeCents)}` : payment.transferRef ? <> · อ้างอิง <span className="break-all">{payment.transferRef}</span></> : ""}</li>)}</ul>
         </details>}
       </div>
-      <div className="space-y-2 border-t border-border/60 p-4">
+      <div className="shrink-0 space-y-2 border-t border-border/60 p-4">
         {bill && <div className="flex items-baseline justify-between text-lg font-bold"><span>รวม</span><span className="tabular-nums">฿{formatBaht(bill.totalCents)}</span></div>}
         {bill && bill.paidCents > 0 && <p className="flex justify-between text-sm text-muted-foreground"><span>รับเงินแล้ว</span><span>฿{formatBaht(bill.paidCents)}</span></p>}
         {!occupied ? (locked ? <>
@@ -368,19 +400,22 @@ export function FrontdeskBoard() {
         </Button>) : <>
           {canPay && <Button className="min-h-12 w-full text-base" variant={kind === "unpaid" ? "default" : "outline"} disabled={bills.busy || bills.stale}
             onClick={() => bills.openPayment(bill)}>รับเงิน ฿{formatBaht(bill.unpaidCents)}</Button>}
-          <Button
-            variant="outline"
-            className="min-h-11 w-full gap-1.5"
-            onClick={() => openCounterPos("dine_in", table.tableNumber)}
-          >
-            <ShoppingBag className="size-4" aria-hidden="true" />
-            สั่งเพิ่มให้โต๊ะ {table.tableNumber}
-          </Button>
-          {hasPrintableBill && bill && (
-            <Button variant="outline" className="min-h-11 w-full gap-1.5" onClick={() => openReceiptPrint(bill)}>
-              <Printer className="size-4" aria-hidden="true" />พิมพ์ใบเสร็จ
+          <div className={cn("grid gap-2", hasPrintableBill && bill ? "grid-cols-2" : "grid-cols-1")}>
+            <Button
+              variant="outline"
+              className="h-auto min-h-11 w-full gap-1.5 whitespace-normal px-2.5 py-2 text-xs leading-tight sm:text-sm"
+              onClick={() => openCounterPos("dine_in", table.tableNumber)}
+            >
+              <ShoppingBag className="size-4 shrink-0" aria-hidden="true" />
+              <span>สั่งเพิ่มให้โต๊ะ {table.tableNumber}</span>
             </Button>
-          )}
+            {hasPrintableBill && bill && (
+              <Button variant="outline" className="h-auto min-h-11 w-full gap-1.5 whitespace-normal px-2.5 py-2 text-xs leading-tight sm:text-sm" onClick={() => openReceiptPrint(bill)}>
+                <Printer className="size-4 shrink-0" aria-hidden="true" />
+                <span>พิมพ์ใบเสร็จ</span>
+              </Button>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" className="min-h-12" disabled={!table.currentSessionToken || !floor.storeSlug} onClick={() => floor.showQr(table.tableNumber)}>
               <QrCode aria-hidden="true" /> ดู QR
@@ -395,8 +430,8 @@ export function FrontdeskBoard() {
 
   const qrTable = floor.qrTable;
   return (
-    <div ref={containerRef} className="@container flex min-h-[calc(100dvh-var(--shell-header,7.5rem))] flex-col gap-3 p-3 sm:p-4 @[900px]:h-[calc(100dvh-var(--shell-header,3.75rem))] @[900px]:flex-row">
-      <section aria-label="ผังโต๊ะ" className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 @[900px]:overflow-y-auto">
+    <div ref={containerRef} className="@container flex min-h-[calc(100dvh-var(--shell-header,7.5rem))] flex-col gap-3 p-3 sm:p-4 @[900px]:h-[calc(100dvh-var(--shell-header,7.5rem))] @[900px]:flex-row">
+      <section aria-label="ผังโต๊ะ" className="@container/floor flex min-h-0 min-w-0 flex-1 flex-col gap-3 @[900px]:overflow-y-auto">
         <h1 className="sr-only">ผังโต๊ะอาหาร</h1>
         <div className="flex flex-wrap items-center gap-2">
           <span
@@ -419,7 +454,7 @@ export function FrontdeskBoard() {
             {!isOnline ? "ออฟไลน์" : failed ? "ข้อมูลอาจไม่ล่าสุด" : "ข้อมูลสด"}
           </span>
           {failed && <Button variant="outline" size="sm" className="min-h-9" onClick={retry}>ลองอีกครั้ง</Button>}
-          <span className="flex-1" />
+          <span className="hidden @[640px]:block @[640px]:flex-1" />
           <Button
             className="min-h-11 gap-1.5"
             onClick={() => openCounterPos("takeaway", null)}
@@ -520,20 +555,20 @@ export function FrontdeskBoard() {
         {counts.length > 0 && <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
           {counts.map(([kind, count]) => <span key={kind} className="inline-flex items-center gap-1.5"><span className={cn("size-2.5 rounded-sm", KIND_STYLES[kind].dot)} />{TABLE_KIND_LABELS[kind]} {count}</span>)}
         </p>}
-        {floor.isLoading ? <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3 @[600px]:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="min-h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
+        {floor.isLoading ? <div className="grid grid-cols-2 gap-2.5 @[440px]/floor:grid-cols-3 @[620px]/floor:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <div key={i} className="min-h-28 animate-pulse rounded-2xl bg-muted" />)}</div>
           : !entries.length ? <div className="rounded-xl border border-dashed p-8 text-center text-muted-foreground">
             <p>ยังไม่มีโต๊ะในร้าน</p>
             {floor.canManageTables ? <Link href="/dashboard/settings" className="mt-3 inline-flex min-h-11 items-center rounded-lg border px-4 text-sm font-medium text-foreground">ตั้งจำนวนโต๊ะในหน้าตั้งค่าร้าน</Link>
               : <p className="mt-1 text-sm">ให้เจ้าของร้านเพิ่มโต๊ะก่อนเริ่มใช้งาน</p>}
           </div>
-          : <div className="grid grid-cols-2 gap-2.5 @[480px]:grid-cols-3 @[600px]:grid-cols-4">{entries.map(renderTile)}</div>}
+          : <div className="grid grid-cols-2 gap-2.5 @[440px]/floor:grid-cols-3 @[620px]/floor:grid-cols-4">{entries.map(renderTile)}</div>}
         {takeawayBills.length > 0 && (
           <div aria-label="คิวสั่งกลับบ้าน" className="space-y-2.5 rounded-2xl border bg-card p-3 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-bold">คิวสั่งกลับบ้าน ({takeawayBills.length})</h2>
               <span className="text-xs text-muted-foreground">ออเดอร์รับหน้าร้าน / กลับบ้าน</span>
             </div>
-            <div className="grid grid-cols-1 gap-3 @[640px]:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 @[580px]/floor:grid-cols-2">
               {takeawayBills.map((bill) => {
                 const readyOrders = bill.orders.filter(
                   (order) => order.servingRequired && !order.deliveredAt && order.status === "served"
@@ -555,11 +590,11 @@ export function FrontdeskBoard() {
                     )}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="rounded-lg bg-teal-600 px-2.5 py-0.5 text-base font-extrabold text-white dark:bg-teal-500 dark:text-teal-950">
                           คิว {bill.queueLabel || "-"}
                         </span>
-                        <span className="font-mono text-xs text-muted-foreground">{bill.number}</span>
+                        <span className="break-all font-mono text-xs text-muted-foreground">{bill.number}</span>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                         <span
@@ -686,10 +721,10 @@ export function FrontdeskBoard() {
         )}
       </section>
       {current && <aside
-        role={panelOpen ? "dialog" : undefined}
-        aria-modal={panelOpen ? true : undefined}
+        role={panelVisible && isOverlay ? "dialog" : undefined}
+        aria-modal={panelVisible && isOverlay ? true : undefined}
         aria-label={`บิลโต๊ะ ${pad(current.table.tableNumber)}`}
-        className={cn("flex-col bg-card @[900px]:static @[900px]:flex @[900px]:w-[360px] @[900px]:shrink-0 @[900px]:rounded-2xl @[900px]:border",
+        className={cn("flex-col bg-card pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] [@media(max-height:540px)]:overflow-y-auto @[900px]:static @[900px]:flex @[900px]:w-[360px] @[900px]:shrink-0 @[900px]:rounded-2xl @[900px]:border @[900px]:p-0",
           panelOpen ? "fixed inset-0 z-40 flex" : "hidden")}>
         {renderPanel(current)}
       </aside>}

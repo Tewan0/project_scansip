@@ -15,7 +15,7 @@ export default function NotFound() {
       <div className="mb-4 flex w-full max-w-md justify-end">
         <ThemeToggle />
       </div>
-      <main id="main-content" className="landing-card w-full max-w-md space-y-5 p-7 text-center">
+      <main id="main-content" className="landing-card w-full max-w-md space-y-5 p-5 text-center sm:p-7">
         <span className="mx-auto flex size-12 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <Compass className="size-6" aria-hidden="true" />
         </span>

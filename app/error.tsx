@@ -27,7 +27,7 @@ export default function AppError({
 
   return (
     <div className={`landing ${notoSerifThai.variable} flex min-h-dvh flex-col items-center justify-center p-4`}>
-      <main id="main-content" className="landing-card w-full max-w-md space-y-5 p-7 text-center">
+      <main id="main-content" className="landing-card w-full max-w-md space-y-5 p-5 text-center sm:p-7">
         <span className="mx-auto flex size-12 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
           <AlertTriangle className="size-6" aria-hidden="true" />
         </span>

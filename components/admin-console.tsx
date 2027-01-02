@@ -884,37 +884,38 @@ export function AdminConsole({
   };
 
   return (
-    <div className={`paper-soft ${notoSerifThai.variable} min-h-screen bg-background text-foreground font-sans`}>
+    <div className={`paper-soft ${notoSerifThai.variable} min-h-dvh bg-background text-foreground font-sans`}>
       {/* Sticky Top Bar */}
-      <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs">
-              <ShieldCheck className="size-5" aria-hidden="true" />
+      <header className="sticky top-0 z-30 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-3 sm:px-6 lg:px-8">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-2xs sm:size-10">
+              <ShieldCheck className="size-4 sm:size-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold tracking-tight text-foreground">ScanSip Admin</span>
-                <Badge variant="secondary" className="text-[11px]">
+                <Badge variant="secondary" className="hidden text-[11px] sm:inline-flex">
                   {ROLE_LABELS[adminRole]}
                 </Badge>
               </div>
               {adminEmail && (
-                <p className="truncate text-xs text-muted-foreground">{adminEmail}</p>
+                <p className="hidden truncate text-xs text-muted-foreground sm:block">{adminEmail}</p>
               )}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {ownStoreHome && (
               <Button
                 variant="outline"
                 render={<Link href={ownStoreHome} />}
-                className="min-h-11 px-3 text-xs sm:text-sm"
+                aria-label="ไปหน้าร้านของฉัน"
+                title="ไปหน้าร้านของฉัน"
+                className="size-11 px-0 text-xs sm:w-auto sm:min-h-11 sm:px-3 sm:text-sm"
               >
                 <Store className="size-4" aria-hidden="true" />
-                <span className="hidden sm:inline">ไปหน้าร้านของฉัน</span>
-                <span className="sm:hidden">ร้านของฉัน</span>
+                <span className="sr-only sm:not-sr-only">ไปหน้าร้านของฉัน</span>
               </Button>
             )}
             <ThemeToggle />
@@ -933,9 +934,14 @@ export function AdminConsole({
       <main id="main-content" className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
         {/* Heading */}
         <div className="flex flex-col gap-1">
-          <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
-            คอนโซลผู้ดูแลระบบแพลตฟอร์ม
-          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground sm:text-3xl">
+              คอนโซลผู้ดูแลระบบแพลตฟอร์ม
+            </h1>
+            <Badge variant="secondary" className="text-[11px] sm:hidden">
+              {ROLE_LABELS[adminRole]}
+            </Badge>
+          </div>
           <p className="text-xs text-muted-foreground sm:text-sm">
             ตรวจสอบคำขอเปิดร้าน อนุมัติหรือระงับร้านค้า จัดการแพ็กเกจและโควตา AI พร้อมติดตามประวัติการดำเนินการ
           </p>
@@ -947,9 +953,9 @@ export function AdminConsole({
             role="status"
             className="flex items-center justify-between gap-3 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 sm:text-sm"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
-              <span>{actionNotice}</span>
+              <span className="min-w-0 break-words">{actionNotice}</span>
             </div>
             <Button
               type="button"
@@ -957,7 +963,7 @@ export function AdminConsole({
               size="icon-sm"
               onClick={() => setActionNotice(null)}
               aria-label="ปิดการแจ้งเตือน"
-              className="size-9 text-current"
+              className="size-9 shrink-0 text-current"
             >
               <X className="size-4" aria-hidden="true" />
             </Button>
@@ -969,9 +975,9 @@ export function AdminConsole({
             role="alert"
             className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-xs text-destructive sm:text-sm"
           >
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
-              <span>{actionError}</span>
+              <span className="min-w-0 break-words">{actionError}</span>
             </div>
             <Button
               type="button"
@@ -979,7 +985,7 @@ export function AdminConsole({
               size="icon-sm"
               onClick={() => setActionError(null)}
               aria-label="ปิดข้อความแจ้งข้อผิดพลาด"
-              className="size-9 text-current"
+              className="size-9 shrink-0 text-current"
             >
               <X className="size-4" aria-hidden="true" />
             </Button>
@@ -987,11 +993,11 @@ export function AdminConsole({
         )}
 
         {/* KPI Summary Strip */}
-        <section aria-label="สรุปสถานะร้านค้าบนแพลตฟอร์ม" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <section aria-label="สรุปสถานะร้านค้าบนแพลตฟอร์ม" className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
           <Card size="sm" className={counts.pending_review > 0 ? "ring-amber-400/70 dark:ring-amber-700/70" : undefined}>
             <CardHeader className="pb-1">
               <CardDescription className="flex items-center gap-1.5 text-xs">
-                <Clock className="size-3.5 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+                <Clock className="size-3.5 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
                 <span>รอตรวจสอบ</span>
               </CardDescription>
               <CardTitle className="text-2xl font-bold tabular-nums text-amber-900 dark:text-amber-200">
@@ -1003,7 +1009,7 @@ export function AdminConsole({
           <Card size="sm">
             <CardHeader className="pb-1">
               <CardDescription className="flex items-center gap-1.5 text-xs">
-                <CheckCircle2 className="size-3.5 text-emerald-800 dark:text-emerald-300" aria-hidden="true" />
+                <CheckCircle2 className="size-3.5 shrink-0 text-emerald-800 dark:text-emerald-300" aria-hidden="true" />
                 <span>เปิดใช้งาน</span>
               </CardDescription>
               <CardTitle className="text-2xl font-bold tabular-nums text-emerald-800 dark:text-emerald-300">
@@ -1015,7 +1021,7 @@ export function AdminConsole({
           <Card size="sm">
             <CardHeader className="pb-1">
               <CardDescription className="flex items-center gap-1.5 text-xs">
-                <Ban className="size-3.5 text-destructive" aria-hidden="true" />
+                <Ban className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
                 <span>ถูกระงับชั่วคราว</span>
               </CardDescription>
               <CardTitle className="text-2xl font-bold tabular-nums text-destructive">
@@ -1027,7 +1033,7 @@ export function AdminConsole({
           <Card size="sm">
             <CardHeader className="pb-1">
               <CardDescription className="flex items-center gap-1.5 text-xs">
-                <XCircle className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                <XCircle className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <span>ไม่ผ่านการอนุมัติ</span>
               </CardDescription>
               <CardTitle className="text-2xl font-bold tabular-nums text-muted-foreground">
@@ -1039,7 +1045,7 @@ export function AdminConsole({
           <Card size="sm" className="col-span-2 sm:col-span-1">
             <CardHeader className="pb-1">
               <CardDescription className="flex items-center gap-1.5 text-xs">
-                <Store className="size-3.5 text-foreground" aria-hidden="true" />
+                <Store className="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
                 <span>ร้านทั้งหมด</span>
               </CardDescription>
               <CardTitle className="text-2xl font-bold tabular-nums text-foreground">
@@ -1053,7 +1059,7 @@ export function AdminConsole({
         <div
           role="tablist"
           aria-label="หมวดหมู่การจัดการแพลตฟอร์ม"
-          className="flex flex-wrap items-center gap-2 border-b border-border pb-3"
+          className="flex flex-nowrap items-center gap-2 overflow-x-auto scrollbar-none overscroll-x-contain border-b border-border pb-3 sm:flex-wrap sm:overflow-visible"
         >
           <Button
             type="button"
@@ -1063,7 +1069,7 @@ export function AdminConsole({
             aria-controls="panel-stores"
             variant={activeTab === "stores" ? "default" : "outline"}
             onClick={() => setActiveTab("stores")}
-            className="min-h-11 px-4 text-sm"
+            className="min-h-11 shrink-0 px-3 text-xs sm:px-4 sm:text-sm"
           >
             <Store className="size-4" aria-hidden="true" />
             <span>จัดการร้านค้า</span>
@@ -1083,7 +1089,7 @@ export function AdminConsole({
             aria-controls="panel-billing"
             variant={activeTab === "billing" ? "default" : "outline"}
             onClick={() => setActiveTab("billing")}
-            className="min-h-11 px-4 text-sm"
+            className="min-h-11 shrink-0 px-3 text-xs sm:px-4 sm:text-sm"
           >
             <CreditCard className="size-4" aria-hidden="true" />
             <span>คำขอต่ออายุ / สลิป</span>
@@ -1107,7 +1113,7 @@ export function AdminConsole({
             aria-controls="panel-audit"
             variant={activeTab === "audit" ? "default" : "outline"}
             onClick={() => setActiveTab("audit")}
-            className="min-h-11 px-4 text-sm"
+            className="min-h-11 shrink-0 px-3 text-xs sm:px-4 sm:text-sm"
           >
             <ClipboardList className="size-4" aria-hidden="true" />
             <span>ประวัติการดำเนินการ</span>
@@ -1138,8 +1144,8 @@ export function AdminConsole({
                 })}
               </div>
 
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1 lg:w-72">
+              <div className="flex items-center gap-2 lg:shrink-0">
+                <div className="relative min-w-0 flex-1 lg:flex-none lg:w-72">
                   <Label htmlFor="admin-store-search" className="sr-only">
                     ค้นหาร้านค้า ชื่อร้าน ลิงก์ หรือเบอร์ติดต่อ
                   </Label>
@@ -1153,14 +1159,14 @@ export function AdminConsole({
                     value={searchInput}
                     onChange={(e) => setSearchInput(e.target.value)}
                     placeholder="ชื่อร้าน / ลิงก์ / เบอร์ติดต่อ"
-                    className="h-11 pl-9 pr-10 text-sm"
+                    className="h-11 pl-9 pr-11 text-base md:text-sm [&::-webkit-search-cancel-button]:hidden"
                   />
                   {searchInput && (
                     <button
                       type="button"
                       onClick={() => setSearchInput("")}
                       aria-label="ล้างคำค้นหา"
-                      className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                      className="absolute right-0 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                     >
                       <X className="size-4" aria-hidden="true" />
                     </button>
@@ -1213,7 +1219,7 @@ export function AdminConsole({
                         <Skeleton className="h-5 w-48" />
                         <Skeleton className="h-5 w-24 rounded-full" />
                       </div>
-                      <Skeleton className="h-4 w-72" />
+                      <Skeleton className="h-4 w-full max-w-72" />
                       <div className="flex gap-2">
                         <Skeleton className="h-11 w-32" />
                         <Skeleton className="h-11 w-32" />
@@ -1297,7 +1303,7 @@ export function AdminConsole({
                                 </Badge>
                               )}
                             </div>
-                            <p className="font-mono text-xs text-muted-foreground">
+                            <p className="break-all font-mono text-xs text-muted-foreground">
                               /r/{store.slug || "-"}
                             </p>
                           </div>
@@ -1312,18 +1318,18 @@ export function AdminConsole({
                       <CardContent className="space-y-3">
                         {/* Owner & Contact Info */}
                         <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-2 lg:grid-cols-3">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-all">
                               เจ้าของร้าน:{" "}
                               <strong className="font-medium text-foreground">
                                 {store.ownerEmail || "ไม่ระบุอีเมล"}
                               </strong>
                             </span>
                           </div>
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Phone className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <Phone className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 break-words">
                               ติดต่อ:{" "}
                               <strong className="font-medium text-foreground">
                                 {store.contactPhone || "ยังไม่ระบุ"}
@@ -1331,9 +1337,9 @@ export function AdminConsole({
                             </span>
                           </div>
                           {store.address && (
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                              <span className="truncate">
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              <MapPin className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              <span className="min-w-0 break-words">
                                 ที่อยู่:{" "}
                                 <strong className="font-medium text-foreground">
                                   {store.address}
@@ -1342,9 +1348,9 @@ export function AdminConsole({
                             </div>
                           )}
                           {store.subscriptionEndsAt && (
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
-                              <span className="truncate">
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              <Calendar className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                              <span className="min-w-0 break-words">
                                 หมดอายุแพ็กเกจ:{" "}
                                 <strong className="font-medium text-foreground">
                                   {formatBangkokDate(store.subscriptionEndsAt)}
@@ -1381,22 +1387,22 @@ export function AdminConsole({
 
                         {/* Status Reason */}
                         {store.statusReason && (
-                          <div className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                          <div className="break-words rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                             <span className="font-semibold">เหตุผลสถานะล่าสุด: </span>
                             <span>{store.statusReason}</span>
                           </div>
                         )}
 
                         {/* Actions */}
-                        <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                        <div className="grid grid-cols-2 gap-2 border-t border-border pt-3 sm:flex sm:flex-wrap sm:items-center">
                           <Button
                             type="button"
                             variant="outline"
                             disabled={isBusy}
                             onClick={() => openInspector(store)}
-                            className="min-h-11 px-4 text-xs sm:text-sm"
+                            className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                           >
-                            <Eye className="size-4" aria-hidden="true" />
+                            <Eye className="size-4 shrink-0" aria-hidden="true" />
                             <span>ตรวจสอบรายละเอียด</span>
                           </Button>
 
@@ -1406,12 +1412,12 @@ export function AdminConsole({
                                 type="button"
                                 disabled={isBusy}
                                 onClick={() => void handleQuickAction(store, "approve")}
-                                className="min-h-11 px-4 text-xs sm:text-sm"
+                                className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                               >
                                 {isBusy ? (
-                                  <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                                  <RotateCw className="size-4 shrink-0 animate-spin" aria-hidden="true" />
                                 ) : (
-                                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                                  <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
                                 )}
                                 <span>อนุมัติเปิดร้าน</span>
                               </Button>
@@ -1421,9 +1427,9 @@ export function AdminConsole({
                                 variant="destructive"
                                 disabled={isBusy}
                                 onClick={() => openReasonDialog("reject", store)}
-                                className="min-h-11 px-4 text-xs sm:text-sm"
+                                className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                               >
-                                <XCircle className="size-4" aria-hidden="true" />
+                                <XCircle className="size-4 shrink-0" aria-hidden="true" />
                                 <span>ปฏิเสธ &amp; คืนลิงก์</span>
                               </Button>
                             </>
@@ -1435,9 +1441,9 @@ export function AdminConsole({
                               variant="destructive"
                               disabled={isBusy}
                               onClick={() => openReasonDialog("suspend", store)}
-                              className="min-h-11 px-4 text-xs sm:text-sm"
+                              className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                             >
-                              <Ban className="size-4" aria-hidden="true" />
+                              <Ban className="size-4 shrink-0" aria-hidden="true" />
                               <span>ระงับชั่วคราว</span>
                             </Button>
                           )}
@@ -1447,12 +1453,12 @@ export function AdminConsole({
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleQuickAction(store, "reactivate")}
-                              className="min-h-11 px-4 text-xs sm:text-sm"
+                              className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                             >
                               {isBusy ? (
-                                <RotateCw className="size-4 animate-spin" aria-hidden="true" />
+                                <RotateCw className="size-4 shrink-0 animate-spin" aria-hidden="true" />
                               ) : (
-                                <RefreshCw className="size-4" aria-hidden="true" />
+                                <RefreshCw className="size-4 shrink-0" aria-hidden="true" />
                               )}
                               <span>เปิดใช้งานอีกครั้ง</span>
                             </Button>
@@ -1463,9 +1469,9 @@ export function AdminConsole({
                             variant="outline"
                             disabled={isBusy}
                             onClick={() => openQuotaDialog(store)}
-                            className="min-h-11 px-4 text-xs sm:text-sm"
+                            className="h-auto min-h-11 whitespace-normal px-2.5 py-2 text-center text-xs sm:px-4 sm:text-sm"
                           >
-                            <SlidersHorizontal className="size-4" aria-hidden="true" />
+                            <SlidersHorizontal className="size-4 shrink-0" aria-hidden="true" />
                             <span>แพ็กเกจ / โควตา</span>
                           </Button>
 
@@ -1474,9 +1480,9 @@ export function AdminConsole({
                             variant="outline"
                             disabled={isBusy}
                             onClick={() => openDeleteDialog(store)}
-                            className="min-h-11 px-4 text-xs sm:text-sm border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            className="h-auto min-h-11 whitespace-normal border-destructive/40 px-2.5 py-2 text-center text-xs text-destructive hover:bg-destructive/10 hover:text-destructive sm:px-4 sm:text-sm"
                           >
-                            <Trash2 className="size-4" aria-hidden="true" />
+                            <Trash2 className="size-4 shrink-0" aria-hidden="true" />
                             <span>ลบร้านถาวร</span>
                           </Button>
                         </div>
@@ -1552,7 +1558,7 @@ export function AdminConsole({
                   <Card key={i}>
                     <CardContent className="space-y-2 py-3.5">
                       <Skeleton className="h-4 w-44" />
-                      <Skeleton className="h-3.5 w-80" />
+                      <Skeleton className="h-3.5 w-full max-w-80" />
                     </CardContent>
                   </Card>
                 ))}
@@ -1583,22 +1589,22 @@ export function AdminConsole({
                             <Badge variant="secondary">
                               {AUDIT_ACTION_LABELS[log.action] ?? log.action}
                             </Badge>
-                            <span className="text-sm font-semibold text-foreground">
+                            <span className="break-words text-sm font-semibold text-foreground">
                               {displayStoreName}
                             </span>
                             {displayStoreSlug && (
-                              <span className="font-mono text-xs text-muted-foreground">
+                              <span className="break-all font-mono text-xs text-muted-foreground">
                                 /r/{displayStoreSlug}
                               </span>
                             )}
                           </div>
-                          <span className="text-xs tabular-nums text-muted-foreground">
+                          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                             {formatBangkokDateTime(log.createdAt)}
                           </span>
                         </div>
 
-                        <p className="text-xs text-foreground">{formatAuditDetail(log.detail)}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="break-words text-xs text-foreground">{formatAuditDetail(log.detail)}</p>
+                        <p className="break-all text-[11px] text-muted-foreground">
                           ผู้ดำเนินการ: {log.actorEmail}
                         </p>
                       </CardContent>
@@ -1621,7 +1627,7 @@ export function AdminConsole({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent showCloseButton={!busyStoreId} className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               {reasonDialog?.kind === "reject"
@@ -1641,7 +1647,7 @@ export function AdminConsole({
                 <Label htmlFor="admin-action-reason" className="text-xs font-semibold">
                   ระบุเหตุผล (แสดงให้เจ้าของร้านเห็น) <span className="text-destructive">*</span>
                 </Label>
-                <span className="text-[11px] tabular-nums text-muted-foreground">
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                   {reasonText.trim().length}/500
                 </span>
               </div>
@@ -1657,7 +1663,7 @@ export function AdminConsole({
                     ? "เช่น ข้อมูลร้านและเบอร์ติดต่อยังไม่ครบถ้วน"
                     : "เช่น ค้างชำระค่าบริการ หรือตรวจพบการใช้งานผิดเงื่อนไข"
                 }
-                className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-base md:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
               />
             </div>
 
@@ -1710,10 +1716,10 @@ export function AdminConsole({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent showCloseButton={!busyStoreId} className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>จัดการแพ็กเกจและโควตา</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="break-all">
               {quotaStore ? `${quotaStore.name} (/r/${quotaStore.slug || "-"})` : ""}
             </DialogDescription>
           </DialogHeader>
@@ -1721,7 +1727,7 @@ export function AdminConsole({
           <form onSubmit={handleQuotaSubmit} className="space-y-4">
             <div className="space-y-2">
               <Label className="text-xs font-semibold">เลือกแพ็กเกจ (กดเพื่อเติมค่าแนะนำอัตโนมัติ)</Label>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {PLANS.map((plan) => {
                   const preset = PLAN_QUOTA_PRESETS[plan];
                   const selected = quotaPlan === plan;
@@ -1732,7 +1738,7 @@ export function AdminConsole({
                       variant={selected ? "default" : "outline"}
                       aria-pressed={selected}
                       onClick={() => handleSelectPlanPreset(plan)}
-                      className="min-h-14 flex-col gap-0.5 py-2 text-xs"
+                      className="h-auto min-h-14 min-w-0 flex-col gap-0.5 whitespace-normal py-2 text-center text-xs leading-tight"
                     >
                       <span className="font-bold">{STORE_PLAN_LABELS[plan]}</span>
                       <span className="text-[10px] opacity-80">
@@ -1759,7 +1765,7 @@ export function AdminConsole({
                   step={1}
                   value={quotaMaxTables}
                   onChange={(e) => setQuotaMaxTables(e.target.value)}
-                  className="h-11 text-sm tabular-nums"
+                  className="h-11 text-base md:text-sm tabular-nums"
                 />
               </div>
 
@@ -1777,7 +1783,7 @@ export function AdminConsole({
                   step={1}
                   value={quotaDailyAi}
                   onChange={(e) => setQuotaDailyAi(e.target.value)}
-                  className="h-11 text-sm tabular-nums"
+                  className="h-11 text-base md:text-sm tabular-nums"
                 />
               </div>
             </div>
@@ -1794,7 +1800,7 @@ export function AdminConsole({
                   <button
                     type="button"
                     onClick={() => setQuotaSubEnd("")}
-                    className="text-xs text-destructive hover:underline"
+                    className="inline-flex min-h-11 shrink-0 items-center px-1 text-xs text-destructive hover:underline sm:min-h-0"
                   >
                     ล้างวันหมดอายุ
                   </button>
@@ -1805,7 +1811,7 @@ export function AdminConsole({
                 type="date"
                 value={quotaSubEnd}
                 onChange={(e) => setQuotaSubEnd(e.target.value)}
-                className="h-11 text-sm"
+                className="h-11 text-base md:text-sm"
               />
             </div>
 
@@ -1848,8 +1854,8 @@ export function AdminConsole({
           }
         }}
       >
-        <DialogContent className="sm:max-w-3xl">
-          <DialogHeader>
+        <DialogContent showCloseButton={!notesSaving && !busyStoreId} className="flex flex-col overflow-hidden sm:max-w-3xl">
+          <DialogHeader className="shrink-0">
             <DialogTitle className="flex flex-wrap items-center gap-2">
               <span>{inspectorDetail?.store.name ?? inspectorStore?.name ?? "รายละเอียดร้านค้า"}</span>
               {(inspectorDetail?.store.status ?? inspectorStore?.status) && (
@@ -1861,11 +1867,12 @@ export function AdminConsole({
                 </Badge>
               )}
             </DialogTitle>
-            <DialogDescription className="font-mono text-xs">
+            <DialogDescription className="break-all font-mono text-xs">
               /r/{inspectorDetail?.store.slug ?? inspectorStore?.slug ?? "-"}
             </DialogDescription>
           </DialogHeader>
 
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1">
           {inspectorLoading && !inspectorDetail ? (
             <div role="status" className="space-y-4 py-2">
               <span className="sr-only">กำลังโหลดรายละเอียดร้านค้า</span>
@@ -1917,7 +1924,7 @@ export function AdminConsole({
               const detailRow = storeRowFromDetail(inspectorDetail);
               const isInspectorBusy = busyStoreId === dStore.id;
               return (
-                <div className="space-y-5">
+                <div className="space-y-4 sm:space-y-5">
                   {inspectorError && (
                     <div
                       role="alert"
@@ -1936,8 +1943,8 @@ export function AdminConsole({
                   )}
 
                   {/* Section 1: Store Verification Details */}
-                  <section className="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
-                    <div className="flex items-center justify-between gap-2">
+                  <section className="space-y-3 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-foreground">
                         1. ข้อมูลยืนยันตัวตนร้าน
                       </h3>
@@ -1957,7 +1964,7 @@ export function AdminConsole({
                           </div>
                           <div
                             className={`grid gap-3 ${
-                              safePhotoUrls.length === 1 ? "grid-cols-1" : "grid-cols-1 sm:grid-cols-2"
+                              safePhotoUrls.length === 1 ? "grid-cols-1" : "grid-cols-2"
                             }`}
                           >
                             {safePhotoUrls.map((photoUrl, idx) => (
@@ -1974,7 +1981,7 @@ export function AdminConsole({
                                     className={
                                       safePhotoUrls.length === 1
                                         ? "max-h-64 w-full object-cover"
-                                        : "h-44 w-full object-cover"
+                                        : "h-32 w-full object-cover sm:h-44"
                                     }
                                   />
                                   <Badge
@@ -1984,17 +1991,14 @@ export function AdminConsole({
                                     รูปที่ {idx + 1}/{safePhotoUrls.length}
                                   </Badge>
                                 </div>
-                                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
-                                  <span className="tabular-nums text-muted-foreground">
-                                    รูปที่ {idx + 1}/{safePhotoUrls.length}
-                                  </span>
+                                <div className="flex items-center justify-end gap-2 px-2.5 py-1 text-xs">
                                   <a
                                     href={photoUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="inline-flex min-h-9 items-center gap-1 font-medium text-primary underline underline-offset-4 hover:opacity-80"
+                                    className="inline-flex min-h-11 items-center gap-1 font-medium text-primary underline underline-offset-4 hover:opacity-80"
                                   >
-                                    <ExternalLink className="size-3.5" aria-hidden="true" />
+                                    <ExternalLink className="size-3.5 shrink-0" aria-hidden="true" />
                                     <span>เปิดรูปเต็ม</span>
                                   </a>
                                 </div>
@@ -2046,7 +2050,7 @@ export function AdminConsole({
 
                       <div className="rounded-lg border border-border bg-background p-2.5">
                         <dt className="text-muted-foreground">เบอร์ติดต่อ / LINE</dt>
-                        <dd className="mt-0.5 font-medium text-foreground">
+                        <dd className="mt-0.5 break-words font-medium text-foreground">
                           {dStore.contactPhone || <span className="text-muted-foreground">ยังไม่ระบุ</span>}
                         </dd>
                       </div>
@@ -2099,7 +2103,7 @@ export function AdminConsole({
                     </div>
 
                     {dStore.statusReason && (
-                      <div className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                      <div className="break-words rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                         <span className="font-semibold">เหตุผลสถานะล่าสุด: </span>
                         <span>{dStore.statusReason}</span>
                       </div>
@@ -2201,12 +2205,12 @@ export function AdminConsole({
                   </section>
 
                   {/* Section 2: Internal Admin Notes */}
-                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
                     <div className="flex items-center justify-between gap-2">
                       <Label htmlFor="admin-inspector-notes" className="text-sm font-bold text-foreground">
                         2. โน้ตภายในแอดมิน
                       </Label>
-                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                         {notesDraft.length}/2000
                       </span>
                     </div>
@@ -2217,7 +2221,7 @@ export function AdminConsole({
                       value={notesDraft}
                       onChange={(e) => setNotesDraft(e.target.value)}
                       placeholder="บันทึกช่วยจำเฉพาะผู้ดูแลระบบ (เจ้าของร้านมองไม่เห็น)"
-                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                      className="w-full rounded-lg border border-input bg-background px-3 py-2 text-base md:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                     />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="min-w-0 flex-1">
@@ -2252,13 +2256,13 @@ export function AdminConsole({
 
                   {/* Section 3: Sample Menu Items & Staff */}
                   <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
                           <UtensilsCrossed className="size-4 text-muted-foreground" aria-hidden="true" />
                           <span>3. ตัวอย่างเมนูของร้าน</span>
                         </h3>
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                           ล่าสุด {inspectorDetail.sampleMenuItems.length} / {dCounts.menuCount}
                         </span>
                       </div>
@@ -2268,15 +2272,15 @@ export function AdminConsole({
                           ยังไม่มีรายการเมนู
                         </p>
                       ) : (
-                        <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                        <ul className="space-y-2 lg:max-h-64 lg:overflow-y-auto lg:pr-1">
                           {inspectorDetail.sampleMenuItems.map((item) => {
                             const thumbUrl = safeHttpsUrl(item.imageUrl);
                             return (
                               <li
                                 key={item.id}
-                                className="flex items-center justify-between gap-2.5 rounded-lg border border-border bg-background p-2 text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-border bg-background p-2 text-xs sm:flex-nowrap"
                               >
-                                <div className="flex min-w-0 items-center gap-2.5">
+                                <div className="flex min-w-0 flex-1 items-center gap-2.5">
                                   <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
                                     {thumbUrl ? (
                                       /* eslint-disable-next-line @next/next/no-img-element */
@@ -2290,8 +2294,8 @@ export function AdminConsole({
                                       <UtensilsCrossed className="size-4 text-muted-foreground" aria-hidden="true" />
                                     )}
                                   </div>
-                                  <div className="min-w-0">
-                                    <p className="truncate font-medium text-foreground">{item.name}</p>
+                                  <div className="min-w-0 flex-1">
+                                    <p className="break-words font-medium text-foreground sm:truncate">{item.name}</p>
                                     <p className="tabular-nums text-muted-foreground">
                                       ฿{Number(item.price).toLocaleString("th-TH")}
                                     </p>
@@ -2314,13 +2318,13 @@ export function AdminConsole({
                       )}
                     </div>
 
-                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                    <div className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
                           <Users className="size-4 text-muted-foreground" aria-hidden="true" />
                           <span>รายชื่อพนักงาน</span>
                         </h3>
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                           {inspectorDetail.staff.length} คน
                         </span>
                       </div>
@@ -2330,17 +2334,17 @@ export function AdminConsole({
                           ยังไม่มีข้อมูลพนักงาน
                         </p>
                       ) : (
-                        <ul className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                        <ul className="space-y-2 lg:max-h-64 lg:overflow-y-auto lg:pr-1">
                           {inspectorDetail.staff.map((member) => (
                             <li
                               key={member.id}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background p-2.5 text-xs"
+                              className="flex flex-col items-start gap-2 rounded-lg border border-border bg-background p-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
                             >
-                              <div className="min-w-0">
-                                <p className="truncate font-medium text-foreground">{member.name}</p>
-                                <p className="truncate text-[11px] text-muted-foreground">{member.email}</p>
+                              <div className="min-w-0 w-full sm:w-auto sm:flex-1">
+                                <p className="break-words font-medium text-foreground sm:truncate">{member.name}</p>
+                                <p className="break-all text-[11px] text-muted-foreground">{member.email}</p>
                               </div>
-                              <div className="flex shrink-0 items-center gap-1.5">
+                              <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                                 <Badge variant="secondary">
                                   {STAFF_ROLE_LABELS[member.role] ?? member.role}
                                 </Badge>
@@ -2363,7 +2367,7 @@ export function AdminConsole({
                   </section>
 
                   {/* Section 4: Per-Store Audit Logs */}
-                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-4">
+                  <section className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3 sm:p-4">
                     <h3 className="flex items-center gap-1.5 text-sm font-bold text-foreground">
                       <ClipboardList className="size-4 text-muted-foreground" aria-hidden="true" />
                       <span>4. ประวัติ Audit Log เฉพาะร้านนี้</span>
@@ -2374,7 +2378,7 @@ export function AdminConsole({
                         ยังไม่มีประวัติการดำเนินการของร้านนี้
                       </p>
                     ) : (
-                      <ul className="max-h-56 space-y-2 overflow-y-auto pr-1">
+                      <ul className="space-y-2 lg:max-h-56 lg:overflow-y-auto lg:pr-1">
                         {inspectorDetail.recentAuditLogs.map((log) => (
                           <li
                             key={log.id}
@@ -2388,8 +2392,8 @@ export function AdminConsole({
                                 {formatBangkokDateTime(log.createdAt)}
                               </span>
                             </div>
-                            <p className="text-foreground">{formatAuditDetail(log.detail)}</p>
-                            <p className="text-[11px] text-muted-foreground">
+                            <p className="break-words text-foreground">{formatAuditDetail(log.detail)}</p>
+                            <p className="break-all text-[11px] text-muted-foreground">
                               ผู้ดำเนินการ: {log.actorEmail}
                             </p>
                           </li>
@@ -2401,8 +2405,9 @@ export function AdminConsole({
               );
             })()
           ) : null}
+          </div>
 
-          <DialogFooter>
+          <DialogFooter className="shrink-0">
             <Button
               type="button"
               variant="outline"
@@ -2426,7 +2431,7 @@ export function AdminConsole({
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent showCloseButton={!busyStoreId} className="sm:max-w-md">
           {(() => {
             const billCount = deleteStore?.billPaymentCount ?? 0;
             const requiresSuspendFirst = Boolean(
@@ -2464,7 +2469,7 @@ export function AdminConsole({
                           {STORE_STATUS_LABELS[deleteStore.status]}
                         </Badge>
                       </div>
-                      <p className="font-mono text-muted-foreground">
+                      <p className="break-all font-mono text-muted-foreground">
                         ลิงก์ร้าน (slug): <strong className="text-foreground">{deleteStore.slug || "-"}</strong>
                       </p>
                       <div className="flex flex-wrap items-center gap-2 pt-0.5 tabular-nums">
@@ -2512,7 +2517,7 @@ export function AdminConsole({
                         <Label htmlFor="admin-delete-reason" className="text-xs font-semibold">
                           1. เหตุผลในการลบถาวร <span className="text-destructive">*</span>
                         </Label>
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                           {deleteReason.trim().length}/500
                         </span>
                       </div>
@@ -2525,14 +2530,14 @@ export function AdminConsole({
                         value={deleteReason}
                         onChange={(e) => setDeleteReason(e.target.value)}
                         placeholder="เช่น ร้านสแปม / ร้านทดสอบที่ไม่มีการใช้งานจริง / เจ้าของร้านขอลบบัญชี"
-                        className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-input/30"
+                        className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-base md:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-input/30"
                       />
                     </div>
 
                     {/* Step 2: Confirm Slug */}
                     <div className="space-y-1.5">
                       <Label htmlFor="admin-delete-confirm-slug" className="text-xs font-semibold">
-                        2. พิมพ์ลิงก์ร้าน (<code className="font-mono">{deleteStore.slug || "-"}</code>) เพื่อยืนยัน{" "}
+                        2. พิมพ์ลิงก์ร้าน (<code className="break-all font-mono">{deleteStore.slug || "-"}</code>) เพื่อยืนยัน{" "}
                         <span className="text-destructive">*</span>
                       </Label>
                       <Input
@@ -2544,7 +2549,7 @@ export function AdminConsole({
                         value={deleteConfirmSlug}
                         onChange={(e) => setDeleteConfirmSlug(e.target.value)}
                         placeholder={deleteStore.slug || ""}
-                        className="h-11 font-mono text-sm"
+                        className="h-11 font-mono text-base md:text-sm"
                       />
                       {deleteConfirmSlug && !slugMatches && (
                         <p className="text-[11px] text-destructive">

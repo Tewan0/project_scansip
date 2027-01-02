@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function AccessDeniedPage() {
   return (
-    <div className={`landing ${notoSerifThai.variable} relative min-h-screen flex flex-col items-center justify-center p-4 overflow-hidden`}>
+    <div className={`landing ${notoSerifThai.variable} relative min-h-dvh flex flex-col items-center justify-center p-4 overflow-x-clip`}>
 
       <div className="w-full max-w-md mb-4 flex justify-end">
         <ThemeToggle />

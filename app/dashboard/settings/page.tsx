@@ -665,31 +665,33 @@ export default function SettingsPage() {
                 </span>
               </div>
               <div className="flex items-center gap-2">
-                <div className="flex flex-wrap items-center gap-y-2 w-full min-w-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
-                  <span className="text-muted-foreground select-none">{publicStoreUrlPrefix()}</span>
-                  <input
-                    id="store-slug"
-                    type="text"
-                    required
-                    maxLength={100}
-                    value={slug}
-                    onChange={handleSlugChange}
-                    className="min-w-24 w-24 flex-1 bg-transparent font-mono text-foreground outline-none font-semibold pl-1"
-                    placeholder="my-cafe"
-                  />
-                  {slugStatus === "checking" && (
-                    <RotateCw className="size-3.5 animate-spin text-muted-foreground shrink-0" aria-hidden="true" />
-                  )}
-                  {slugStatus === "available" && (
-                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-0.5 shrink-0">
-                      <Check className="size-3" aria-hidden="true" /> ว่าง
-                    </span>
-                  )}
-                  {slugStatus === "unavailable" && (
-                    <span className="text-[11px] text-destructive font-semibold shrink-0">
-                      ไม่ว่าง
-                    </span>
-                  )}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-0 w-full min-w-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50">
+                  <span className="max-w-full break-all text-muted-foreground select-none">{publicStoreUrlPrefix()}</span>
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <input
+                      id="store-slug"
+                      type="text"
+                      required
+                      maxLength={100}
+                      value={slug}
+                      onChange={handleSlugChange}
+                      className="min-w-0 w-full flex-1 bg-transparent font-mono text-foreground outline-none font-semibold sm:pl-1"
+                      placeholder="my-cafe"
+                    />
+                    {slugStatus === "checking" && (
+                      <RotateCw className="size-3.5 animate-spin text-muted-foreground shrink-0" aria-hidden="true" />
+                    )}
+                    {slugStatus === "available" && (
+                      <span className="text-[11px] text-emerald-700 dark:text-emerald-400 font-semibold flex items-center gap-0.5 shrink-0">
+                        <Check className="size-3" aria-hidden="true" /> ว่าง
+                      </span>
+                    )}
+                    {slugStatus === "unavailable" && (
+                      <span className="text-[11px] text-destructive font-semibold shrink-0">
+                        ไม่ว่าง
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
               <p className="text-[11px] text-muted-foreground">
@@ -807,7 +809,7 @@ export default function SettingsPage() {
               />
 
               {storefrontPhotos.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {storefrontPhotos.map((photo, index) => (
                     <div
                       key={photo.path}
@@ -866,7 +868,7 @@ export default function SettingsPage() {
                     onClick={() => storefrontFileInputRef.current?.click()}
                     disabled={isUploadingStorefront}
                     variant="outline"
-                    className="h-10 text-sm"
+                    className="h-auto min-h-11 whitespace-normal py-2 text-center text-sm"
                   >
                     {isUploadingStorefront ? (
                       <RotateCw className="size-3.5 animate-spin" aria-hidden="true" />

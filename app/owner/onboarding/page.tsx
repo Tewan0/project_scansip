@@ -345,25 +345,26 @@ export default function OwnerOnboardingPage() {
   };
 
   return (
-    <div className={`landing ${notoSerifThai.variable} relative min-h-screen flex flex-col items-center justify-center p-4 sm:p-8 overflow-hidden`}>
+    <div className={`landing ${notoSerifThai.variable} relative min-h-dvh flex flex-col items-center justify-center p-4 sm:p-8 overflow-x-clip`}>
 
       <main id="main-content" className="max-w-xl w-full">
         {/* Account Info & Sign Out Bar */}
         <div className="mb-3 flex justify-end"><ThemeToggle /></div>
         {currentUserEmail && (
-          <div className="mb-4 px-4 py-2.5 rounded-xl bg-card border border-border flex items-center justify-between gap-2 text-xs shadow-2xs">
-            <div className="flex items-center gap-2 text-muted-foreground min-w-0">
+          <div className="mb-4 px-4 py-2.5 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+            <div className="flex items-center gap-2 text-muted-foreground min-w-0 flex-1">
               <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
-              <span className="truncate">
-                เข้าสู่ระบบด้วย: <strong className="text-foreground font-semibold">{currentUserEmail}</strong>
-              </span>
+              <div className="min-w-0 flex-1">
+                <span className="block text-[11px] leading-tight">เข้าสู่ระบบด้วย</span>
+                <strong className="block truncate text-foreground font-semibold">{currentUserEmail}</strong>
+              </div>
             </div>
             <LogoutButton
               variant="ghost"
               confirmTitle="ยืนยันการเปลี่ยนบัญชี"
               confirmDescription="คุณต้องการออกจากระบบเพื่อเปลี่ยนบัญชีใช่หรือไม่?"
               confirmLabel="เปลี่ยนบัญชี"
-              className="min-h-11 text-destructive hover:text-destructive hover:bg-destructive/10"
+              className="min-h-11 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
             >
               <LogOut className="w-3.5 h-3.5" data-icon="inline-start" />
               เปลี่ยนบัญชี
@@ -395,12 +396,12 @@ export default function OwnerOnboardingPage() {
             <form onSubmit={handleSubmit} className="space-y-5">
               {/* Store Name */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <Label htmlFor="onboarding-store-name" className="flex items-center gap-1.5 text-xs font-semibold">
                     <Store className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     ชื่อร้านค้า <span className="text-destructive">*</span>
                   </Label>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {storeName.length}/100 ตัวอักษร
                   </span>
                 </div>
@@ -421,30 +422,30 @@ export default function OwnerOnboardingPage() {
 
               {/* Store Slug */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <Label htmlFor="onboarding-store-slug" className="flex items-center gap-1.5 text-xs font-semibold">
                     <Globe className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
                     ลิงก์ร้าน <span className="text-destructive">*</span>
                   </Label>
                   {slugStatus === "checking" && (
-                    <span className="text-xs text-muted-foreground flex items-center gap-1">
+                    <span className="shrink-0 text-xs text-muted-foreground flex items-center gap-1">
                       <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" /> กำลังตรวจสอบ...
                     </span>
                   )}
                   {slugStatus === "available" && (
-                    <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-[11px] py-0">
-                      <CheckCircle2 className="w-3 h-3 mr-1" aria-hidden="true" /> ใช้ได้
+                    <Badge variant="outline" className="h-auto max-w-full whitespace-normal border-emerald-500/30 text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 text-[11px] py-0.5">
+                      <CheckCircle2 className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" /> ใช้ได้
                     </Badge>
                   )}
                   {slugStatus === "unavailable" && (
-                    <Badge variant="outline" className="border-destructive/30 text-destructive bg-destructive/10 text-[11px] py-0">
-                      <XCircle className="w-3 h-3 mr-1" aria-hidden="true" /> {slugError || "ลิงก์นี้มีร้านอื่นใช้แล้ว"}
+                    <Badge variant="outline" className="h-auto max-w-full whitespace-normal border-destructive/30 text-destructive bg-destructive/10 text-[11px] py-0.5">
+                      <XCircle className="w-3 h-3 mr-1 shrink-0" aria-hidden="true" /> {slugError || "ลิงก์นี้มีร้านอื่นใช้แล้ว"}
                     </Badge>
                   )}
                 </div>
 
                 <div
-                  className={`flex items-center w-full min-w-0 h-10 rounded-lg border border-input bg-transparent dark:bg-input/30 px-3 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 ${
+                  className={`flex items-center w-full min-w-0 min-h-11 rounded-lg border border-input bg-transparent dark:bg-input/30 px-3 text-sm transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 ${
                     slugStatus === "unavailable"
                       ? "border-destructive focus-within:border-destructive focus-within:ring-destructive/30"
                       : slugStatus === "available"
@@ -452,7 +453,7 @@ export default function OwnerOnboardingPage() {
                       : ""
                   }`}
                 >
-                  <span className="text-xs text-muted-foreground font-mono select-none shrink-0">
+                  <span className="max-w-[55%] truncate text-xs text-muted-foreground font-mono select-none shrink-0">
                     {publicStoreUrlPrefix()}
                   </span>
                   <input
@@ -463,10 +464,15 @@ export default function OwnerOnboardingPage() {
                     placeholder="my-coffee-shop"
                     value={slug}
                     onChange={handleSlugChange}
-                    className="min-w-0 flex-1 bg-transparent pl-1 font-mono text-sm text-foreground placeholder:text-muted-foreground outline-none"
+                    className="min-w-[8rem] flex-1 bg-transparent pl-1 font-mono text-sm text-foreground placeholder:text-muted-foreground outline-none"
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                {slug && (
+                  <p className="break-all font-mono text-[11px] text-muted-foreground">
+                    {publicStoreUrlPrefix()}{slug}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-muted-foreground">
                   <p>จำกัดความยาวไม่เกิน 100 ตัวอักษร</p>
                   <span className="shrink-0">{slug.length}/100 ตัวอักษร</span>
                 </div>
@@ -474,10 +480,12 @@ export default function OwnerOnboardingPage() {
 
               {/* PromptPay Number */}
               <div className="space-y-1.5">
-                <Label htmlFor="onboarding-promptpay" className="flex items-center gap-1.5 text-xs font-semibold">
-                  <CreditCard className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
-                  เบอร์พร้อมเพย์รับเงิน (PromptPay)
-                </Label>
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <Label htmlFor="onboarding-promptpay" className="flex items-center gap-1.5 text-xs font-semibold">
+                    <CreditCard className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
+                    เบอร์พร้อมเพย์รับเงิน (PromptPay)
+                  </Label>
+                </div>
                 <Input
                   id="onboarding-promptpay"
                   type="text"
@@ -493,12 +501,12 @@ export default function OwnerOnboardingPage() {
 
               {/* Contact Phone / LINE ID */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <Label htmlFor="onboarding-contact-phone" className="flex items-center gap-1.5 text-xs font-semibold">
-                    <Phone className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                    <Phone className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                     เบอร์ติดต่อร้าน / LINE ID (ตัวเลือก)
                   </Label>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {contactPhone.length}/40 ตัวอักษร
                   </span>
                 </div>
@@ -517,7 +525,7 @@ export default function OwnerOnboardingPage() {
               </div>
 
               {/* Opening & Closing Hours */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="onboarding-open-time" className="flex items-center gap-1 text-xs font-semibold">
                     <Clock className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
@@ -564,8 +572,8 @@ export default function OwnerOnboardingPage() {
                 <p className="text-xs text-muted-foreground">{IMAGE_UPLOAD_HINT}</p>
 
                 {logoUrl ? (
-                  <div className="p-3 rounded-xl bg-muted/40 border border-border flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div className="p-3 rounded-xl bg-muted/40 border border-border flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-[11rem] flex-1">
                       <div className="relative w-12 h-12 rounded-lg border border-border overflow-hidden bg-background shrink-0 flex items-center justify-center">
                         <SafeImage
                           src={logoUrl}
@@ -661,12 +669,12 @@ export default function OwnerOnboardingPage() {
 
                 {/* Store Address */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Label htmlFor="onboarding-address" className="flex items-center gap-1.5 text-xs font-semibold">
-                      <MapPin className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      <MapPin className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                       ที่อยู่ร้าน / ย่านที่ตั้ง
                     </Label>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
                       {address.length}/300 ตัวอักษร
                     </span>
                   </div>
@@ -683,12 +691,12 @@ export default function OwnerOnboardingPage() {
 
                 {/* Store Social / Map URL */}
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Label htmlFor="onboarding-social-url" className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Link2 className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      <Link2 className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                       ลิงก์เพจร้าน หรือ Google Maps
                     </Label>
-                    <span className="text-[11px] text-muted-foreground">
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
                       {socialUrl.length}/300 ตัวอักษร
                     </span>
                   </div>
@@ -708,12 +716,12 @@ export default function OwnerOnboardingPage() {
 
                 {/* Private Storefront Photo Upload (up to MAX_STOREFRONT_PHOTOS) */}
                 <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <Label className="flex items-center gap-1.5 text-xs font-semibold">
-                      <Camera className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                      <Camera className="w-3.5 h-3.5 text-primary shrink-0" aria-hidden="true" />
                       รูปหน้าร้านจริง / เคาน์เตอร์บาร์ (ส่วนตัว)
                     </Label>
-                    <span className="text-[11px] tabular-nums text-muted-foreground">
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                       ({storefrontPhotos.length}/{MAX_STOREFRONT_PHOTOS} รูป)
                     </span>
                   </div>
@@ -732,7 +740,7 @@ export default function OwnerOnboardingPage() {
                   </p>
 
                   {storefrontPhotos.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    <div className="grid grid-cols-1 min-[375px]:grid-cols-2 sm:grid-cols-3 gap-2.5">
                       {storefrontPhotos.map((photo, index) => (
                         <div
                           key={photo.path}
@@ -863,18 +871,18 @@ export default function OwnerOnboardingPage() {
                     slugStatus === "checking" ||
                     slugStatus === "unavailable"
                   }
-                  className="w-full h-11 text-sm font-medium justify-center cursor-pointer shadow-xs"
+                  className="w-full h-auto min-h-11 py-2.5 whitespace-normal text-center text-sm font-medium justify-center cursor-pointer shadow-xs"
                 >
                   {isPending ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" data-icon="inline-start" />
+                      <Loader2 className="w-4 h-4 shrink-0 animate-spin" data-icon="inline-start" />
                       กำลังสร้างร้านค้าและกำหนดสิทธิ์...
                     </>
                   ) : (
                     <>
-                      <Sparkles className="w-4 h-4" data-icon="inline-start" />
+                      <Sparkles className="w-4 h-4 shrink-0" data-icon="inline-start" />
                       สร้างร้านค้าและเข้าสู่แดชบอร์ด
-                      <ArrowRight className="w-4 h-4" data-icon="inline-end" />
+                      <ArrowRight className="w-4 h-4 shrink-0" data-icon="inline-end" />
                     </>
                   )}
                 </Button>

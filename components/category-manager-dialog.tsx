@@ -220,7 +220,7 @@ export function CategoryManagerDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleCreate} className="flex gap-2">
+        <form onSubmit={handleCreate} className="flex flex-col gap-2 sm:flex-row">
           <Input
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -277,7 +277,7 @@ export function CategoryManagerDialog({
                           onChange={(event) => setEditingName(event.target.value)}
                           aria-label={`ชื่อใหม่ของหมวดหมู่ ${cat.name}`}
                           disabled={busy}
-                          className="min-h-11 min-w-0 flex-1"
+                          className="min-h-11 w-full sm:min-w-0 sm:flex-1"
                         />
                         <Button
                           type="button"
@@ -303,11 +303,11 @@ export function CategoryManagerDialog({
                         </Button>
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         <span className="min-w-0 flex-1 font-medium break-words">
                           {cat.name}
                         </span>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center justify-end gap-1">
                           <Button
                             type="button"
                             variant="outline"

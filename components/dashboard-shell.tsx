@@ -42,6 +42,7 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Separator } from "@/components/ui/separator";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -68,6 +69,21 @@ function formatBangkokDate(value: string | null | undefined): string | null {
     timeZone: "Asia/Bangkok",
     dateStyle: "medium",
   }).format(date);
+}
+
+function SidebarRouteCloserInner({ pathname }: { pathname: string }) {
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [pathname, setOpenMobile]);
+  return null;
+}
+
+function SidebarRouteCloser({ pathname }: { pathname: string }) {
+  if (typeof useSidebar !== "function") {
+    return null;
+  }
+  return <SidebarRouteCloserInner pathname={pathname} />;
 }
 
 export interface DashboardShellProps {
@@ -209,8 +225,9 @@ export default function DashboardLayout({
 
   return (
     <SidebarProvider className={`paper-soft ${notoSerifThai.variable}`}>
+      <SidebarRouteCloser pathname={pathname} />
       <Sidebar collapsible="icon" className="border-r border-border font-sans">
-        <SidebarHeader className="border-b border-border p-3">
+        <SidebarHeader className="border-b border-border p-3 group-data-[collapsible=icon]:p-1.5">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -299,7 +316,7 @@ export default function DashboardLayout({
           )}
         </SidebarContent>
 
-        <SidebarFooter className="border-t border-border p-2">
+        <SidebarFooter className="border-t border-border p-2 group-data-[collapsible=icon]:p-1.5">
           <SidebarMenu>
             <SidebarMenuItem>
               <div className="flex items-center justify-between gap-2 p-2 rounded-lg hover:bg-sidebar-accent transition-colors group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
@@ -336,7 +353,7 @@ export default function DashboardLayout({
                   title="ออกจากระบบ"
                   aria-label="ออกจากระบบ"
                   formClassName="shrink-0"
-                  className="size-11 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
+                  className="size-11 md:size-9 group-data-[collapsible=icon]:size-9 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
                 >
                   <LogOut className="size-4" aria-hidden="true" />
                 </LogoutButton>
@@ -348,13 +365,15 @@ export default function DashboardLayout({
 
       {/* SidebarInset already renders <main>; keep a single <main> landmark and avoid duplicate <h1>. */}
       <SidebarInset id="main-content" className="min-w-0 bg-background">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-4 bg-background sticky top-0 z-30">
-          <SidebarTrigger className="-ml-1 size-10" aria-label="เปิดหรือปิดเมนู" />
-          <Separator orientation="vertical" className="mr-2 h-4" />
-          <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground tracking-tight">
-            {pageTitle}
-          </p>
-          <ThemeToggle />
+        <header className="sticky top-0 z-30 shrink-0 border-b border-border bg-background pt-[env(safe-area-inset-top)]">
+          <div className="flex min-h-14 items-center gap-2 px-4">
+            <SidebarTrigger className="-ml-1 size-10" aria-label="เปิดหรือปิดเมนู" />
+            <Separator orientation="vertical" className="mr-2 h-4" />
+            <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground tracking-tight">
+              {pageTitle}
+            </p>
+            <ThemeToggle />
+          </div>
         </header>
 
         {storeStatus === "pending_review" && (
@@ -400,7 +419,7 @@ export default function DashboardLayout({
         {showSubscriptionBanner && subscription?.state === "expiring_soon" && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-300/70 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-amber-300/70 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
           >
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <Clock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
@@ -418,7 +437,7 @@ export default function DashboardLayout({
             </div>
             <Link
               href="/dashboard/billing"
-              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 self-start sm:self-center items-center justify-center rounded-lg border border-amber-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
             >
               ต่ออายุแพ็กเกจ
             </Link>
@@ -428,7 +447,7 @@ export default function DashboardLayout({
         {showSubscriptionBanner && subscription?.state === "grace" && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-orange-400/70 bg-orange-50 px-4 py-3 text-xs leading-relaxed text-orange-950 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 sm:text-sm"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-orange-400/70 bg-orange-50 px-4 py-3 text-xs leading-relaxed text-orange-950 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 sm:text-sm"
           >
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <AlertTriangle className="mt-0.5 size-4 shrink-0 text-orange-800 dark:text-orange-300" aria-hidden="true" />
@@ -445,7 +464,7 @@ export default function DashboardLayout({
             </div>
             <Link
               href="/dashboard/billing"
-              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-orange-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-orange-950 transition-colors hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-100 dark:hover:bg-orange-900/60"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 self-start sm:self-center items-center justify-center rounded-lg border border-orange-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-orange-950 transition-colors hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-100 dark:hover:bg-orange-900/60"
             >
               ต่ออายุทันที
             </Link>
@@ -455,7 +474,7 @@ export default function DashboardLayout({
         {showSubscriptionBanner && subscription?.state === "expired_downgraded" && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed text-destructive sm:text-sm"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed text-destructive sm:text-sm"
           >
             <div className="flex min-w-0 flex-1 items-start gap-2.5">
               <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -468,7 +487,7 @@ export default function DashboardLayout({
             </div>
             <Link
               href="/dashboard/billing"
-              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-destructive/40 bg-background px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 self-start sm:self-center items-center justify-center rounded-lg border border-destructive/40 bg-background px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
             >
               ต่ออายุแพ็กเกจ
             </Link>

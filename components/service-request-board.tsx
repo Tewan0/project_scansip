@@ -17,7 +17,7 @@ export function ServiceRequestBoard() {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
         <h2 className="font-bold">คำขอจากลูกค้า ({requests.length})</h2>
-        <span className="flex size-2 relative">
+        <span className="relative flex size-2 shrink-0">
           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
           <span className="relative inline-flex rounded-full size-2 bg-emerald-500"></span>
         </span>
@@ -70,9 +70,9 @@ export function ServiceRequestBoard() {
                 : "border-amber-500/40 bg-amber-50/40 dark:bg-amber-950/20"
             )}
           >
-            <div className="flex items-center justify-between gap-2">
-              <p className="font-semibold text-foreground flex items-center gap-2">
-                <span className="relative flex size-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="flex min-w-0 items-center gap-2 font-semibold text-foreground break-words">
+                <span className="relative flex size-2 shrink-0">
                   <span
                     className={cn(
                       "animate-ping absolute inline-flex h-full w-full rounded-full opacity-75",

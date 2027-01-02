@@ -1,9 +1,9 @@
 "use client";
 
-import { Check, Coffee, Minus, Plus } from "lucide-react";
+import { Check, Coffee, Minus, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SafeImage } from "@/components/safe-image";
 import { MAX_CART_QUANTITY } from "@/lib/customer-cart";
 import { bahtToCents } from "@/lib/money";
@@ -85,11 +85,24 @@ export function MenuItemDetailDialog({
 
   return (
     <Dialog open={!!item} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="landing max-w-sm max-h-[90dvh] rounded-2xl p-0 overflow-hidden bg-card border-border flex flex-col gap-0">
+      <DialogContent showCloseButton={false} className="landing sm:max-w-sm max-h-[90dvh] rounded-2xl p-0 overflow-hidden bg-card border-border flex flex-col gap-0">
+        <DialogClose
+          render={
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-2 right-2 z-10 size-11 rounded-full bg-background/85 backdrop-blur-xs border border-border/60 shadow-xs"
+            />
+          }
+        >
+          <X className="size-4" aria-hidden="true" />
+          <span className="sr-only">ปิดหน้าต่าง</span>
+        </DialogClose>
         {item && (
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <div className="relative aspect-video w-full bg-muted flex items-center justify-center overflow-hidden border-b border-border">
+              <div className="relative aspect-video max-h-40 sm:max-h-52 w-full bg-muted flex items-center justify-center overflow-hidden border-b border-border">
                 {item.imageUrl ? (
                   <SafeImage
                     src={item.imageUrl}
@@ -104,7 +117,7 @@ export function MenuItemDetailDialog({
 
               <div className="p-4 space-y-4">
                 <div>
-                  <div className="flex items-start justify-between gap-2 pr-8">
+                  <div className="flex items-start justify-between gap-2">
                     <DialogTitle className="font-bold text-lg text-foreground leading-tight">
                       {item.name}
                     </DialogTitle>
@@ -132,7 +145,7 @@ export function MenuItemDetailDialog({
                           className="space-y-2 rounded-xl border border-border bg-muted/20 p-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-1.5">
-                            <span className="text-xs font-bold text-foreground">{group.name}</span>
+                            <span className="min-w-0 break-words text-xs font-bold text-foreground">{group.name}</span>
                             <div className="flex items-center gap-1">
                               <Badge
                                 variant={group.required ? "secondary" : "outline"}

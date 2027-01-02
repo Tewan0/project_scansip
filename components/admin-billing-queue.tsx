@@ -435,7 +435,7 @@ export function AdminBillingQueue({
                   <Skeleton className="h-5 w-48" />
                   <Skeleton className="h-5 w-24 rounded-full" />
                 </div>
-                <Skeleton className="h-4 w-72" />
+                <Skeleton className="h-4 w-full max-w-72" />
                 <div className="flex gap-2">
                   <Skeleton className="h-11 w-28" />
                   <Skeleton className="h-11 w-28" />
@@ -492,7 +492,7 @@ export function AdminBillingQueue({
                           </Badge>
                         )}
                       </div>
-                      <p className="font-mono text-xs text-muted-foreground">
+                      <p className="break-all font-mono text-xs text-muted-foreground">
                         /r/{storeSlug}
                       </p>
                     </div>
@@ -505,17 +505,17 @@ export function AdminBillingQueue({
                 </CardHeader>
 
                 <CardContent className="space-y-4">
-                  <div className="flex flex-col gap-4 md:flex-row md:items-start">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                     {/* Slip Thumbnail */}
-                    <div className="flex shrink-0 flex-col items-start gap-2 md:w-44">
+                    <div className="flex shrink-0 flex-col items-start gap-2 sm:w-44">
                       {safeSlip ? (
-                        <div className="w-full overflow-hidden rounded-xl border border-border bg-muted/20">
+                        <div className="w-full overflow-hidden rounded-xl border border-border bg-muted/40">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={safeSlip}
                             alt={`สลิปการโอนของร้าน ${storeName}`}
                             loading="lazy"
-                            className="h-36 w-full object-cover"
+                            className="h-36 w-full bg-muted/40 object-contain"
                           />
                         </div>
                       ) : (
@@ -563,9 +563,9 @@ export function AdminBillingQueue({
                       </div>
 
                       <dl className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <Mail className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-all">
                             เจ้าของร้าน:{" "}
                             <strong className="font-medium text-foreground">
                               {reqItem.store?.ownerEmail || "ไม่ระบุอีเมล"}
@@ -573,9 +573,9 @@ export function AdminBillingQueue({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <Calendar className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">
+                        <div className="flex items-start gap-1.5 min-w-0">
+                          <Calendar className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                          <span className="min-w-0 break-words">
                             แพ็กเกจปัจจุบัน:{" "}
                             <strong className="font-medium text-foreground">
                               {reqItem.store
@@ -589,9 +589,9 @@ export function AdminBillingQueue({
                         </div>
 
                         {reqItem.transferRef && (
-                          <div className="min-w-0">
+                          <div className="min-w-0 break-all">
                             เลขอ้างอิงสลิป:{" "}
-                            <strong className="font-mono font-medium text-foreground">
+                            <strong className="break-all font-mono font-medium text-foreground">
                               {reqItem.transferRef}
                             </strong>
                           </div>
@@ -608,7 +608,7 @@ export function AdminBillingQueue({
                       </dl>
 
                       {reqItem.note && (
-                        <div className="rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground">
+                        <div className="break-words rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground">
                           <span className="font-semibold text-muted-foreground">
                             หมายเหตุจากร้าน:{" "}
                           </span>
@@ -619,7 +619,7 @@ export function AdminBillingQueue({
                       {reqItem.status === "approved" &&
                         reqItem.appliedStartsAt &&
                         reqItem.appliedEndsAt && (
-                          <div className="rounded-lg border border-emerald-300/60 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
+                          <div className="break-words rounded-lg border border-emerald-300/60 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200">
                             <span className="font-semibold">อนุมัติแล้ว: </span>
                             <span className="tabular-nums">
                               รอบใช้งาน {formatBangkokDate(reqItem.appliedStartsAt)} –{" "}
@@ -630,7 +630,7 @@ export function AdminBillingQueue({
                         )}
 
                       {reqItem.status === "rejected" && reqItem.reviewNote && (
-                        <div className="rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                        <div className="break-words rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-xs text-destructive">
                           <span className="font-semibold">เหตุผลที่ปฏิเสธ: </span>
                           <span>{reqItem.reviewNote}</span>
                         </div>
@@ -702,7 +702,7 @@ export function AdminBillingQueue({
                 <img
                   src={safeHttpsUrl(slipLightbox.url)!}
                   alt={`สลิปขนาดเต็มของร้าน ${slipLightbox.storeName}`}
-                  className="max-h-[68vh] w-full object-contain"
+                  className="max-h-[55dvh] w-full object-contain"
                 />
               </div>
               <div className="flex justify-end">
@@ -753,27 +753,27 @@ export function AdminBillingQueue({
           {approveTarget && approvePreset && (
             <form onSubmit={handleApproveSubmit} className="space-y-4">
               <div className="space-y-2 rounded-xl border border-border bg-muted/40 p-3.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">ร้านค้า</span>
-                  <span className="font-bold text-foreground">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-muted-foreground">ร้านค้า</span>
+                  <span className="min-w-0 text-right break-words font-bold text-foreground">
                     {approveTarget.store?.name || "-"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">แพ็กเกจใหม่</span>
-                  <span className="font-bold text-primary">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-muted-foreground">แพ็กเกจใหม่</span>
+                  <span className="min-w-0 text-right break-words font-bold text-primary">
                     {STORE_PLAN_LABELS[approveTarget.requestedPlan]} (+{approveTarget.months} เดือน)
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">โควตาที่จะได้รับ</span>
-                  <span className="font-semibold tabular-nums text-foreground">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-muted-foreground">โควตาที่จะได้รับ</span>
+                  <span className="min-w-0 text-right break-words font-semibold tabular-nums text-foreground">
                     {approvePreset.maxTables} โต๊ะ · AI {approvePreset.dailyAiLimit}/วัน
                   </span>
                 </div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-muted-foreground">ยอดชำระที่ตรวจสอบ</span>
-                  <span className="font-bold tabular-nums text-foreground">
+                <div className="flex items-start justify-between gap-2">
+                  <span className="shrink-0 text-muted-foreground">ยอดชำระที่ตรวจสอบ</span>
+                  <span className="min-w-0 text-right break-words font-bold tabular-nums text-foreground">
                     {formatBahtExact(approveTarget.amountCents)}
                   </span>
                 </div>
@@ -787,7 +787,7 @@ export function AdminBillingQueue({
                   >
                     หมายเหตุการอนุมัติ (ตัวเลือก)
                   </Label>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                     {approveNote.trim().length}/500
                   </span>
                 </div>
@@ -797,7 +797,7 @@ export function AdminBillingQueue({
                   value={approveNote}
                   onChange={(e) => setApproveNote(e.target.value)}
                   placeholder="เช่น ตรวจยอดเงินเข้าบัญชีเรียบร้อย"
-                  className="h-11 text-sm"
+                  className="h-11 text-base md:text-sm"
                 />
               </div>
 
@@ -869,7 +869,7 @@ export function AdminBillingQueue({
                     เหตุผลในการปฏิเสธ (แสดงให้เจ้าของร้านเห็น){" "}
                     <span className="text-destructive">*</span>
                   </Label>
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
+                  <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                     {rejectNote.trim().length}/500
                   </span>
                 </div>
@@ -881,7 +881,7 @@ export function AdminBillingQueue({
                   value={rejectNote}
                   onChange={(e) => setRejectNote(e.target.value)}
                   placeholder="เช่น ยอดโอนไม่ตรงกับแพ็กเกจ หรือภาพสลิปไม่ชัดเจน กรุณาส่งใหม่"
-                  className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
+                  className="w-full rounded-lg border border-input bg-transparent px-3 py-2 text-base md:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30"
                 />
               </div>
 

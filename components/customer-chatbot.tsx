@@ -94,11 +94,11 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
       <span aria-hidden="true" className="ml-auto rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">AI</span>
     </Button>
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="landing duration-200 motion-reduce:animate-none flex h-[min(46rem,calc(100dvh-2rem))] max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
-        <DialogHeader className="shrink-0 border-b bg-muted/30 px-4 py-5 pr-14">
+      <DialogContent className="landing duration-200 motion-reduce:animate-none flex h-[min(46rem,calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] max-h-[calc(100dvh-2rem-env(safe-area-inset-top)-env(safe-area-inset-bottom))] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <DialogHeader className="shrink-0 border-b bg-muted/30 px-4 py-3 sm:py-5 pr-14">
           <div className="flex items-center gap-3">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-2xl border border-border bg-muted text-foreground"><Sparkles className="size-5" /></div>
-            <div><DialogTitle className="font-semibold">วันนี้ทานอะไรดี?</DialogTitle><DialogDescription className="mt-1 text-xs">ผู้ช่วยเลือกเมนู AI · โต๊ะ {tableNumber}</DialogDescription></div>
+            <div className="min-w-0"><DialogTitle className="font-semibold">วันนี้ทานอะไรดี?</DialogTitle><DialogDescription className="mt-1 text-xs">ผู้ช่วยเลือกเมนู AI · โต๊ะ {tableNumber}</DialogDescription></div>
           </div>
         </DialogHeader>
         <div role="log" aria-label="บทสนทนากับ AI" aria-live="polite" aria-relevant="additions text" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain bg-muted/20 p-4">
@@ -112,17 +112,19 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
             <p className="mb-1 text-xs font-semibold">{message.role === "user" ? "คุณ" : "ผู้ช่วย AI"}</p><p className="whitespace-pre-wrap break-words">{message.content}</p>
             {message.recommendations?.map((item) => {
               const info = menuInfo?.(item.id), count = inCart?.(item.id) ?? 0;
-              return <div key={item.id} className="mt-3 flex items-center gap-3 rounded-xl border bg-muted/30 p-2.5 text-foreground">
-                <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
-                  {info?.imageUrl && <SafeImage src={info.imageUrl} alt="" sizes="56px" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="break-words font-semibold leading-snug">{item.name}</p>
-                  {info?.description && <p className="line-clamp-1 text-xs text-muted-foreground">{info.description}</p>}
-                  <p className="text-sm font-semibold tabular-nums">฿{Number(item.price).toFixed(2)}</p>
+              return <div key={item.id} className="mt-3 flex flex-col gap-2.5 rounded-xl border bg-muted/30 p-2.5 text-foreground sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <div className="relative size-14 shrink-0 overflow-hidden rounded-lg bg-muted">
+                    {info?.imageUrl && <SafeImage src={info.imageUrl} alt="" sizes="56px" />}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words font-semibold leading-snug">{item.name}</p>
+                    {info?.description && <p className="line-clamp-1 text-xs text-muted-foreground">{info.description}</p>}
+                    <p className="text-sm font-semibold tabular-nums">฿{Number(item.price).toFixed(2)}</p>
+                  </div>
                 </div>
                 {/* Shows what is already in the cart, so a second tap is a deliberate "one more". */}
-                <Button variant={count ? "secondary" : "default"} className="min-h-11 shrink-0 gap-1 px-3" disabled={!enabled || expired} aria-label={`เพิ่ม ${item.name} ในตะกร้า`} onClick={() => {
+                <Button variant={count ? "secondary" : "default"} className="w-full sm:w-auto min-h-11 shrink-0 gap-1 px-3" disabled={!enabled || expired} aria-label={`เพิ่ม ${item.name} ในตะกร้า`} onClick={() => {
                   const added = onAdd(item.id); setAddFailed(!added);
                   setNotice(added ? `เพิ่ม ${item.name} แล้ว กลับไปตรวจตะกร้าและกดส่งออเดอร์ได้เลย` : "เพิ่มไม่ได้ เมนูอาจหมดหรือตะกร้าเต็ม กรุณากลับไปตรวจรายการ");
                 }}>{count ? <><Check className="size-4" />{`${count} ในตะกร้า`}</> : <><Plus className="size-4" />เพิ่ม</>}</Button>
@@ -144,17 +146,21 @@ export function CustomerChatbot({ storeSlug, tableNumber, sessionToken, enabled,
           )}
           <div ref={bottom} />
         </div>
-        <div className="max-h-[45%] shrink-0 space-y-2 overflow-y-auto border-t bg-background p-3">
-          {notice && <p role={addFailed ? "alert" : "status"} className={`chat-message-enter flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${addFailed ? "border-amber-500/30 bg-amber-500/10" : "border-emerald-500/30 bg-emerald-500/10"}`}>{addFailed ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}{notice}</p>}
-          {error && <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3">
-            <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed"><AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />{error}</p>
-            {!expired && <Button type="button" variant="outline" className="mt-3 min-h-11" disabled={busy || !enabled || !question.trim()} onClick={() => void send()}><RotateCw className="size-4" />ลองส่งอีกครั้ง</Button>}
-          </div>}
+        <div className="shrink-0 space-y-2 border-t bg-background p-3">
+          {(notice || error) && (
+            <div className="max-h-36 space-y-2 overflow-y-auto overscroll-contain">
+              {notice && <p role={addFailed ? "alert" : "status"} className={`chat-message-enter flex items-start gap-2 rounded-lg border px-3 py-2 text-xs leading-relaxed ${addFailed ? "border-amber-500/30 bg-amber-500/10" : "border-emerald-500/30 bg-emerald-500/10"}`}>{addFailed ? <AlertCircle className="size-4 shrink-0" /> : <Check className="size-4 shrink-0" />}{notice}</p>}
+              {error && <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-3">
+                <p role="alert" className="flex items-start gap-2 text-sm leading-relaxed"><AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" />{error}</p>
+                {!expired && <Button type="button" variant="outline" className="mt-3 min-h-11" disabled={busy || !enabled || !question.trim()} onClick={() => void send()}><RotateCw className="size-4" />ลองส่งอีกครั้ง</Button>}
+              </div>}
+            </div>
+          )}
           <form className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-            <label className="min-w-0 flex-1"><span className="sr-only">คำถามถึง AI</span><textarea value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={1200} rows={2} disabled={busy || !enabled || expired} placeholder="เช่น อยากได้ชาที่ไม่หวาน…" className="block w-full resize-none rounded-xl border bg-muted/30 p-3 text-base leading-relaxed placeholder:text-muted-foreground disabled:opacity-60 sm:text-sm" /></label>
+            <label className="min-w-0 flex-1"><span className="sr-only">คำถามถึง AI</span><textarea value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={1200} rows={1} disabled={busy || !enabled || expired} placeholder="เช่น อยากได้ชาที่ไม่หวาน…" className="block min-h-11 max-h-24 w-full resize-none rounded-xl border bg-muted/30 px-3 py-2.5 text-base leading-relaxed placeholder:text-muted-foreground disabled:opacity-60 sm:text-sm" /></label>
             <Button type="submit" className="size-11 shrink-0 rounded-xl" disabled={busy || !enabled || expired || !question.trim()} aria-label="ส่งคำถาม">{busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}</Button>
           </form>
-          <Button type="button" variant="ghost" className="min-h-11 w-full text-muted-foreground" onClick={() => setOpen(false)}><ShoppingBag className="size-4" />กลับไปเลือกเมนู / ดูตะกร้า</Button>
+          <Button type="button" variant="ghost" className="min-h-11 w-full text-muted-foreground [@media(max-height:500px)]:hidden" onClick={() => setOpen(false)}><ShoppingBag className="size-4" />กลับไปเลือกเมนู / ดูตะกร้า</Button>
         </div>
       </DialogContent>
     </Dialog>

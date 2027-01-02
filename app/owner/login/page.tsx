@@ -48,7 +48,7 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
   };
 
   return (
-    <div className={`landing ${notoSerifThai.variable} flex min-h-screen flex-col items-center justify-center px-5 py-10`}>
+    <div className={`landing ${notoSerifThai.variable} flex min-h-dvh flex-col items-center justify-center px-5 py-10`}>
       <div className="w-full max-w-md">
         <div className="mb-5 flex items-center justify-between">
           <Link
@@ -61,7 +61,7 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
           <ThemeToggle />
         </div>
 
-        <main id="main-content" className="border border-[var(--l-card-rule)] bg-[var(--l-card)] px-7 pb-7 pt-9 shadow-[6px_8px_0_var(--l-card-shadow)] sm:px-9">
+        <main id="main-content" className="border border-[var(--l-card-rule)] bg-[var(--l-card)] px-5 pb-7 pt-9 shadow-[6px_8px_0_var(--l-card-shadow)] sm:px-9">
           <h1 className="font-display text-center text-3xl font-bold">เข้าสู่ ScanSip</h1>
           <p className="mt-2 text-center text-sm text-[var(--l-muted)]">สำหรับเจ้าของร้าน พนักงานหน้าร้าน และครัว</p>
 
@@ -79,7 +79,7 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
             onClick={handleGoogleLogin}
             disabled={isPending}
             aria-busy={isPending}
-            className="flex h-12 w-full cursor-pointer items-center gap-3 rounded-md bg-[var(--l-btn)] px-4 text-[15px] font-semibold text-[var(--l-btn-ink)] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
+            className="flex h-auto min-h-12 w-full cursor-pointer items-center gap-3 rounded-md bg-[var(--l-btn)] px-4 py-2.5 text-left text-[15px] font-semibold text-[var(--l-btn-ink)] transition-opacity hover:opacity-90 disabled:cursor-wait disabled:opacity-70"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-white">
               {isPending ? (
@@ -88,8 +88,8 @@ export default function OwnerLoginPage({ searchParams }: LoginPageProps) {
                 <GoogleMark />
               )}
             </span>
-            <span>{isPending ? "กำลังเชื่อมต่อไปยัง Google..." : "ดำเนินการต่อด้วย Google"}</span>
-            <ArrowRight className="ml-auto size-4 opacity-70" aria-hidden="true" />
+            <span className="min-w-0 flex-1">{isPending ? "กำลังเชื่อมต่อไปยัง Google..." : "ดำเนินการต่อด้วย Google"}</span>
+            <ArrowRight className="ml-auto size-4 shrink-0 opacity-70" aria-hidden="true" />
           </button>
 
           <p className="mt-5 text-center text-sm leading-relaxed text-[var(--l-muted)]">

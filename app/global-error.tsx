@@ -24,10 +24,12 @@ export default function GlobalError({
   return (
     <html lang="th">
       <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <title>เกิดข้อผิดพลาด | ScanSip</title>
       </head>
       <body
         style={{
+          boxSizing: "border-box",
           margin: 0,
           minHeight: "100dvh",
           display: "flex",
@@ -42,6 +44,7 @@ export default function GlobalError({
         <main
           id="main-content"
           style={{
+            boxSizing: "border-box",
             maxWidth: "28rem",
             width: "100%",
             backgroundColor: "#fffaf2",

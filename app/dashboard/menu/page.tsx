@@ -252,9 +252,9 @@ export default function MenuManagementPage() {
     <div className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto font-sans">
       {feedback && <p role={feedback.type === "error" ? "alert" : "status"} className={`rounded-lg border p-3 text-sm ${feedback.type === "error" ? "border-destructive/30 bg-destructive/10 text-destructive" : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"}`}>{feedback.text}</p>}
       {/* Top Header & Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               จัดการเมนูอาหาร
             </h1>
@@ -287,9 +287,9 @@ export default function MenuManagementPage() {
       {/* Search & Category Filter Toolbar */}
       <Card className="border-border">
         <CardContent className="p-3 sm:p-4">
-          <div className="flex flex-col md:flex-row gap-3">
+          <div className="flex flex-col lg:flex-row gap-3">
             {/* Search Input */}
-            <div className="relative flex-1">
+            <div className="relative w-full shrink-0 lg:w-64">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 placeholder="ค้นหาชื่อเมนู..."
@@ -301,7 +301,7 @@ export default function MenuManagementPage() {
             </div>
 
             {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+            <div className="min-w-0 flex-1 flex items-center gap-1.5 overflow-x-auto scrollbar-none overscroll-x-contain pb-1 lg:pb-0">
               <Button
                 type="button"
                 onClick={() => setSelectedCategory("ทุกหมวดหมู่")}
@@ -526,25 +526,10 @@ export default function MenuManagementPage() {
               {/* Photo Upload */}
               <div className="space-y-1.5">
                 <Label className="text-xs">รูปภาพเมนู</Label>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                   {newItemPreviewSrc ? (
                     <div className="relative size-20 rounded-lg overflow-hidden border border-border bg-muted shrink-0">
                       <SafeImage src={newItemPreviewSrc} alt="ตัวอย่างรูปเมนู" sizes="80px" />
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-xs"
-                        aria-label="ลบรูปภาพตัวอย่าง"
-                        title="ลบรูปภาพตัวอย่าง"
-                        onClick={() => {
-                          setNewItemImageFile(null);
-                          setNewItemImagePreview(null);
-                          if (fileInputRef.current) fileInputRef.current.value = "";
-                        }}
-                        className="absolute top-1 right-1 size-7 rounded-full bg-black/70 text-white hover:bg-black/85 hover:text-white"
-                      >
-                        <X className="size-3" aria-hidden="true" />
-                      </Button>
                     </div>
                   ) : (
                     <Button
@@ -566,16 +551,35 @@ export default function MenuManagementPage() {
                     className="hidden"
                     onChange={handleImageChange}
                   />
-                  <Button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    variant="outline"
-                    size="xs"
-                    className="h-8"
-                  >
-                    <Upload data-icon="inline-start" />
-                    <span>อัปโหลดรูปภาพ</span>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <Button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      variant="outline"
+                      size="xs"
+                      className="h-auto min-h-9 py-1.5 whitespace-normal"
+                    >
+                      <Upload data-icon="inline-start" />
+                      <span>อัปโหลดรูปภาพ</span>
+                    </Button>
+                    {newItemPreviewSrc && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        aria-label="ลบรูปภาพตัวอย่าง"
+                        onClick={() => {
+                          setNewItemImageFile(null);
+                          setNewItemImagePreview(null);
+                          if (fileInputRef.current) fileInputRef.current.value = "";
+                        }}
+                        className="h-auto min-h-9 py-1.5 whitespace-normal text-destructive hover:border-destructive/40"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        <span>ลบรูปภาพ</span>
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
 

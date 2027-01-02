@@ -134,7 +134,7 @@ export function MenuAvailabilityDrawer({
 
         <div className="space-y-2.5">
           <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+            <div className="relative min-w-0 flex-1">
               <Search
                 className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                 aria-hidden="true"
@@ -159,11 +159,11 @@ export function MenuAvailabilityDrawer({
             </Button>
           </div>
 
-          <div className="flex gap-2" role="group" aria-label="กรองสถานะเมนู">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="กรองสถานะเมนู">
             <Button
               type="button"
               variant={filter === "all" ? "default" : "outline"}
-              className="min-h-11 flex-1"
+              className="min-h-11 flex-1 px-2 text-xs sm:px-3 sm:text-sm"
               aria-pressed={filter === "all"}
               onClick={() => setFilter("all")}
             >
@@ -172,7 +172,7 @@ export function MenuAvailabilityDrawer({
             <Button
               type="button"
               variant={filter === "sold_out" ? "default" : "outline"}
-              className="min-h-11 flex-1"
+              className="min-h-11 flex-1 px-2 text-xs sm:px-3 sm:text-sm"
               aria-pressed={filter === "sold_out"}
               onClick={() => setFilter("sold_out")}
             >
@@ -217,7 +217,7 @@ export function MenuAvailabilityDrawer({
                       <p className="font-medium leading-snug break-words">{item.name}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {item.category?.name && (
-                          <span className="text-xs text-muted-foreground">
+                          <span className="break-words text-xs text-muted-foreground">
                             {item.category.name}
                           </span>
                         )}

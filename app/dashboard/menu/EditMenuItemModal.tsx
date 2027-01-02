@@ -228,7 +228,7 @@ export default function EditMenuItemModal({
                 )}
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
                 {previewSrc ? (
                   <div className="relative size-20 rounded-lg overflow-hidden border border-border bg-muted shrink-0">
                     <SafeImage
@@ -237,18 +237,6 @@ export default function EditMenuItemModal({
                       sizes="80px"
                       fallback={<ImagePlus className="size-5 text-muted-foreground" aria-hidden="true" />}
                     />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-xs"
-                      onClick={handleRemoveImage}
-                      disabled={isSubmitting}
-                      aria-label="ลบรูปภาพเมนู"
-                      title="ลบรูปภาพ"
-                      className="absolute top-1 right-1 size-7 rounded-full bg-black/70 text-white hover:bg-black/85 hover:text-white"
-                    >
-                      <Trash2 className="size-3.5" aria-hidden="true" />
-                    </Button>
                     {newImageFile && (
                       <span className="absolute bottom-0 inset-x-0 bg-primary/90 text-primary-foreground text-[10px] text-center py-0.5 font-medium">
                         รูปใหม่
@@ -268,7 +256,7 @@ export default function EditMenuItemModal({
                   </Button>
                 )}
 
-                <div className="flex-1 space-y-2">
+                <div className="min-w-0 flex-1 space-y-2">
                   <p className="text-xs text-muted-foreground">{IMAGE_UPLOAD_HINT}</p>
                   <input
                     ref={fileInputRef}
@@ -277,17 +265,33 @@ export default function EditMenuItemModal({
                     className="hidden"
                     onChange={handleImageFileChange}
                   />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={isSubmitting}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="h-9 text-xs"
-                  >
-                    <Upload data-icon="inline-start" aria-hidden="true" />
-                    <span>{imagePreview ? "เปลี่ยนรูปภาพใหม่" : "อัปโหลดรูปภาพจากอุปกรณ์"}</span>
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isSubmitting}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="h-auto min-h-9 py-2 whitespace-normal text-xs"
+                    >
+                      <Upload data-icon="inline-start" aria-hidden="true" />
+                      <span>{imagePreview ? "เปลี่ยนรูปภาพใหม่" : "อัปโหลดรูปภาพจากอุปกรณ์"}</span>
+                    </Button>
+                    {previewSrc && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={handleRemoveImage}
+                        disabled={isSubmitting}
+                        aria-label="ลบรูปภาพเมนู"
+                        className="h-auto min-h-9 py-2 whitespace-normal text-xs text-destructive hover:border-destructive/40"
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                        <span>ลบรูปภาพ</span>
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>

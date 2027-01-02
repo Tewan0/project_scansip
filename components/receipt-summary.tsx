@@ -18,12 +18,12 @@ export function ReceiptSummary({ receipts, monthly }: { receipts: ReceiptReport;
       <h2 id="receipt-summary-title" className="text-lg font-semibold">ยอดรับเงินจริง</h2>
       <p className="mt-1 text-sm text-muted-foreground">นับตามวันที่บันทึกรับเงินในช่วงที่เลือก · เวลาไทย</p>
     </div>
-    <div className="grid gap-3 sm:grid-cols-3">
+    <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
       {summaries.map(({ label, amount, Icon, detail }) => <Card key={label} className="gap-3 border-border py-4">
         <CardHeader className="flex flex-row items-start justify-between gap-3 px-4">
           <div className="min-w-0">
             <CardDescription>{label}</CardDescription>
-            <CardTitle className="mt-1 break-words text-2xl tabular-nums">฿{baht(amount)}</CardTitle>
+            <CardTitle className="mt-1 break-words text-xl tabular-nums lg:text-2xl">฿{baht(amount)}</CardTitle>
           </div>
           <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         </CardHeader>
@@ -32,8 +32,7 @@ export function ReceiptSummary({ receipts, monthly }: { receipts: ReceiptReport;
     </div>
     {receipts.paymentCount === 0 ? <p className="rounded-lg border border-border p-4 text-sm text-muted-foreground">
       ยังไม่มีรายการรับเงินในช่วงเวลานี้
-    </p> : <div className="max-h-80 overflow-auto rounded-lg border border-border">
-      <Table aria-label="ยอดรับเงินแยกตามวันที่และวิธีชำระ">
+    </p> : <Table containerClassName="max-h-80 overflow-y-auto rounded-lg border border-border" aria-label="ยอดรับเงินแยกตามวันที่และวิธีชำระ">
         <TableHeader>
           <TableRow>
             <TableHead>{monthly ? "เดือนที่รับเงิน" : "วันที่รับเงิน"}</TableHead>
@@ -46,14 +45,13 @@ export function ReceiptSummary({ receipts, monthly }: { receipts: ReceiptReport;
         <TableBody>
           {receipts.periods.map(period => <TableRow key={period.dateStr}>
             <TableCell className="whitespace-nowrap">{period.dateStr}</TableCell>
-            <TableCell className="text-right tabular-nums">{baht(period.cashCents)}</TableCell>
-            <TableCell className="text-right tabular-nums">{baht(period.transferCents)}</TableCell>
-            <TableCell className="text-right font-medium tabular-nums">{baht(period.totalCents)}</TableCell>
-            <TableCell className="text-right tabular-nums">{period.paymentCount}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums">{baht(period.cashCents)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums">{baht(period.transferCents)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right font-medium tabular-nums">{baht(period.totalCents)}</TableCell>
+            <TableCell className="whitespace-nowrap text-right tabular-nums">{period.paymentCount}</TableCell>
           </TableRow>)}
         </TableBody>
-      </Table>
-    </div>}
+      </Table>}
     <p className="text-xs text-muted-foreground">อ้างอิงประวัติรับเงินที่บันทึกในระบบ ออเดอร์เก่าที่ไม่มีประวัติรับเงินจะไม่รวมในส่วนนี้</p>
   </section>;
 }

@@ -102,6 +102,7 @@ export function CounterPosDialog({
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [activeCategoryId, setActiveCategoryId] = useState<string>("all");
+  const [mobileTab, setMobileTab] = useState<"menu" | "cart">("menu");
 
   const [cart, setCart] = useState<PosCartLine[]>([]);
   const [customerNote, setCustomerNote] = useState("");
@@ -210,6 +211,7 @@ export function CounterPosDialog({
       setSelectedTableNumber(initialTableNumber ?? firstOpen?.tableNumber ?? null);
       setSearch("");
       setActiveCategoryId("all");
+      setMobileTab("menu");
       setSubmitError("");
       resetAttemptId();
       void loadCatalog();
@@ -476,7 +478,7 @@ export function CounterPosDialog({
             </div>
 
             {channel === "dine_in" && (
-              <div className="flex min-w-48 flex-col gap-1">
+              <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto sm:min-w-48">
                 <label htmlFor="counter-pos-table" className="sr-only">
                   เลือกโต๊ะ
                 </label>
@@ -491,7 +493,7 @@ export function CounterPosDialog({
                     setSubmitError("");
                     resetAttemptId();
                   }}
-                  className="min-h-11 rounded-lg border border-input bg-background px-3 text-sm font-medium"
+                  className="min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm font-medium"
                 >
                   {sortedTables.length === 0 ? (
                     <option value="">ยังไม่มีโต๊ะในร้าน</option>
@@ -519,11 +521,51 @@ export function CounterPosDialog({
             )}
           </div>
 
-          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto pt-1 md:grid-cols-12 md:overflow-hidden">
+          <div
+            className="grid grid-cols-2 gap-1.5 rounded-xl border bg-muted/40 p-1 lg:hidden"
+            role="tablist"
+            aria-label="มุมมองเลือกเมนูและตะกร้า"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === "menu"}
+              onClick={() => setMobileTab("menu")}
+              className={cn(
+                "min-h-11 rounded-lg px-3 py-2 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mobileTab === "menu"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              เลือกเมนู
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mobileTab === "cart"}
+              onClick={() => setMobileTab("cart")}
+              className={cn(
+                "min-h-11 rounded-lg px-3 py-2 text-sm font-semibold tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mobileTab === "cart"
+                  ? "bg-primary text-primary-foreground shadow-2xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              ตะกร้า ({totalQty}) · ฿{formatBaht(totalCents)}
+            </button>
+          </div>
+
+          <div className="grid min-h-0 flex-1 grid-cols-1 gap-4 overflow-y-auto pt-1 lg:grid-cols-12 [@media(min-height:560px)]:lg:overflow-hidden">
             {/* Left column: Menu picker */}
-            <div className="flex min-h-0 flex-col gap-3 md:col-span-7 md:overflow-hidden">
+            <div
+              className={cn(
+                "min-h-0 flex-col gap-3 lg:col-span-7 [@media(min-height:560px)]:lg:overflow-hidden",
+                mobileTab === "menu" ? "flex" : "hidden lg:flex"
+              )}
+            >
               <div className="flex items-center gap-2">
-                <div className="relative flex-1">
+                <div className="relative min-w-0 flex-1">
                   <Search
                     className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
                     aria-hidden="true"
@@ -549,12 +591,16 @@ export function CounterPosDialog({
               </div>
 
               {categories.length > 0 && (
-                <div className="flex flex-wrap gap-1.5" role="group" aria-label="หมวดหมู่เมนู">
+                <div
+                  className="flex flex-nowrap gap-1.5 overflow-x-auto scrollbar-none overscroll-x-contain pb-1"
+                  role="group"
+                  aria-label="หมวดหมู่เมนู"
+                >
                   <Button
                     type="button"
                     size="sm"
                     variant={activeCategoryId === "all" ? "default" : "outline"}
-                    className="min-h-11 px-3"
+                    className="min-h-11 shrink-0 px-3"
                     aria-pressed={activeCategoryId === "all"}
                     onClick={() => setActiveCategoryId("all")}
                   >
@@ -566,7 +612,7 @@ export function CounterPosDialog({
                       type="button"
                       size="sm"
                       variant={activeCategoryId === cat.id ? "default" : "outline"}
-                      className="min-h-11 px-3"
+                      className="min-h-11 shrink-0 px-3"
                       aria-pressed={activeCategoryId === cat.id}
                       onClick={() => setActiveCategoryId(cat.id)}
                     >
@@ -595,7 +641,7 @@ export function CounterPosDialog({
                     ไม่พบเมนูที่ตรงกับเงื่อนไข
                   </p>
                 ) : (
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3">
                     {visibleMenu.map((item) => {
                       const hasOpts = hasAnyOptions(item.optionGroups);
                       return (
@@ -644,7 +690,12 @@ export function CounterPosDialog({
             </div>
 
             {/* Right column: Cart & Pay-now */}
-            <div className="flex min-h-0 flex-col gap-3 rounded-xl border bg-muted/20 p-3 md:col-span-5 md:overflow-hidden">
+            <div
+              className={cn(
+                "min-h-0 flex-col gap-3 rounded-xl border bg-muted/20 p-3 lg:col-span-5 [@media(min-height:560px)]:lg:overflow-hidden",
+                mobileTab === "cart" ? "flex" : "hidden lg:flex"
+              )}
+            >
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold">
                   รายการที่เลือก ({totalQty} รายการ)
@@ -779,9 +830,9 @@ export function CounterPosDialog({
                     </label>
 
                     {payNowEnabled ? (
-                      <fieldset disabled={submitting} className="space-y-2.5">
+                      <fieldset disabled={submitting} className="min-w-0 space-y-2.5">
                         <legend className="sr-only">ช่องทางรับเงิน</legend>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                           {(["cash", "transfer"] as const).map((methodOption) => (
                             <label
                               key={methodOption}
@@ -908,7 +959,7 @@ export function CounterPosDialog({
                 )}
                 <Button
                   type="button"
-                  className="min-h-12 w-full text-base font-semibold"
+                  className="h-auto min-h-12 w-full whitespace-normal py-2.5 text-center text-base font-semibold leading-snug"
                   disabled={!canSubmit}
                   onClick={() => void handleSubmit()}
                 >

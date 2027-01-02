@@ -270,10 +270,10 @@ export default async function HomePage() {
     "inline-flex h-12 items-center justify-center rounded-md bg-[var(--l-btn)] px-6 text-[15px] font-semibold text-[var(--l-btn-ink)] transition-opacity hover:opacity-90";
 
   return (
-    <div className={`landing ${notoSerifThai.variable} flex min-h-screen flex-col`}>
-      <header className="landing-glow mx-auto w-full max-w-6xl px-5 sm:px-8">
-          <div className="flex h-16 items-center justify-between gap-4 border-b border-[var(--l-ink)]/80">
-            <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
+    <div className={`landing ${notoSerifThai.variable} flex min-h-dvh flex-col`}>
+      <header className="landing-glow mx-auto w-full max-w-6xl px-5 pt-[env(safe-area-inset-top)] sm:px-8">
+          <div className="flex min-h-16 items-center justify-between gap-2 border-b border-[var(--l-ink)]/80 py-2 sm:gap-4">
+            <Link href="/" className="inline-flex min-h-11 shrink-0 items-center font-display text-xl font-bold">
               ScanSip
             </Link>
             <nav className="hidden items-center gap-6 text-sm text-[var(--l-muted)] md:flex">
@@ -281,8 +281,8 @@ export default async function HomePage() {
               <a href="#features" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
               <a href="#faq" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">คำถาม</a>
             </nav>
-            <div className="flex items-center gap-3">
-              <Link href={primaryCtaHref} className="inline-flex min-h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
+            <div className="flex items-center gap-2 sm:gap-3">
+              <Link href={primaryCtaHref} className="inline-flex min-h-11 items-center text-xs font-semibold underline-offset-4 hover:underline sm:text-sm">
                 {user ? primaryCtaText : "เข้าสู่ระบบ"}
               </Link>
               <ThemeToggle />
@@ -294,7 +294,7 @@ export default async function HomePage() {
           <div className="landing-glow">
             <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-20 pt-12 sm:px-8 md:grid-cols-[1.25fr_1fr] md:pt-16">
               <div>
-                <h1 className="font-display text-4xl font-bold leading-[1.3] sm:text-5xl">
+                <h1 className="font-display text-[1.75rem] font-bold leading-[1.3] min-[375px]:text-4xl sm:text-5xl">
                   ให้ลูกค้าสั่งจากโต๊ะ
                   <br />
                   คุณได้<span className="landing-mark">ชงกาแฟ</span>ต่อ
@@ -307,8 +307,8 @@ export default async function HomePage() {
                   <Link href={primaryCtaHref} className={primaryButton}>
                     {primaryCtaText}
                   </Link>
-                  <a href="#preview" className="border-b border-current pb-0.5 text-[15px]">
-                    ดูหน้าที่ลูกค้าเห็น
+                  <a href="#preview" className="inline-flex min-h-11 items-center text-[15px]">
+                    <span className="border-b border-current pb-0.5">ดูหน้าที่ลูกค้าเห็น</span>
                   </a>
                 </div>
               </div>
@@ -321,12 +321,12 @@ export default async function HomePage() {
           <SectionHeading kicker="ตัวอย่าง" title="ลูกค้ากดส่งที่โต๊ะ บาร์เห็นทันที">
             โน้ตอย่าง “หวานน้อย” หรือ “ไม่ใส่น้ำแข็ง” ไปถึงคนชงครบ ไม่ต้องจำ ไม่ต้องตะโกนถามซ้ำ
           </SectionHeading>
-          <div className="mt-12 grid items-start gap-10 md:grid-cols-[300px_1fr] md:gap-14">
-            <div>
+          <div className="mt-12 grid items-start gap-10 lg:grid-cols-[300px_1fr] lg:gap-14">
+            <div className="min-w-0">
               <p className="mb-4 text-sm text-[var(--l-muted)]">มือถือลูกค้า</p>
               <PhonePreview />
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="mb-4 text-sm text-[var(--l-muted)]">หน้าจอที่บาร์</p>
               <OrderTickets />
             </div>
@@ -394,12 +394,12 @@ export default async function HomePage() {
       </section>
       </main>
 
-      <footer className="mt-auto border-t border-[var(--l-rule)]">
-        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 py-8 text-sm text-[var(--l-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
+      <footer className="mt-auto border-t border-[var(--l-rule)] pb-[max(2rem,env(safe-area-inset-bottom))]">
+        <div className="mx-auto flex max-w-6xl flex-col gap-3 px-5 pt-8 text-sm text-[var(--l-muted)] sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <span>
             <span className="font-display font-bold text-[var(--l-ink)]">ScanSip</span> © {new Date().getFullYear()}
           </span>
-          <div className="flex gap-5">
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
             <a href="#features" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">ร้านได้อะไร</a>
             <a href="#faq" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">คำถาม</a>
             <Link href="/owner/login" className="inline-flex min-h-11 items-center hover:text-[var(--l-ink)]">เข้าสู่ระบบเจ้าของร้าน</Link>
