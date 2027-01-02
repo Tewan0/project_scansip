@@ -9,6 +9,7 @@ import {
   platformAuditLogs,
   staff,
   stores,
+  subscriptionRequests,
   tables,
 } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
@@ -20,13 +21,16 @@ import { ADMIN_BODY_BYTES, readLimitedJson } from "@/lib/request-body";
 import { assertSameOrigin } from "@/lib/request-origin";
 import { ownerStoreView } from "@/lib/services/store";
 import {
+  PLAN_QUOTA_PRESETS,
   buildRejectedSlug,
+  computeSubscriptionState,
   effectiveDailyAiLimit,
   effectiveMaxTables,
   effectiveStoreStatus,
   type StorePlan,
 } from "@/lib/store-governance";
 import {
+  BILLING_WRITE_LIMITS,
   CATEGORY_WRITE_LIMITS,
   ORDER_LIMITS,
   STAFF_WRITE_LIMITS,
@@ -188,6 +192,15 @@ export async function GET(req: Request, { params }: Params) {
     const storefrontPhotoUrl = storefrontPhotoUrls[0] ?? null;
     const ownerEmail = staffRows.find((member) => member.role === "owner")?.email ?? null;
     const maskedPromptPay = maskPromptPay(store.promptPayNumber);
+    const sub = computeSubscriptionState(store);
+    const storedMaxTables =
+      typeof store.maxTables === "number" && Number.isInteger(store.maxTables)
+        ? Math.min(50, Math.max(1, store.maxTables))
+        : PLAN_QUOTA_PRESETS.free.maxTables;
+    const storedDailyAiLimit =
+      typeof store.dailyAiLimit === "number" && Number.isInteger(store.dailyAiLimit)
+        ? Math.min(100000, Math.max(0, store.dailyAiLimit))
+        : PLAN_QUOTA_PRESETS.free.dailyAiLimit;
 
     return NextResponse.json(
       {
@@ -203,8 +216,15 @@ export async function GET(req: Request, { params }: Params) {
             currency: store.currency,
             status: effectiveStoreStatus(store),
             plan: store.plan ?? "free",
-            maxTables: effectiveMaxTables(store),
-            dailyAiLimit: effectiveDailyAiLimit(store, 100),
+            effectivePlan: sub.effectivePlan,
+            maxTables: storedMaxTables,
+            dailyAiLimit: storedDailyAiLimit,
+            effectiveMaxTables: effectiveMaxTables(store),
+            effectiveDailyAiLimit: effectiveDailyAiLimit(
+              store,
+              PLAN_QUOTA_PRESETS[sub.effectivePlan].dailyAiLimit
+            ),
+            subscription: sub,
             contactPhone: store.contactPhone ?? null,
             address: store.address ?? null,
             socialUrl: store.socialUrl ?? null,
@@ -479,7 +499,7 @@ export async function DELETE(req: Request, { params }: Params) {
         );
       }
 
-      const [menuRows, tableRows] = await Promise.all([
+      const [menuRows, tableRows, billingRows] = await Promise.all([
         tx
           .select({ imageUrl: menuItems.imageUrl })
           .from(menuItems)
@@ -488,6 +508,10 @@ export async function DELETE(req: Request, { params }: Params) {
           .select({ id: tables.id })
           .from(tables)
           .where(eq(tables.storeId, existing.id)),
+        tx
+          .select({ slipPath: subscriptionRequests.slipPath })
+          .from(subscriptionRequests)
+          .where(eq(subscriptionRequests.storeId, existing.id)),
       ]);
 
       const ownerPrefix = `${existing.ownerId}/`;
@@ -520,6 +544,14 @@ export async function DELETE(req: Request, { params }: Params) {
       }
       const storefrontPaths = [...storefrontPathSet];
 
+      const billingSlipPathSet = new Set<string>();
+      for (const row of billingRows) {
+        if (row.slipPath && isValidPrivateStoragePath(row.slipPath, existing.ownerId)) {
+          billingSlipPathSet.add(row.slipPath);
+        }
+      }
+      const billingSlipPaths = [...billingSlipPathSet];
+
       const auditDetail = {
         deletedStoreId: existing.id,
         name: existing.name,
@@ -544,6 +576,8 @@ export async function DELETE(req: Request, { params }: Params) {
         ...CATEGORY_WRITE_LIMITS.map((l) => `write:categories:store:${existing.id}:${l.windowMs}`),
         `write:staff:store:${existing.id}`,
         ...STAFF_WRITE_LIMITS.map((l) => `write:staff:store:${existing.id}:${l.windowMs}`),
+        `write:billing:store:${existing.id}`,
+        ...BILLING_WRITE_LIMITS.map((l) => `write:billing:store:${existing.id}:${l.windowMs}`),
       ];
       for (const table of tableRows) {
         rateLimitIds.push(
@@ -573,6 +607,7 @@ export async function DELETE(req: Request, { params }: Params) {
         logoPaths,
         menuPhotoPaths,
         storefrontPaths,
+        billingSlipPaths,
         auditDetail,
       };
     });
@@ -583,6 +618,7 @@ export async function DELETE(req: Request, { params }: Params) {
       { bucket: "restaurant-logos", paths: deleted.logoPaths },
       { bucket: "menu-photos", paths: deleted.menuPhotoPaths },
       { bucket: "store-verifications", paths: deleted.storefrontPaths },
+      { bucket: "billing-slips", paths: deleted.billingSlipPaths },
     ];
     for (const { bucket, paths } of bucketDeletions) {
       if (paths.length === 0) continue;

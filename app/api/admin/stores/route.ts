@@ -8,6 +8,8 @@ import { PRIVATE_HEADERS } from "@/lib/http";
 import { createRequestContext } from "@/lib/observability";
 import { requirePlatformAdmin } from "@/lib/platform-admin";
 import {
+  PLAN_QUOTA_PRESETS,
+  computeSubscriptionState,
   effectiveDailyAiLimit,
   effectiveMaxTables,
   effectiveStoreStatus,
@@ -119,6 +121,15 @@ export async function GET(req: Request) {
 
     const data = storeRows.map((store) => {
       const storefrontPhotoCount = resolveStorefrontPhotoPaths(store).length;
+      const sub = computeSubscriptionState(store);
+      const storedMaxTables =
+        typeof store.maxTables === "number" && Number.isInteger(store.maxTables)
+          ? Math.min(50, Math.max(1, store.maxTables))
+          : PLAN_QUOTA_PRESETS.free.maxTables;
+      const storedDailyAiLimit =
+        typeof store.dailyAiLimit === "number" && Number.isInteger(store.dailyAiLimit)
+          ? Math.min(100000, Math.max(0, store.dailyAiLimit))
+          : PLAN_QUOTA_PRESETS.free.dailyAiLimit;
       return {
         id: store.id,
         name: store.name,
@@ -129,8 +140,15 @@ export async function GET(req: Request) {
         currency: store.currency,
         status: effectiveStoreStatus(store),
         plan: store.plan ?? "free",
-        maxTables: effectiveMaxTables(store),
-        dailyAiLimit: effectiveDailyAiLimit(store, 100),
+        effectivePlan: sub.effectivePlan,
+        maxTables: storedMaxTables,
+        dailyAiLimit: storedDailyAiLimit,
+        effectiveMaxTables: effectiveMaxTables(store),
+        effectiveDailyAiLimit: effectiveDailyAiLimit(
+          store,
+          PLAN_QUOTA_PRESETS[sub.effectivePlan].dailyAiLimit
+        ),
+        subscription: sub,
         contactPhone: store.contactPhone ?? null,
         address: store.address ?? null,
         socialUrl: store.socialUrl ?? null,

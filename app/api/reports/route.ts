@@ -9,10 +9,12 @@ import { PRIVATE_HEADERS } from "@/lib/http";
 import { bahtToCents, centsToBahtNumber } from "@/lib/money";
 import { summarizeReceipts } from "@/lib/receipt-report";
 import type { OrderDetailEntry } from "@/lib/report-export";
+import { resolveEffectivePlan } from "@/lib/store-governance";
 
 const MAX_REPORT_ORDERS = 20_000;
 const MAX_EXPORT_ORDER_DETAILS = 5_000;
-const VALID_RANGES = ["today", "7d", "month", "month-1", "month-2", "month-3", "3m"] as const;
+const VALID_RANGES = ["today", "7d", "month", "month-1", "month-2", "month-3", "3m", "12m"] as const;
+const YM_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 const UNCATEGORIZED_LABEL = "ไม่ระบุหมวดหมู่";
 
 const ORDER_STATUS_LABELS: Record<string, string> = {
@@ -77,14 +79,48 @@ export async function GET(req: Request) {
     const { store } = await requireStoreAccess(["owner"]);
     const { searchParams } = new URL(req.url);
     const rawRange = searchParams.get("range");
-    const range = rawRange ? rawRange : "7d";
-    if (!(VALID_RANGES as readonly string[]).includes(range)) {
-      throw new AccessError("ช่วงเวลารายงานไม่ถูกต้อง", 400);
-    }
+    const rawYm = searchParams.get("ym");
     const includeOrders = searchParams.get("includeOrders") === "1";
 
     // Shift to Bangkok calendar time; use UTC accessors so server timezone cannot change the day.
-    const now = toBangkokDate(Date.now());
+    const nowInstant = new Date();
+    const now = toBangkokDate(nowInstant.getTime());
+
+    // Validate syntax and rolling 12-month window FIRST (400) before plan entitlement check (403).
+    let ym: string | null = null;
+    let responseRange: string;
+    if (rawYm !== null) {
+      if (rawRange !== null && rawRange !== "" && rawRange !== "ym") {
+        throw new AccessError("ช่วงเวลารายงานไม่ถูกต้อง", 400);
+      }
+      if (!YM_RE.test(rawYm)) {
+        throw new AccessError("รูปแบบเดือนไม่ถูกต้อง (ต้องเป็น YYYY-MM)", 400);
+      }
+      const targetY = Number(rawYm.slice(0, 4));
+      const targetM = Number(rawYm.slice(5, 7));
+      const monthDiff = (now.getUTCFullYear() - targetY) * 12 + (now.getUTCMonth() + 1 - targetM);
+      if (monthDiff < 0 || monthDiff > 11) {
+        throw new AccessError("ดูรายงานย้อนหลังได้สูงสุด 12 เดือนล่าสุดเท่านั้น", 400);
+      }
+      ym = rawYm;
+      responseRange = `ym:${rawYm}`;
+    } else {
+      const range = rawRange ? rawRange : "7d";
+      if (!(VALID_RANGES as readonly string[]).includes(range)) {
+        throw new AccessError("ช่วงเวลารายงานไม่ถูกต้อง", 400);
+      }
+      responseRange = range;
+    }
+
+    const effectivePlan = resolveEffectivePlan(store, nowInstant);
+    const extendedAllowed = effectivePlan !== "free";
+    if (!extendedAllowed && (Boolean(ym) || (responseRange !== "today" && responseRange !== "7d"))) {
+      throw new AccessError(
+        "แพ็กเกจ Free ดูและดาวน์โหลดรายงานได้เฉพาะวันนี้และ 7 วันล่าสุด กรุณาอัปเกรดเป็น Starter หรือ Pro เพื่อดูรายงานย้อนหลัง 12 เดือน",
+        403
+      );
+    }
+
     const thaiDays = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
     const thaiMonths = [
       "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
@@ -98,8 +134,32 @@ export async function GET(req: Request) {
     const mapBuckets = new Map<string, Bucket>();
     let startDate: Date;
     let endDate: Date;
+    const isMonthly = !ym && (responseRange === "3m" || responseRange === "12m");
 
-    if (range === "today") {
+    if (ym) {
+      const targetYear = Number(ym.slice(0, 4));
+      const targetMonth = Number(ym.slice(5, 7)) - 1;
+      const isCurrentMonth =
+        targetYear === now.getUTCFullYear() && targetMonth === now.getUTCMonth();
+      const lastDay = isCurrentMonth
+        ? now.getUTCDate()
+        : new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+
+      startDate = new Date(Date.UTC(targetYear, targetMonth, 1, 0, 0, 0, 0));
+      endDate = new Date(Date.UTC(targetYear, targetMonth, lastDay, 23, 59, 59, 999));
+
+      for (let day = 1; day <= lastDay; day++) {
+        const d = new Date(Date.UTC(targetYear, targetMonth, day));
+        const key = d.toISOString().slice(0, 10);
+        mapBuckets.set(key, {
+          dayLabel: `${day}`,
+          dateStr: key,
+          amountCents: 0,
+          orderCount: 0,
+          itemQty: 0,
+        });
+      }
+    } else if (responseRange === "today") {
       startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0, 0));
       endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
       const key = startDate.toISOString().slice(0, 10);
@@ -110,7 +170,7 @@ export async function GET(req: Request) {
         orderCount: 0,
         itemQty: 0,
       });
-    } else if (range === "7d") {
+    } else if (responseRange === "7d") {
       startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6, 0, 0, 0, 0));
       endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
 
@@ -125,7 +185,7 @@ export async function GET(req: Request) {
           itemQty: 0,
         });
       }
-    } else if (range === "month") {
+    } else if (responseRange === "month") {
       startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0, 0));
       const lastDay = now.getUTCDate();
       endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), lastDay, 23, 59, 59, 999));
@@ -141,8 +201,8 @@ export async function GET(req: Request) {
           itemQty: 0,
         });
       }
-    } else if (range === "month-1" || range === "month-2" || range === "month-3") {
-      const monthOffset = range === "month-1" ? 1 : range === "month-2" ? 2 : 3;
+    } else if (responseRange === "month-1" || responseRange === "month-2" || responseRange === "month-3") {
+      const monthOffset = responseRange === "month-1" ? 1 : responseRange === "month-2" ? 2 : 3;
       const targetYear = now.getUTCMonth() - monthOffset < 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
       const targetMonth = (now.getUTCMonth() - monthOffset + 12) % 12;
       const daysInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
@@ -161,13 +221,13 @@ export async function GET(req: Request) {
           itemQty: 0,
         });
       }
-    } else if (range === "3m") {
-      const startY = now.getUTCMonth() - 2 < 0 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
-      const startM = (now.getUTCMonth() - 2 + 12) % 12;
-      startDate = new Date(Date.UTC(startY, startM, 1, 0, 0, 0, 0));
+    } else if (responseRange === "3m" || responseRange === "12m") {
+      const monthCount = responseRange === "12m" ? 12 : 3;
+      const maxOffset = monthCount - 1;
+      startDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - maxOffset, 1, 0, 0, 0, 0));
       endDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 23, 59, 59, 999));
 
-      for (let monthOffset = 2; monthOffset >= 0; monthOffset--) {
+      for (let monthOffset = maxOffset; monthOffset >= 0; monthOffset--) {
         const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthOffset, 1));
         const yyyy = d.getUTCFullYear();
         const key = d.toISOString().slice(0, 7);
@@ -270,7 +330,7 @@ export async function GET(req: Request) {
     const receipts = summarizeReceipts(
       typedPayments,
       Array.from(mapBuckets, ([key, bucket]) => ({ key, dateStr: bucket.dateStr })),
-      range === "3m"
+      isMonthly
     );
 
     const categoryNameById = new Map<string, string>();
@@ -380,7 +440,7 @@ export async function GET(req: Request) {
         unpaidAmountCents += amtCents;
       }
 
-      const key = range === "3m" ? bangkokMonthKey(o.createdAt) : bangkokDateKey(o.createdAt);
+      const key = isMonthly ? bangkokMonthKey(o.createdAt) : bangkokDateKey(o.createdAt);
       const entry = mapBuckets.get(key);
       if (entry) {
         entry.amountCents += amtCents;
@@ -479,7 +539,12 @@ export async function GET(req: Request) {
       }));
 
     const responseData = {
-      range,
+      range: responseRange,
+      ...(ym ? { ym } : {}),
+      access: {
+        effectivePlan,
+        extendedReportsAllowed: extendedAllowed,
+      },
       store: {
         name: store.name ?? "",
         slug: store.slug ?? "",
@@ -487,7 +552,7 @@ export async function GET(req: Request) {
       period: {
         startDate: startDate.toISOString().slice(0, 10),
         endDate: endDate.toISOString().slice(0, 10),
-        monthly: range === "3m",
+        monthly: isMonthly,
         generatedAt: new Date().toISOString(),
       },
       summary: {

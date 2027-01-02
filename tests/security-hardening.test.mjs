@@ -568,6 +568,7 @@ test("Step 1: POST /api/customer/chat error responses include both X-Chat-Reques
       process: { env },
       console: { ...console, info() {}, warn() {}, error: (...args) => errorLogs.push(args) },
     });
+    f.state.stores[0].plan = "starter";
     f.state.tables.push({
       id: "table-a",
       storeId: "shop-a",

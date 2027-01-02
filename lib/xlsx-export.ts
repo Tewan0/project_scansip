@@ -481,7 +481,7 @@ function buildOverviewSheet(data: SalesReportExportInput, storeName: string, per
     merges.push({ startRow: rowNum, startCol: 0, endRow: rowNum, endCol: cols - 1 });
   };
 
-  const monthly = data.period?.monthly ?? data.range === "3m";
+  const monthly = data.period?.monthly ?? (data.range === "3m" || data.range === "12m");
   const totalRevenueCents =
     data.summary?.totalRevenueCents ??
     data.totalRevenueCents ??
@@ -637,7 +637,7 @@ function buildOverviewSheet(data: SalesReportExportInput, storeName: string, per
 }
 
 function buildPeriodSheet(data: SalesReportExportInput, storeName: string, periodLabel: string): SheetModel {
-  const monthly = data.period?.monthly ?? data.range === "3m";
+  const monthly = data.period?.monthly ?? (data.range === "3m" || data.range === "12m");
   const colCount = monthly ? 9 : 10;
   const rows: RowSpec[] = [];
   const merges: MergeRange[] = [];

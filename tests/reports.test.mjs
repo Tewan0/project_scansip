@@ -31,7 +31,9 @@ test("reports split days at Bangkok midnight, exclude cancelled and foreign orde
   assert.equal(data.topItems[0].qty, 1);
 });
 test("monthly ranges work across year boundary and invalid ranges return 400", async () => {
-  const f = setup(), GET = f.load("app/api/reports/route.ts").GET;
+  const f = setup();
+  f.state.stores[0].plan = "starter";
+  const GET = f.load("app/api/reports/route.ts").GET;
   const get = async range => (await (await GET(new Request(`http://localhost/api/reports?range=${range}`))).json()).data;
   assert.equal((await get("month")).totalRevenue, 140);
   const previous = await get("month-1");
@@ -106,6 +108,7 @@ test("receipt totals use payment dates and amounts after change, counting each p
 
 test("receipt ranges use Bangkok month boundaries and the same selected periods across New Year", async () => {
   const f = setup();
+  f.state.stores[0].plan = "starter";
   const times = ["2025-10-31T17:00:00Z", "2025-11-30T16:59:59.999Z", "2025-11-30T17:00:00Z",
     "2025-12-31T16:59:59.999Z", "2025-12-31T17:00:00Z", "2026-01-02T16:59:59.999Z", "2026-01-02T17:00:00Z"];
   f.state.billPayments.push(...times.map((createdAt, i) => payment({ id: String(i), amountCents: i + 1, createdAt: new Date(createdAt) })));
@@ -188,6 +191,7 @@ test("a real bill payment and later top-up appear once each in receipts despite 
 
 test("receipt CSV matches the selected daily or monthly totals with exact two-decimal baht amounts", async () => {
   const f = setup(), { reportCsv } = f.load("lib/report-export.ts");
+  f.state.stores[0].plan = "starter";
   f.state.billPayments.push(payment({ amountCents: 10 }), payment({ method: "transfer", amountCents: 20 }));
   for (const range of ["7d", "3m"]) {
     const data = await report(f, range);
@@ -221,6 +225,7 @@ test("receipt summary renders neutral cash/transfer totals, a dated table and an
 
 test("report queries filter old orders before loading items; dashboard counts history separately", async () => {
   const f = setup(), seen = [];
+  f.state.stores[0].plan = "starter";
   const find = f.db.query.orders.findMany;
   f.db.query.orders.findMany = async options => { const rows = await find(options); seen.push({ options, rows }); return rows; };
   await report(f, "month");

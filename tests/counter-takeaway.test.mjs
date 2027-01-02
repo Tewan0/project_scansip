@@ -1254,7 +1254,8 @@ test("Step 4B: Migration 0021_takeaway_counter_orders.sql has bounded timeouts, 
     assert.ok(sql.includes(token), `Missing ${token} in 0021_takeaway_counter_orders.sql`);
   }
   const journal = JSON.parse(fs.readFileSync(path.join(root, "drizzle/meta/_journal.json"), "utf8"));
-  assert.equal(journal.entries.at(-1).tag, "0021_takeaway_counter_orders");
-  assert.equal(journal.entries.at(-1).idx, 21);
+  const entry21 = journal.entries.find((e) => e.idx === 21);
+  assert.equal(entry21?.tag, "0021_takeaway_counter_orders");
+  assert.equal(entry21?.idx, 21);
   assert.ok(fs.existsSync(path.join(root, "drizzle/meta/0021_snapshot.json")));
 });

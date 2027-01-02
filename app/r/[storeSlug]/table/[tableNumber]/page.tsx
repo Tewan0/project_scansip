@@ -110,11 +110,13 @@ function CustomerOrdering({
     openingTime: string;
     closingTime: string;
     logoUrl?: string | null;
+    aiEnabled: boolean;
   }>({
     name: "กำลังโหลดชื่อร้าน...",
     openingTime: "08:00",
     closingTime: "18:00",
     logoUrl: null,
+    aiEnabled: false,
   });
 
   const [menuList, setMenuList] = useState<MenuItem[]>([]);
@@ -284,6 +286,7 @@ function CustomerOrdering({
           openingTime: storeJson.data.openingTime,
           closingTime: storeJson.data.closingTime,
           logoUrl: storeJson.data.logoUrl || null,
+          aiEnabled: Boolean(storeJson.data.aiEnabled),
         });
       }
 
@@ -577,28 +580,30 @@ function CustomerOrdering({
       </header>
 
       <main id="main-content" className="max-w-md mx-auto px-4 pt-4">
-        <CustomerChatbot
-          key={JSON.stringify([storeSlug, tableNumber, sessionToken])}
-          storeSlug={storeSlug}
-          tableNumber={tableNumber}
-          sessionToken={sessionToken}
-          enabled={!!canEditCart}
-          onSessionExpired={validateSession}
-          onAdd={(id) => {
-            const item = menuList.find((menu) => menu.id === id);
-            if (!item) return false;
-            if (hasRequiredOptions(item.optionGroups)) {
-              openItemDetail(item);
-              return false;
-            }
-            return addToCart(item);
-          }}
-          menuInfo={(id) => {
-            const item = menuList.find((menu) => menu.id === id);
-            return item ? { imageUrl: item.imageUrl, description: item.description } : undefined;
-          }}
-          inCart={(id) => inCart.get(id) ?? 0}
-        />
+        {storeInfo.aiEnabled && (
+          <CustomerChatbot
+            key={JSON.stringify([storeSlug, tableNumber, sessionToken])}
+            storeSlug={storeSlug}
+            tableNumber={tableNumber}
+            sessionToken={sessionToken}
+            enabled={!!canEditCart}
+            onSessionExpired={validateSession}
+            onAdd={(id) => {
+              const item = menuList.find((menu) => menu.id === id);
+              if (!item) return false;
+              if (hasRequiredOptions(item.optionGroups)) {
+                openItemDetail(item);
+                return false;
+              }
+              return addToCart(item);
+            }}
+            menuInfo={(id) => {
+              const item = menuList.find((menu) => menu.id === id);
+              return item ? { imageUrl: item.imageUrl, description: item.description } : undefined;
+            }}
+            inCart={(id) => inCart.get(id) ?? 0}
+          />
+        )}
         {cartError && !selectedMenuItem && <p role="alert" className="mb-3 text-sm text-destructive">{cartError}</p>}
         {cartReady && !persistent && (
           <p role="alert" className="mb-3 rounded-lg border border-amber-500/40 p-3 text-sm text-foreground">

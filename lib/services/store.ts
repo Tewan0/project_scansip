@@ -9,7 +9,14 @@ import { notifyAdminNewStore } from "@/lib/admin-notify";
 import { verifyTurnstileToken } from "@/lib/anti-bot";
 import { getAccessForUser, pgErrorCode } from "@/lib/auth";
 import { DEFAULT_STORE_CATEGORIES } from "@/lib/store-defaults";
-import { effectiveStoreStatus, resolveInitialStoreStatus } from "@/lib/store-governance";
+import {
+  PLAN_QUOTA_PRESETS,
+  computeSubscriptionState,
+  effectiveDailyAiLimit,
+  effectiveMaxTables,
+  effectiveStoreStatus,
+  resolveInitialStoreStatus,
+} from "@/lib/store-governance";
 import { validateStoreOnboarding } from "@/lib/store-validation";
 import { consumeWriteQuota, STORE_CREATE_LIMITS } from "@/lib/write-rate-limit";
 import {
@@ -25,8 +32,12 @@ export class AlreadyOwnsStoreError extends AccessError {
   }
 }
 
-export function ownerStoreView(store: typeof stores.$inferSelect) {
+export function ownerStoreView(
+  store: typeof stores.$inferSelect,
+  now = new Date()
+) {
   const storefrontPhotoPaths = resolveStorefrontPhotoPaths(store);
+  const sub = computeSubscriptionState(store, now);
   return {
     id: store.id,
     name: store.name,
@@ -38,8 +49,16 @@ export function ownerStoreView(store: typeof stores.$inferSelect) {
     currency: store.currency,
     status: effectiveStoreStatus(store),
     plan: store.plan ?? "free",
-    maxTables: store.maxTables ?? 15,
-    dailyAiLimit: store.dailyAiLimit ?? 100,
+    effectivePlan: sub.effectivePlan,
+    maxTables: store.maxTables ?? PLAN_QUOTA_PRESETS.free.maxTables,
+    dailyAiLimit: store.dailyAiLimit ?? PLAN_QUOTA_PRESETS.free.dailyAiLimit,
+    effectiveMaxTables: effectiveMaxTables(store, now),
+    effectiveDailyAiLimit: effectiveDailyAiLimit(
+      store,
+      PLAN_QUOTA_PRESETS[sub.effectivePlan].dailyAiLimit,
+      now
+    ),
+    subscription: sub,
     contactPhone: store.contactPhone ?? null,
     address: store.address ?? null,
     socialUrl: store.socialUrl ?? null,
@@ -155,8 +174,8 @@ export async function createStoreForUser(user: User, input: unknown) {
           currency: "THB",
           status: initialStatus,
           plan: "free",
-          maxTables: 15,
-          dailyAiLimit: 100,
+          maxTables: PLAN_QUOTA_PRESETS.free.maxTables,
+          dailyAiLimit: PLAN_QUOTA_PRESETS.free.dailyAiLimit,
         })
         .returning();
 

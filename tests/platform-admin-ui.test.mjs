@@ -529,7 +529,7 @@ test("AdminConsole supports KPI summary, store actions (approve/reject/suspend/r
     proBtn.props.onClick();
     tree = render();
     assert.equal(nodes(tree).find((n) => n.props.id === "admin-quota-max-tables").props.value, "50");
-    assert.equal(nodes(tree).find((n) => n.props.id === "admin-quota-ai-limit").props.value, "500");
+    assert.equal(nodes(tree).find((n) => n.props.id === "admin-quota-ai-limit").props.value, "200");
     nodes(tree).find((n) => n.props.id === "admin-quota-ai-limit").props.onChange({ target: { value: "0" } });
     nodes(tree).find((n) => n.props.id === "admin-quota-sub-end").props.onChange({ target: { value: "2027-01-31" } });
     tree = render();

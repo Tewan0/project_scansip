@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { subscriptionRequests } from "@/db/schema";
 import { AccessError } from "@/lib/access-error";
 import { requireUser, getAccessForUser, apiError } from "@/lib/auth";
 import { PRIVATE_HEADERS } from "@/lib/http";
@@ -26,10 +29,15 @@ const VALID_BUCKETS = new Set<StorageBucket>([
   "menu-photos",
   "restaurant-logos",
   "store-verifications",
+  "billing-slips",
 ]);
 
 function isOnboardingAllowedBucket(bucket: StorageBucket): boolean {
   return bucket === "restaurant-logos" || bucket === "store-verifications";
+}
+
+function isPrivateBucket(bucket: StorageBucket): boolean {
+  return bucket === "store-verifications" || bucket === "billing-slips";
 }
 
 export async function POST(req: Request) {
@@ -56,13 +64,13 @@ export async function POST(req: Request) {
     const { file, bytes, extension } = await validateImageUpload(form.get("file"));
     const path = `${user.id}/${randomUUID()}.${extension}`;
 
-    if (bucket === "store-verifications") {
+    if (isPrivateBucket(bucket)) {
       try {
-        await uploadPrivateStorageFile("store-verifications", path, bytes, file.type);
+        await uploadPrivateStorageFile(bucket, path, bytes, file.type);
       } catch {
         throw new AccessError("อัปโหลดรูปไม่สำเร็จ กรุณาลองอีกครั้ง", 503);
       }
-      const signedUrl = await createSignedStorageUrl("store-verifications", path, 600);
+      const signedUrl = await createSignedStorageUrl(bucket, path, 600);
       return NextResponse.json(
         { success: true, path, signedUrl, url: signedUrl },
         { status: 201, headers: PRIVATE_HEADERS }
@@ -107,7 +115,7 @@ export async function DELETE(req: Request) {
       throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพ");
     }
 
-    if (bucket === "store-verifications") {
+    if (isPrivateBucket(bucket)) {
       const targetPath = payload.path !== undefined ? payload.path : payload.url;
       if (typeof targetPath !== "string") {
         throw new AccessError("ข้อมูลที่ส่งไม่ถูกต้อง", 400);
@@ -115,8 +123,26 @@ export async function DELETE(req: Request) {
       if (!isValidPrivateStoragePath(targetPath, user.id)) {
         throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพนี้");
       }
+      if (bucket === "billing-slips") {
+        if (!access) {
+          throw new AccessError("คุณไม่มีสิทธิ์ลบรูปภาพ");
+        }
+        const referenced = await db
+          .select({ id: subscriptionRequests.id })
+          .from(subscriptionRequests)
+          .where(
+            and(
+              eq(subscriptionRequests.storeId, access.store.id),
+              eq(subscriptionRequests.slipPath, targetPath)
+            )
+          )
+          .limit(1);
+        if (referenced.length > 0) {
+          throw new AccessError("ไม่สามารถลบสลิปที่แนบกับคำขอแล้วได้", 409);
+        }
+      }
       return NextResponse.json(
-        { success: await deletePrivateStorageFile(targetPath, "store-verifications", user.id) },
+        { success: await deletePrivateStorageFile(targetPath, bucket, user.id) },
         { headers: PRIVATE_HEADERS }
       );
     }

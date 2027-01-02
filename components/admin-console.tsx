@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 
 import { notoSerifThai } from "@/app/fonts/serif-thai";
+import { AdminBillingQueue } from "@/components/admin-billing-queue";
 import { LogoutButton } from "@/components/logout-button";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Badge } from "@/components/ui/badge";
@@ -184,10 +185,11 @@ export interface AdminConsoleProps {
   initialStores?: AdminStoreRow[];
   initialCounts?: AdminStoreCounts;
   initialAuditLogs?: AdminAuditLogRow[];
+  initialPendingBillingCount?: number;
 }
 
 type StatusFilter = "all" | StoreStatus;
-type ActiveTab = "stores" | "audit";
+type ActiveTab = "stores" | "billing" | "audit";
 
 const EMPTY_COUNTS: AdminStoreCounts = {
   all: 0,
@@ -218,6 +220,8 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   "admin.update_quota": "ปรับแพ็กเกจ / โควตา",
   "admin.update_notes": "บันทึกโน้ตแอดมิน",
   "admin.delete_store": "ลบร้านค้าถาวร",
+  "admin.billing_approve": "อนุมัติคำขอต่ออายุ/อัปเกรด",
+  "admin.billing_reject": "ปฏิเสธคำขอต่ออายุ/อัปเกรด",
 };
 
 const STAFF_ROLE_LABELS: Record<string, string> = {
@@ -380,6 +384,24 @@ function formatAuditDetail(raw: string | null): string {
           ? STORE_PLAN_LABELS[parsed.previousPlan as StorePlan] ?? parsed.previousPlan
           : null;
       parts.push(prevPlan && prevPlan !== planLabel ? `แพ็กเกจ: ${prevPlan} → ${planLabel}` : `แพ็กเกจ: ${planLabel}`);
+    } else if (typeof parsed.nextPlan === "string" || typeof parsed.requestedPlan === "string") {
+      const targetPlan = String(parsed.nextPlan ?? parsed.requestedPlan);
+      const planLabel = STORE_PLAN_LABELS[targetPlan as StorePlan] ?? targetPlan;
+      const prevPlan =
+        typeof parsed.previousPlan === "string"
+          ? STORE_PLAN_LABELS[parsed.previousPlan as StorePlan] ?? parsed.previousPlan
+          : null;
+      parts.push(prevPlan && prevPlan !== planLabel ? `แพ็กเกจ: ${prevPlan} → ${planLabel}` : `แพ็กเกจ: ${planLabel}`);
+    }
+    if (typeof parsed.months === "number") {
+      parts.push(`ระยะเวลา ${parsed.months} เดือน`);
+    }
+    if (typeof parsed.amountCents === "number") {
+      const baht = (parsed.amountCents / 100).toLocaleString("th-TH", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      parts.push(`ยอดชำระ ฿${baht}`);
     }
     if (typeof parsed.maxTables === "number") {
       parts.push(`โต๊ะสูงสุด ${parsed.maxTables}`);
@@ -387,12 +409,17 @@ function formatAuditDetail(raw: string | null): string {
     if (typeof parsed.dailyAiLimit === "number") {
       parts.push(`AI ${parsed.dailyAiLimit.toLocaleString("th-TH")}/วัน`);
     }
-    if (parsed.subscriptionEndsAt !== undefined) {
+    if (typeof parsed.appliedEndsAt === "string") {
+      parts.push(`หมดอายุใหม่: ${formatBangkokDate(parsed.appliedEndsAt)}`);
+    } else if (parsed.subscriptionEndsAt !== undefined) {
       parts.push(
         parsed.subscriptionEndsAt
           ? `หมดอายุ: ${formatBangkokDate(String(parsed.subscriptionEndsAt))}`
           : "ล้างวันหมดอายุแพ็กเกจ"
       );
+    }
+    if (typeof parsed.reviewNote === "string" && parsed.reviewNote.trim()) {
+      parts.push(`หมายเหตุ: ${parsed.reviewNote.trim()}`);
     }
 
     return parts.length > 0 ? parts.join(" · ") : raw;
@@ -408,8 +435,10 @@ export function AdminConsole({
   initialStores,
   initialCounts,
   initialAuditLogs,
+  initialPendingBillingCount = 0,
 }: AdminConsoleProps) {
   const [activeTab, setActiveTab] = useState<ActiveTab>("stores");
+  const [pendingBillingCount, setPendingBillingCount] = useState(initialPendingBillingCount);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchInput, setSearchInput] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -1049,6 +1078,30 @@ export function AdminConsole({
           <Button
             type="button"
             role="tab"
+            id="tab-billing"
+            aria-selected={activeTab === "billing"}
+            aria-controls="panel-billing"
+            variant={activeTab === "billing" ? "default" : "outline"}
+            onClick={() => setActiveTab("billing")}
+            className="min-h-11 px-4 text-sm"
+          >
+            <CreditCard className="size-4" aria-hidden="true" />
+            <span>คำขอต่ออายุ / สลิป</span>
+            <Badge
+              variant={activeTab === "billing" ? "secondary" : "outline"}
+              className={
+                pendingBillingCount > 0 && activeTab !== "billing"
+                  ? "ml-1 tabular-nums border-amber-400 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                  : "ml-1 tabular-nums"
+              }
+            >
+              {pendingBillingCount}
+            </Badge>
+          </Button>
+
+          <Button
+            type="button"
+            role="tab"
             id="tab-audit"
             aria-selected={activeTab === "audit"}
             aria-controls="panel-audit"
@@ -1436,7 +1489,24 @@ export function AdminConsole({
           </section>
         )}
 
-        {/* Tab 2: Audit Logs */}
+        {/* Tab 2: Billing Slip Queue */}
+        {activeTab === "billing" && (
+          <section id="panel-billing" role="tabpanel" aria-labelledby="tab-billing">
+            <AdminBillingQueue
+              onCountsChange={(nextCounts) => setPendingBillingCount(nextCounts.pending)}
+              onActionComplete={(message) => {
+                setActionError(null);
+                setActionNotice(message);
+                setStoresRefreshTick((n) => n + 1);
+                setAuditLoaded(false);
+                setAuditRefreshTick((n) => n + 1);
+              }}
+              onError={(message) => setActionError(message)}
+            />
+          </section>
+        )}
+
+        {/* Tab 3: Audit Logs */}
         {activeTab === "audit" && (
           <section id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">

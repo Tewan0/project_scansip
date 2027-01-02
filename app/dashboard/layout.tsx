@@ -3,6 +3,7 @@ import DashboardShell from "@/components/dashboard-shell";
 import { requirePageAccess } from "@/lib/auth";
 import { isPlatformAdmin } from "@/lib/platform-admin";
 import {
+  computeSubscriptionState,
   effectiveDailyAiLimit,
   effectiveMaxTables,
   effectiveStoreStatus,
@@ -17,6 +18,7 @@ export const metadata: Metadata = {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, store } = await requirePageAccess(["owner"]);
   const adminAccess = await isPlatformAdmin(user);
+  const subscription = computeSubscriptionState(store);
   const initialUser = {
     name:
       (typeof user.user_metadata?.full_name === "string" && user.user_metadata.full_name) ||
@@ -38,7 +40,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         statusReason: store.statusReason ?? null,
         plan: (store.plan ?? "free") as StorePlan,
         maxTables: effectiveMaxTables(store),
-        dailyAiLimit: effectiveDailyAiLimit(store, 100),
+        dailyAiLimit: effectiveDailyAiLimit(store, 0),
+        subscriptionEndsAt: store.subscriptionEndsAt ? store.subscriptionEndsAt.toISOString() : null,
+        subscription,
       }}
       initialUser={initialUser}
       isPlatformAdmin={adminAccess}

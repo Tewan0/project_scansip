@@ -20,6 +20,7 @@ const SELF_AUTH_API_EXACT = new Set([
   "/api/tables/validate",
   "/api/tables",
   "/api/bills",
+  "/api/billing",
   "/api/orders",
   "/api/service-requests",
   "/api/dashboard/stats",
@@ -35,7 +36,7 @@ const SELF_AUTH_API_EXACT = new Set([
   "/api/internal/reconcile-storage",
 ]);
 const SELF_AUTH_API_PATTERN =
-  /^\/api\/(?:bills\/[^/]+\/payment|orders\/[^/]+|menu\/[^/]+|categories\/[^/]+|service-requests\/[^/]+|staff\/[^/]+|admin(?:\/.*)?)$/;
+  /^\/api\/(?:bills\/[^/]+\/payment|billing\/[^/]+|orders\/[^/]+|menu\/[^/]+|categories\/[^/]+|service-requests\/[^/]+|staff\/[^/]+|admin(?:\/.*)?)$/;
 
 function isSelfAuthApi(pathname: string) {
   return SELF_AUTH_API_EXACT.has(pathname) || SELF_AUTH_API_PATTERN.test(pathname);

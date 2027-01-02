@@ -12,6 +12,7 @@ function setup(role = "owner") {
     validateMessages: input => input,
     async answerMenuQuestion() { providerCalls++; duringAnswer(); return { answer: "Coffee", recommendations: [] }; },
   } }, { Date: Clock, process: { env: { GEMINI_AI_API_KEY: "mock-only" } }, TextEncoder });
+  f.state.stores[0].plan = "starter";
   f.state.tables.push({ id: "table-a", storeId: "shop-a", tableNumber: 1, status: "available", currentSessionToken: null, sessionStartedAt: null, currentQrToken: null, qrExpiresAt: null });
   f.state.menuItems.push({ id: product, storeId: "shop-a", name: "Coffee", price: "50.00", isAvailable: true });
   const tables = f.load("app/api/tables/route.ts");

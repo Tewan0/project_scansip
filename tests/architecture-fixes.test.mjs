@@ -173,10 +173,10 @@ test("AFND-03: storage reconciliation paginates >pageSize entries, chunks remove
   assert.equal(dryRes.headers.get("cache-control"), "private, no-store");
   const dryJson = await dryRes.json();
   assert.equal(dryJson.dryRun, true);
-  assert.equal(dryJson.results.length, 3);
+  assert.equal(dryJson.results.length, 4);
   assert.deepEqual(
     dryJson.results.map((r) => r.bucket),
-    ["restaurant-logos", "menu-photos", "store-verifications"]
+    ["restaurant-logos", "menu-photos", "store-verifications", "billing-slips"]
   );
   assert.equal(removedInCron.length, 0);
 
@@ -405,7 +405,7 @@ test("BFND-14 & BFND-17: stale rate-limit pruning, folder error visibility, and 
   assert.equal(cronRes.status, 200);
   const cronJson = await cronRes.json();
   assert.equal(cronJson.degraded, true);
-  assert.equal(cronJson.skippedFolders, 3);
+  assert.equal(cronJson.skippedFolders, 4);
   assert.equal(cronJson.incomplete, false);
   assert.equal(cronJson.rateLimitsPruned, 1);
 });

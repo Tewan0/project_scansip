@@ -13,6 +13,7 @@ import {
   assertStoreAllowsOwnerDashboardWrite,
   effectiveMaxTables,
   effectiveStoreStatus,
+  resolveEffectivePlan,
 } from "@/lib/store-governance";
 import { randomBytes } from "node:crypto";
 import { CUSTOMER_QR_LIFETIME_MS, customerQrToken } from "@/lib/customer-qr";
@@ -62,6 +63,7 @@ export async function GET(req: Request) {
         address: store.address ?? null,
         contactPhone: store.contactPhone ?? null,
         status: effectiveStoreStatus(store),
+        effectivePlan: resolveEffectivePlan(store),
         maxTables: effectiveMaxTables(store),
       },
     }, { headers: { "Cache-Control": "private, no-store" } });

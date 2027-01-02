@@ -2,7 +2,16 @@ import { toBangkokDate } from "@/lib/bangkok-time";
 import { centsToBahtNumber, formatBaht } from "@/lib/money";
 import type { ReceiptReport } from "@/lib/receipt-report";
 
-export type ReportRange = "today" | "7d" | "month" | "month-1" | "month-2" | "month-3" | "3m";
+export type ReportRange =
+  | "today"
+  | "7d"
+  | "month"
+  | "month-1"
+  | "month-2"
+  | "month-3"
+  | "3m"
+  | "12m"
+  | `ym:${string}`;
 
 export type ReportStoreInfo = {
   name: string;
@@ -127,7 +136,7 @@ function pctLabel(part: number, whole: number): string {
 }
 
 export function reportCsv(data: SalesReportExportInput): string {
-  const monthly = data.period?.monthly ?? data.range === "3m";
+  const monthly = data.period?.monthly ?? (data.range === "3m" || data.range === "12m");
   const rows: (string | number)[][] = [];
 
   // Report header metadata when available

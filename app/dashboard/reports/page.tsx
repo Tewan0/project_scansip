@@ -2,6 +2,7 @@
 
 import { RefreshStatus } from "@/components/refresh-status";
 import { useState, useEffect, useRef, useCallback } from "react";
+import Link from "next/link";
 
 // Shadcn UI Components
 import { Button } from "@/components/ui/button";
@@ -22,6 +23,8 @@ import {
   TableCell,
 } from "@/components/ui/table";
 import { ReceiptSummary } from "@/components/receipt-summary";
+import { toBangkokDate } from "@/lib/bangkok-time";
+import type { StorePlan } from "@/lib/plans";
 import type { ReceiptReport } from "@/lib/receipt-report";
 import {
   ordersDetailCsv,
@@ -46,18 +49,27 @@ import {
   BarChart3,
   Calendar,
   CalendarDays,
+  CreditCard,
   Download,
   FileSpreadsheet,
   Layers,
   Loader2,
+  Lock,
   RefreshCw,
   TrendingUp,
   Trophy,
 } from "lucide-react";
 
+interface ReportAccessInfo {
+  effectivePlan: StorePlan;
+  extendedReportsAllowed: boolean;
+}
+
 interface ReportData extends SalesReportExportInput {
   receipts: ReceiptReport;
   range: string;
+  ym?: string;
+  access?: ReportAccessInfo;
   store?: ReportStoreInfo;
   period?: ReportPeriodInfo;
   summary?: ReportSummary;
@@ -69,6 +81,79 @@ interface ReportData extends SalesReportExportInput {
   categoryBreakdown?: CategoryBreakdownEntry[];
   allMenuItems?: MenuSalesItem[];
   truncated?: boolean;
+}
+
+interface BangkokMonthOption {
+  ym: string;
+  value: string;
+  shortLabel: string;
+  fullLabel: string;
+}
+
+const THAI_SHORT_MONTHS = [
+  "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
+  "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
+];
+
+const THAI_FULL_MONTHS = [
+  "มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
+  "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม",
+];
+
+const DEFAULT_LOCKED_MESSAGE =
+  "แพ็กเกจ Free ดูและดาวน์โหลดรายงานได้เฉพาะวันนี้และ 7 วันล่าสุด กรุณาอัปเกรดเป็น Starter หรือ Pro เพื่อดูรายงานย้อนหลัง 12 เดือน";
+
+function buildLast12BangkokMonths(now = new Date()): BangkokMonthOption[] {
+  const bkk = toBangkokDate(now);
+  const months: BangkokMonthOption[] = [];
+  for (let offset = 0; offset < 12; offset++) {
+    const d = new Date(Date.UTC(bkk.getUTCFullYear(), bkk.getUTCMonth() - offset, 1));
+    const yyyy = d.getUTCFullYear();
+    const mIdx = d.getUTCMonth();
+    const mm = String(mIdx + 1).padStart(2, "0");
+    const ym = `${yyyy}-${mm}`;
+    months.push({
+      ym,
+      value: `ym:${ym}`,
+      shortLabel: `${THAI_SHORT_MONTHS[mIdx]} ${yyyy}`,
+      fullLabel: `${THAI_FULL_MONTHS[mIdx]} ${yyyy}`,
+    });
+  }
+  return months;
+}
+
+function buildReportUrl(rangeKey: string, includeOrders = false): string {
+  const suffix = includeOrders ? "&includeOrders=1" : "";
+  if (rangeKey.startsWith("ym:")) {
+    return `/api/reports?ym=${encodeURIComponent(rangeKey.slice(3))}${suffix}`;
+  }
+  return `/api/reports?range=${encodeURIComponent(rangeKey)}${suffix}`;
+}
+
+function isExtendedReportRange(rangeKey: string): boolean {
+  return rangeKey !== "today" && rangeKey !== "7d";
+}
+
+function getRangeLabel(rangeKey: string, monthsList: BangkokMonthOption[]): string {
+  switch (rangeKey) {
+    case "today":
+      return "วันนี้";
+    case "7d":
+      return "7 วันล่าสุด";
+    case "month":
+      return "เดือนนี้";
+    case "3m":
+      return "3 เดือนล่าสุด";
+    case "12m":
+      return "รวม 12 เดือนล่าสุด";
+    default:
+      if (rangeKey.startsWith("ym:")) {
+        const ym = rangeKey.slice(3);
+        const found = monthsList.find((m) => m.ym === ym);
+        return found ? `เดือน ${found.fullLabel}` : `เดือน ${ym}`;
+      }
+      return rangeKey;
+  }
 }
 
 const formatBahtDisplay = (cents: number) =>
@@ -92,6 +177,8 @@ export default function SalesReportsPage() {
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [dateRange, setDateRange] = useState("7d");
   const [reportData, setReportData] = useState<ReportData | null>(null);
+  const [extendedReportsAllowed, setExtendedReportsAllowed] = useState<boolean | null>(null);
+  const [lockedMessage, setLockedMessage] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -99,24 +186,57 @@ export default function SalesReportsPage() {
   const [exportingKind, setExportingKind] = useState<"xlsx" | "orders-csv" | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const activeRequest = useRef<AbortController | null>(null);
+  const activeExportRequest = useRef<AbortController | null>(null);
+
+  const [last12Months] = useState<BangkokMonthOption[]>(() => buildLast12BangkokMonths());
 
   const fetchReports = useCallback(async (rangeKey: string) => {
     activeRequest.current?.abort();
     const controller = new AbortController();
     activeRequest.current = controller;
     try {
-      const res = await fetch(`/api/reports?range=${encodeURIComponent(rangeKey)}`, {
+      const res = await fetch(buildReportUrl(rangeKey, false), {
         signal: controller.signal,
         cache: "no-store",
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) throw new Error("โหลดรายงานไม่สำเร็จ กรุณาลองอีกครั้ง");
-      if (!controller.signal.aborted) {
-        setUpdatedAt(Date.now());
-        setReportData(json.data);
+      const json = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
+
+      if (res.status === 403) {
+        if (isExtendedReportRange(rangeKey)) {
+          setExtendedReportsAllowed(false);
+          setLockedMessage(
+            typeof json?.error === "string" && json.error.trim()
+              ? json.error.trim()
+              : DEFAULT_LOCKED_MESSAGE
+          );
+          setError(null);
+        } else {
+          setLockedMessage(null);
+          setError(
+            typeof json?.error === "string" && json.error.trim()
+              ? json.error.trim()
+              : "ไม่มีสิทธิ์เข้าถึงรายงานนี้"
+          );
+        }
+        return;
+      }
+
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error || "โหลดรายงานไม่สำเร็จ กรุณาลองอีกครั้ง");
+      }
+
+      const payload = json.data as ReportData;
+      setUpdatedAt(Date.now());
+      setLockedMessage(null);
+      setError(null);
+      setReportData(payload);
+      if (typeof payload.access?.extendedReportsAllowed === "boolean") {
+        setExtendedReportsAllowed(payload.access.extendedReportsAllowed);
       }
     } catch {
       if (!controller.signal.aborted) {
+        setLockedMessage(null);
         setError("โหลดรายงานไม่สำเร็จ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง");
       }
     } finally {
@@ -132,22 +252,31 @@ export default function SalesReportsPage() {
     return () => {
       clearTimeout(initial);
       activeRequest.current?.abort();
+      activeExportRequest.current?.abort();
     };
   }, [dateRange, fetchReports]);
 
   const changeRange = (rangeKey: string) => {
     if (rangeKey === dateRange) return;
     activeRequest.current?.abort();
+    activeExportRequest.current?.abort();
+    activeExportRequest.current = null;
     setError(null);
     setExportError(null);
+    setExportingKind(null);
+    setLockedMessage(null);
     setIsLoading(true);
     setIsRefreshing(false);
     setDateRange(rangeKey);
   };
 
   const refreshReports = () => {
+    activeExportRequest.current?.abort();
+    activeExportRequest.current = null;
     setError(null);
     setExportError(null);
+    setExportingKind(null);
+    setLockedMessage(null);
     setIsRefreshing(true);
     return fetchReports(dateRange);
   };
@@ -156,16 +285,26 @@ export default function SalesReportsPage() {
     !isLoading &&
     !isRefreshing &&
     !error &&
+    !lockedMessage &&
     Boolean(reportData) &&
     reportData?.range === dateRange &&
     exportingKind === null;
 
-  const fetchFullReportForExport = async (rangeKey: string): Promise<SalesReportExportInput> => {
-    const res = await fetch(
-      `/api/reports?range=${encodeURIComponent(rangeKey)}&includeOrders=1`,
-      { cache: "no-store" }
-    );
+  const fetchFullReportForExport = async (
+    rangeKey: string,
+    signal: AbortSignal
+  ): Promise<SalesReportExportInput> => {
+    const res = await fetch(buildReportUrl(rangeKey, true), {
+      cache: "no-store",
+      signal,
+    });
     const json = await res.json().catch(() => null);
+    if (res.status === 403) {
+      if (isExtendedReportRange(rangeKey)) {
+        setExtendedReportsAllowed(false);
+      }
+      throw new Error(json?.error || DEFAULT_LOCKED_MESSAGE);
+    }
     if (!res.ok || !json?.success || !json?.data) {
       throw new Error(json?.error || "ส่งออกรายงานไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
     }
@@ -174,23 +313,31 @@ export default function SalesReportsPage() {
 
   const handleExportXlsx = async () => {
     if (!canExport) return;
+    activeExportRequest.current?.abort();
+    const controller = new AbortController();
+    activeExportRequest.current = controller;
     setExportError(null);
     setExportingKind("xlsx");
     try {
-      const fullData = await fetchFullReportForExport(dateRange);
+      const fullData = await fetchFullReportForExport(dateRange, controller.signal);
+      if (controller.signal.aborted) return;
       const bytes = buildSalesReportXlsx(fullData);
       const blob = new Blob([new Uint8Array(bytes)], {
         type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       });
       triggerDownload(blob, reportExportFilename("xlsx", fullData));
     } catch (err) {
+      if (controller.signal.aborted) return;
       setExportError(
         err instanceof Error && err.message
           ? err.message
           : "ไม่สามารถสร้างไฟล์ Excel ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง"
       );
     } finally {
-      setExportingKind(null);
+      if (activeExportRequest.current === controller) {
+        activeExportRequest.current = null;
+        setExportingKind(null);
+      }
     }
   };
 
@@ -203,42 +350,36 @@ export default function SalesReportsPage() {
 
   const handleExportOrdersCsv = async () => {
     if (!canExport) return;
+    activeExportRequest.current?.abort();
+    const controller = new AbortController();
+    activeExportRequest.current = controller;
     setExportError(null);
     setExportingKind("orders-csv");
     try {
-      const fullData = await fetchFullReportForExport(dateRange);
+      const fullData = await fetchFullReportForExport(dateRange, controller.signal);
+      if (controller.signal.aborted) return;
       const blob = new Blob([ordersDetailCsv(fullData)], { type: "text/csv;charset=utf-8" });
       triggerDownload(blob, reportExportFilename("orders-csv", fullData));
     } catch (err) {
+      if (controller.signal.aborted) return;
       setExportError(
         err instanceof Error && err.message
           ? err.message
           : "ไม่สามารถส่งออก CSV รายออเดอร์ได้ กรุณาลองใหม่อีกครั้ง"
       );
     } finally {
-      setExportingKind(null);
+      if (activeExportRequest.current === controller) {
+        activeExportRequest.current = null;
+        setExportingKind(null);
+      }
     }
   };
 
-  const [now] = useState(() => new Date(Date.now() + 7 * 60 * 60 * 1000));
-  const prev1 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
-  const prev2 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1));
-  const prev3 = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 3, 1));
-
-  const thaiMonths = [
-    "ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.",
-    "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค.",
-  ];
-
-  const rangeLabels: Record<string, string> = {
-    today: "วันนี้",
-    "7d": "7 วันล่าสุด",
-    month: "เดือนนี้",
-    "month-1": `เดือนที่แล้ว (${thaiMonths[prev1.getUTCMonth()]})`,
-    "month-2": `2 เดือนที่แล้ว (${thaiMonths[prev2.getUTCMonth()]})`,
-    "month-3": `3 เดือนที่แล้ว (${thaiMonths[prev3.getUTCMonth()]})`,
-    "3m": "3 เดือนล่าสุด",
-  };
+  const isFreeLimited = extendedReportsAllowed === false;
+  const lockSuffix = isFreeLimited ? " 🔒" : "";
+  const activeRangeLabel = getRangeLabel(dateRange, last12Months);
+  const isMonthly =
+    dateRange === "3m" || dateRange === "12m" || Boolean(reportData?.period?.monthly);
 
   const dailySales = reportData?.dailySales || [];
   const topItems = reportData?.topItems || [];
@@ -260,21 +401,27 @@ export default function SalesReportsPage() {
       <div className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
         <div className="flex items-center gap-2">
           {/* Date Range Selector */}
-          <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 min-h-9 shadow-2xs focus-within:ring-2 focus-within:ring-ring">
-            <Calendar className="size-4 text-muted-foreground shrink-0" />
+          <div className="flex items-center gap-2 bg-card border border-border rounded-lg px-3 min-h-11 sm:min-h-9 shadow-2xs focus-within:ring-2 focus-within:ring-ring">
+            <Calendar className="size-4 text-muted-foreground shrink-0" aria-hidden="true" />
             <select
-              className="bg-card border-none text-xs text-card-foreground cursor-pointer outline-none w-full min-h-9"
+              className="bg-card border-none text-xs text-card-foreground cursor-pointer outline-none w-full min-h-11 sm:min-h-9"
               aria-label="ช่วงเวลาของรายงาน"
               value={dateRange}
               onChange={(e) => changeRange(e.target.value)}
             >
               <option value="today">วันนี้</option>
               <option value="7d">7 วันล่าสุด</option>
-              <option value="month">เดือนนี้</option>
-              <option value="month-1">เดือนที่แล้ว ({thaiMonths[prev1.getUTCMonth()]})</option>
-              <option value="month-2">2 เดือนที่แล้ว ({thaiMonths[prev2.getUTCMonth()]})</option>
-              <option value="month-3">3 เดือนที่แล้ว ({thaiMonths[prev3.getUTCMonth()]})</option>
-              <option value="3m">3 เดือนล่าสุด</option>
+              <option value="month">เดือนนี้{lockSuffix}</option>
+              <optgroup label="เลือกเดือนย้อนหลัง 12 เดือน">
+                {last12Months.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.shortLabel}
+                    {lockSuffix}
+                  </option>
+                ))}
+              </optgroup>
+              <option value="3m">3 เดือนล่าสุด{lockSuffix}</option>
+              <option value="12m">รวม 12 เดือนล่าสุด{lockSuffix}</option>
             </select>
           </div>
 
@@ -284,7 +431,7 @@ export default function SalesReportsPage() {
             disabled={isRefreshing || isLoading}
             variant="outline"
             size="sm"
-            className="h-9 text-xs"
+            className="h-11 sm:h-9 text-xs"
           >
             <RefreshCw className={isRefreshing ? "animate-spin" : ""} data-icon="inline-start" />
             <span>รีเฟรช</span>
@@ -297,7 +444,7 @@ export default function SalesReportsPage() {
             onClick={() => void handleExportXlsx()}
             disabled={!canExport}
             size="sm"
-            className="h-9 text-xs"
+            className="h-11 sm:h-9 text-xs"
           >
             {exportingKind === "xlsx" ? (
               <Loader2 className="animate-spin" data-icon="inline-start" />
@@ -313,7 +460,7 @@ export default function SalesReportsPage() {
             disabled={!canExport}
             variant="outline"
             size="sm"
-            className="h-9 text-xs"
+            className="h-11 sm:h-9 text-xs"
           >
             <Download data-icon="inline-start" />
             <span>CSV สรุปยอด</span>
@@ -325,7 +472,7 @@ export default function SalesReportsPage() {
             disabled={!canExport}
             variant="outline"
             size="sm"
-            className="h-9 text-xs"
+            className="h-11 sm:h-9 text-xs"
           >
             {exportingKind === "orders-csv" ? (
               <Loader2 className="animate-spin" data-icon="inline-start" />
@@ -336,6 +483,29 @@ export default function SalesReportsPage() {
           </Button>
         </div>
       </div>
+
+      {/* Free Plan Inline Callout Strip */}
+      {isFreeLimited && !lockedMessage && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <Lock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+            <p className="min-w-0 flex-1">
+              แพ็กเกจ Free ดูรายงานได้เฉพาะวันนี้และ 7 วันล่าสุด — อัปเกรดเป็น Starter หรือ Pro เพื่อปลดล็อกรายงานย้อนหลัง 12 เดือน เลือกดูรายเดือน และส่งออก Excel/CSV
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            render={<Link href="/dashboard/billing" />}
+            className="min-h-11 sm:min-h-9 shrink-0 border-amber-400/70 bg-background text-xs font-semibold text-amber-950 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100"
+          >
+            ดูแพ็กเกจ / อัปเกรด
+          </Button>
+        </div>
+      )}
 
       <RefreshStatus updatedAt={updatedAt} failed={Boolean(error)} />
 
@@ -393,6 +563,39 @@ export default function SalesReportsPage() {
             </Card>
           </div>
         </div>
+      ) : lockedMessage ? (
+        <Card className="border-amber-300/70 bg-amber-50/40 dark:border-amber-800 dark:bg-amber-950/20">
+          <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
+            <div className="flex size-12 items-center justify-center rounded-2xl border border-amber-300 bg-amber-100/80 text-amber-900 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+              <Lock className="size-6" aria-hidden="true" />
+            </div>
+            <div className="max-w-lg space-y-1.5">
+              <h2 className="text-lg font-bold text-foreground">
+                รายงานช่วง “{activeRangeLabel}” สำหรับแพ็กเกจ Starter และ Pro
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                {lockedMessage}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => changeRange("7d")}
+                className="min-h-11 px-4 text-sm"
+              >
+                กลับไปดู 7 วันล่าสุด
+              </Button>
+              <Button
+                render={<Link href="/dashboard/billing" />}
+                className="min-h-11 px-4 text-sm font-semibold"
+              >
+                <CreditCard className="size-4" aria-hidden="true" />
+                <span>อัปเกรดเป็น Starter / Pro</span>
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
       ) : reportData?.range === dateRange ? (
         <>
           {reportData.truncated && (
@@ -406,7 +609,7 @@ export default function SalesReportsPage() {
           )}
 
           {reportData.receipts && (
-            <ReceiptSummary receipts={reportData.receipts} monthly={dateRange === "3m"} />
+            <ReceiptSummary receipts={reportData.receipts} monthly={isMonthly} />
           )}
 
           <div>
@@ -422,7 +625,7 @@ export default function SalesReportsPage() {
               <CardHeader className="p-5 flex flex-wrap flex-row items-center justify-between gap-3 pb-2">
                 <div>
                   <CardDescription className="text-xs uppercase font-semibold tracking-wider">
-                    ยอดขายรวม · {rangeLabels[dateRange]}
+                    ยอดขายรวม · {activeRangeLabel}
                   </CardDescription>
                   <CardTitle className="text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
                     ฿
@@ -453,7 +656,7 @@ export default function SalesReportsPage() {
               <CardHeader className="p-5 flex flex-wrap flex-row items-center justify-between gap-3 pb-2">
                 <div>
                   <CardDescription className="text-xs uppercase font-semibold tracking-wider">
-                    จำนวนออเดอร์ทั้งหมด · {rangeLabels[dateRange]}
+                    จำนวนออเดอร์ทั้งหมด · {activeRangeLabel}
                   </CardDescription>
                   <CardTitle className="text-3xl font-extrabold tracking-tight mt-1 text-foreground tabular-nums">
                     {(reportData?.totalOrdersCount || 0).toLocaleString("th-TH")} ออเดอร์
@@ -485,12 +688,12 @@ export default function SalesReportsPage() {
                 <div className="flex items-center gap-2">
                   <BarChart3 className="size-4 text-foreground" />
                   <CardTitle className="text-base font-bold">
-                    {dateRange === "3m" ? "ยอดขายรายเดือน" : "ยอดขายรายวัน"}
+                    {isMonthly ? "ยอดขายรายเดือน" : "ยอดขายรายวัน"}
                   </CardTitle>
                 </div>
                 <Badge variant="outline" className="text-xs gap-1.5">
                   <CalendarDays className="size-3" />
-                  <span>{rangeLabels[dateRange]}</span>
+                  <span>{activeRangeLabel}</span>
                 </Badge>
               </CardHeader>
 
@@ -511,11 +714,11 @@ export default function SalesReportsPage() {
                     className="min-w-0 flex-1 overflow-x-auto pb-2"
                     tabIndex={0}
                     role="region"
-                    aria-label="กราฟยอดขาย เลื่อนเพื่อดูแต่ละวัน"
+                    aria-label={isMonthly ? "กราฟยอดขาย เลื่อนเพื่อดูแต่ละเดือน" : "กราฟยอดขาย เลื่อนเพื่อดูแต่ละวัน"}
                   >
                     <div
                       className="relative"
-                      style={{ minWidth: dailySales.length * (dateRange === "3m" ? 100 : 44) }}
+                      style={{ minWidth: dailySales.length * (isMonthly ? 84 : 44) }}
                     >
                       <div
                         aria-hidden="true"

@@ -38,6 +38,7 @@ export function useFloor() {
   const [storeName, setStoreName] = useState("");
   const [storeAddress, setStoreAddress] = useState<string | null>(null);
   const [storeContactPhone, setStoreContactPhone] = useState<string | null>(null);
+  const [storeMaxTables, setStoreMaxTables] = useState<number | null>(null);
   const [activeQrTable, setActiveQrTable] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -72,6 +73,12 @@ export function useFloor() {
       setStoreName(json.store?.name || "");
       setStoreAddress(json.store?.address ?? null);
       setStoreContactPhone(json.store?.contactPhone ?? null);
+      const rawMaxTables = json.store?.maxTables;
+      setStoreMaxTables(
+        typeof rawMaxTables === "number" && Number.isInteger(rawMaxTables) && rawMaxTables >= 1
+          ? rawMaxTables
+          : null
+      );
       setCanManageTables(json.canManageTables === true);
     } catch (err) {
       if (version === requests.current.version) setReadError(err instanceof Error ? err.message : "ไม่สามารถเชื่อมต่อได้ กรุณาลองใหม่");
@@ -167,7 +174,7 @@ export function useFloor() {
   function showQr(tableNumber: number) { setCopied(false); setActiveQrTable(tableNumber); }
 
   return {
-    tables, isLoading, processing, canManageTables, storeSlug, storeName, storeAddress, storeContactPhone, error, readError, notice, now,
+    tables, isLoading, processing, canManageTables, storeSlug, storeName, storeAddress, storeContactPhone, storeMaxTables, error, readError, notice, now,
     activeQrTable, setActiveQrTable, showQr, qrTable, qrExpired, expiryLabel, copied,
     performAction, fetchTables, clearError: () => setError(null), getOrderingUrl, copyOrderingUrl,
   };

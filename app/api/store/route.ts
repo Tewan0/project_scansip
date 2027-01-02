@@ -7,7 +7,13 @@ import { requireStoreAccess, requireUser, apiError, safeErrorMeta, pgErrorCode }
 import { PRIVATE_HEADERS } from "@/lib/http";
 import { createRequestContext, logAuditEvent } from "@/lib/observability";
 import { validateStoreSettings } from "@/lib/store-validation";
-import { assertStoreAllowsCustomerAccess, assertStoreAllowsOwnerDashboardWrite } from "@/lib/store-governance";
+import {
+  PLAN_QUOTA_PRESETS,
+  assertStoreAllowsCustomerAccess,
+  assertStoreAllowsOwnerDashboardWrite,
+  effectiveDailyAiLimit,
+  resolveEffectivePlan,
+} from "@/lib/store-governance";
 import { createStoreForUser, ownerStoreView } from "@/lib/services/store";
 import { writeErrorResponse } from "@/lib/write-rate-limit";
 import {
@@ -53,20 +59,30 @@ export async function GET(req: Request) {
         return NextResponse.json({ success: false, error: "Store not found" }, { status: 404, headers: PRIVATE_HEADERS });
       }
       assertStoreAllowsCustomerAccess(foundStore);
-      // Keep payment identifiers (promptPayNumber) off the unauthenticated store lookup;
-      // active tables receive it from the QR-authenticated /api/customer/session endpoint.
-      return NextResponse.json({
-        success: true,
-        data: {
-          id: foundStore.id,
-          name: foundStore.name,
-          slug: foundStore.slug,
-          logoUrl: foundStore.logoUrl,
-          openingTime: foundStore.openingTime,
-          closingTime: foundStore.closingTime,
-          currency: foundStore.currency,
+      const effectivePlan = resolveEffectivePlan(foundStore);
+      const aiEnabled =
+        effectiveDailyAiLimit(
+          foundStore,
+          PLAN_QUOTA_PRESETS[effectivePlan].dailyAiLimit
+        ) > 0;
+      // Keep payment identifiers (promptPayNumber) and billing details off the unauthenticated store lookup;
+      // active tables receive PromptPay from the QR-authenticated /api/customer/session endpoint.
+      return NextResponse.json(
+        {
+          success: true,
+          data: {
+            id: foundStore.id,
+            name: foundStore.name,
+            slug: foundStore.slug,
+            logoUrl: foundStore.logoUrl,
+            openingTime: foundStore.openingTime,
+            closingTime: foundStore.closingTime,
+            currency: foundStore.currency,
+            aiEnabled,
+          },
         },
-      });
+        { headers: PRIVATE_HEADERS }
+      );
     }
 
     const { store } = await requireStoreAccess(["owner"]);

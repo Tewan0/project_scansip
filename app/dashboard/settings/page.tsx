@@ -5,6 +5,7 @@ import { publicStoreUrlPrefix } from "@/lib/public-origin";
 import { formatStoreSlug } from "@/lib/slug";
 
 import { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 // Shadcn UI Components
@@ -171,14 +172,17 @@ export default function SettingsPage() {
           if (
             json.data.status !== undefined ||
             json.data.plan !== undefined ||
+            json.data.effectivePlan !== undefined ||
             json.data.maxTables !== undefined ||
-            json.data.dailyAiLimit !== undefined
+            json.data.effectiveMaxTables !== undefined ||
+            json.data.dailyAiLimit !== undefined ||
+            json.data.effectiveDailyAiLimit !== undefined
           ) {
             setStoreMeta({
               status: json.data.status,
-              plan: json.data.plan,
-              maxTables: json.data.maxTables,
-              dailyAiLimit: json.data.dailyAiLimit,
+              plan: json.data.effectivePlan ?? json.data.plan,
+              maxTables: json.data.effectiveMaxTables ?? json.data.maxTables,
+              dailyAiLimit: json.data.effectiveDailyAiLimit ?? json.data.dailyAiLimit,
             });
           } else {
             setStoreMeta(null);
@@ -485,11 +489,20 @@ export default function SettingsPage() {
       {/* Read-only Store Status & Quota Summary */}
       {storeMeta && (
         <Card className="border-border">
-          <CardHeader className="pb-2">
+          <CardHeader className="pb-2 flex flex-row flex-wrap items-center justify-between gap-2">
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <ShieldCheck className="size-4 text-muted-foreground" aria-hidden="true" />
               <span>สถานะร้านและโควตาแพ็กเกจ</span>
             </CardTitle>
+            <Button
+              variant="outline"
+              size="sm"
+              render={<Link href="/dashboard/billing" />}
+              className="min-h-11 sm:min-h-9 text-xs"
+            >
+              <CreditCard className="size-3.5" aria-hidden="true" />
+              <span>จัดการแพ็กเกจ / อัปเกรด</span>
+            </Button>
           </CardHeader>
           <CardContent className="flex flex-wrap items-center gap-2 text-xs">
             {storeMeta.status && (

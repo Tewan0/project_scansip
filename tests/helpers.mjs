@@ -20,6 +20,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "chatRateLimits",
     "platformAdmins",
     "platformAuditLogs",
+    "subscriptionRequests",
   ];
   const columnKeys = [
     "id", "storeId", "ownerId", "userId", "email", "role", "orderId", "tableId", "tableNumber",
@@ -31,6 +32,8 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     "plan", "maxTables", "dailyAiLimit", "contactPhone", "address", "socialUrl", "storefrontPhotoPath", "storefrontPhotoPaths", "adminNotes",
     "statusReason", "reviewedBy", "reviewedAt",
     "subscriptionEndsAt", "disabledAt", "actorUserId", "actorEmail", "action", "targetStoreId", "detail",
+    "requestedBy", "requestedPlan", "months", "amountCents", "provider", "providerRef", "slipPath",
+    "transferredAt", "note", "reviewNote", "appliedStartsAt", "appliedEndsAt",
   ];
   const schema = Object.fromEntries(tableNames.map((name) => [name, Object.fromEntries([
     ...columnKeys.map((key) => [key, { key }]), ["tableName", name],
@@ -42,7 +45,7 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
     ],
     staff: ["cashier", "kitchen"].includes(role) ? [{ id: "member-a", storeId: "shop-a", role, userId: role, email: "staff@example.com" }] : [],
     tables: [], orders: [], orderItems: [], menuItems: [], categories: [], serviceRequests: [], billPayments: [], chatRateLimits: [],
-    platformAdmins: [], platformAuditLogs: [],
+    platformAdmins: [], platformAuditLogs: [], subscriptionRequests: [],
   };
   const context = { user: role === "anonymous" ? null : { id: role, email: "STAFF@example.com", email_confirmed_at: "2026-01-01", is_anonymous: false }, state, writes: [] };
   const compareValues = (left, right) => {
@@ -181,9 +184,10 @@ export function fixture(role = "owner", overrides = {}, globals = {}) {
             ...(table.tableName === "menuItems" ? { optionGroups: [] } : {}),
             ...(table.tableName === "orderItems" ? { status: "pending", selectedOptions: [] } : {}),
             ...(table.tableName === "orders" ? { channel: "dine_in", queueLabel: null, status: "pending", paymentStatus: "unpaid", servingRequired: false, deliveredAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
-            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 15, dailyAiLimit: 100, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, storefrontPhotoPaths: [], adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
+            ...(table.tableName === "stores" ? { status: "active", plan: "free", maxTables: 5, dailyAiLimit: 0, contactPhone: null, address: null, socialUrl: null, storefrontPhotoPath: null, storefrontPhotoPaths: [], adminNotes: null, statusReason: null, reviewedBy: null, reviewedAt: null, subscriptionEndsAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
             ...(table.tableName === "platformAdmins" ? { role: "super_admin", disabledAt: null, createdAt: new Clock() } : {}),
             ...(table.tableName === "platformAuditLogs" ? { detail: null, targetStoreId: null, createdAt: new Clock() } : {}),
+            ...(table.tableName === "subscriptionRequests" ? { provider: "manual_promptpay", providerRef: null, slipPath: null, transferRef: null, transferredAt: null, note: null, status: "pending", reviewedBy: null, reviewedAt: null, reviewNote: null, appliedStartsAt: null, appliedEndsAt: null, createdAt: new Clock(), updatedAt: new Clock() } : {}),
             ...row,
           }));
           data[table.tableName].push(...saved); return structuredClone(saved);

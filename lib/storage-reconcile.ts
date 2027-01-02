@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "@/db";
-import { menuItems, stores } from "@/db/schema";
+import { menuItems, stores, subscriptionRequests } from "@/db/schema";
 import { safeErrorMeta } from "@/lib/auth";
 import { extractStoragePath } from "@/utils/supabase/storage";
 import {
@@ -60,6 +60,15 @@ export async function reconcileOrphanedUploads(
           }
         }
       }
+      if (typeof row.path === "string" && row.path.trim()) {
+        referenced.add(row.path.trim());
+      }
+    }
+  } else if (bucket === "billing-slips") {
+    const livePaths = await db
+      .select({ path: subscriptionRequests.slipPath })
+      .from(subscriptionRequests);
+    for (const row of livePaths) {
       if (typeof row.path === "string" && row.path.trim()) {
         referenced.add(row.path.trim());
       }

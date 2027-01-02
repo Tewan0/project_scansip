@@ -260,8 +260,8 @@ test("store onboarding defaults to pending_review, respects STORE_SIGNUP_MODE=au
   assert.equal(created.success, true);
   assert.equal(created.store.status, "pending_review");
   assert.equal(created.store.plan, "free");
-  assert.equal(created.store.maxTables, 15);
-  assert.equal(created.store.dailyAiLimit, 100);
+  assert.equal(created.store.maxTables, 5);
+  assert.equal(created.store.dailyAiLimit, 0);
   assert.equal(created.store.contactPhone, "081-234-5678");
   assert.equal("ownerId" in created.store, false);
   await new Promise((r) => setTimeout(r, 10));
@@ -674,9 +674,9 @@ test("active stores enforce per-store maxTables in sync_tables and per-store dai
   assert.equal(geminiCalls, 0);
   assert.equal(fAiOff.state.chatRateLimits.length, 0);
 
-  // Per-store dailyAiLimit=2 overrides deployment default (100)
+  // Per-store dailyAiLimit=2 overrides deployment default (100) on a paid store
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
-  const fAiCustom = storeStateFixture("active", "anonymous", { dailyAiLimit: 2 }, {
+  const fAiCustom = storeStateFixture("active", "anonymous", { plan: "starter", dailyAiLimit: 2 }, {
     fetch: async () => {
       geminiCalls++;
       return Response.json({});

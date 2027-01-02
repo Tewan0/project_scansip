@@ -1,7 +1,11 @@
 import "server-only";
 import { createAdminClient } from "@/utils/supabase/admin";
 
-export type StorageBucket = "menu-photos" | "restaurant-logos" | "store-verifications";
+export type StorageBucket =
+  | "menu-photos"
+  | "restaurant-logos"
+  | "store-verifications"
+  | "billing-slips";
 
 export const REMOVE_BATCH_SIZE = 100;
 

@@ -29,7 +29,10 @@ function fixture({ role = "owner", tableCount = 8 } = {}) {
       .map((key) => [key, { key }]).concat([["tableName", name]])),
   ]));
   const state = {
-    stores: [{ id: "shop-a", ownerId: "owner", slug: "cafe-a" }, { id: "shop-b", ownerId: "other-owner", slug: "cafe-b" }],
+    stores: [
+      { id: "shop-a", ownerId: "owner", slug: "cafe-a", plan: "starter", maxTables: 15 },
+      { id: "shop-b", ownerId: "other-owner", slug: "cafe-b", plan: "starter", maxTables: 15 },
+    ],
     tables: Array.from({ length: tableCount }, (_, i) => ({ id: "table-" + (i + 1), storeId: "shop-a", tableNumber: i + 1, status: "available", currentSessionToken: null })),
     orders: [], serviceRequests: [],
     staff: role === "cashier" ? [{ storeId: "shop-a", userId: "cashier", email: "staff@example.com", role: "cashier" }] : [],
@@ -110,8 +113,13 @@ function fixture({ role = "owner", tableCount = 8 } = {}) {
   dependencies["@/lib/auth"] = loadTs("lib/auth.ts", {
     ...dependencies, "server-only": {}, "@/lib/permissions": loadTs("lib/permissions.ts"),
   });
+  dependencies["@/lib/bangkok-time"] = loadTs("lib/bangkok-time.ts");
+  dependencies["@/lib/plans"] = loadTs("lib/plans.ts", {
+    "@/lib/bangkok-time": dependencies["@/lib/bangkok-time"],
+  });
   dependencies["@/lib/store-governance"] = loadTs("lib/store-governance.ts", {
     "@/lib/access-error": dependencies["@/lib/access-error"],
+    "@/lib/plans": dependencies["@/lib/plans"],
   });
   dependencies["@/lib/request-origin"] = loadTs("lib/request-origin.ts", { ...dependencies, "server-only": {} }, { URL });
   dependencies["@/lib/image-upload"] = loadTs("lib/image-upload.ts");

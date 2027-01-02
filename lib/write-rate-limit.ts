@@ -15,6 +15,10 @@ export const STAFF_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30
 export const CATEGORY_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 30 }, { windowMs: 86_400_000, max: 300 }];
 export const INVITATION_WRITE_LIMITS: readonly Limit[] = [{ windowMs: 60_000, max: 20 }, { windowMs: 86_400_000, max: 100 }];
 export const STORE_CREATE_LIMITS: readonly Limit[] = [{ windowMs: 3_600_000, max: 5 }];
+export const BILLING_WRITE_LIMITS: readonly Limit[] = [
+  { windowMs: 60_000, max: 6 },
+  { windowMs: 86_400_000, max: 20 },
+];
 export const DEFAULT_RATE_LIMIT_RETENTION_DAYS = 30;
 
 export class WriteRateLimitError extends AccessError {

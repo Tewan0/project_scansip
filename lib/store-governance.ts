@@ -1,7 +1,25 @@
 import { AccessError } from "@/lib/access-error";
+import {
+  PLAN_QUOTA_PRESETS,
+  canAccessExtendedReports,
+  computeSubscriptionState,
+  resolveEffectivePlan,
+  type StorePlan,
+  type SubscriptionInfo,
+  type SubscriptionState,
+} from "@/lib/plans";
+
+export {
+  PLAN_QUOTA_PRESETS,
+  canAccessExtendedReports,
+  computeSubscriptionState,
+  resolveEffectivePlan,
+  type StorePlan,
+  type SubscriptionInfo,
+  type SubscriptionState,
+};
 
 export type StoreStatus = "pending_review" | "active" | "suspended" | "rejected";
-export type StorePlan = "free" | "starter" | "pro";
 
 export const STORE_STATUS_LABELS: Record<StoreStatus, string> = {
   pending_review: "รอตรวจสอบ",
@@ -16,17 +34,13 @@ export const STORE_PLAN_LABELS: Record<StorePlan, string> = {
   pro: "Pro",
 };
 
-export const PLAN_QUOTA_PRESETS: Record<StorePlan, { maxTables: number; dailyAiLimit: number }> = {
-  free: { maxTables: 15, dailyAiLimit: 100 },
-  starter: { maxTables: 25, dailyAiLimit: 200 },
-  pro: { maxTables: 50, dailyAiLimit: 500 },
-};
-
 type GovernedStore = {
   status?: StoreStatus | string | null;
+  plan?: StorePlan | string | null;
   maxTables?: number | null;
   dailyAiLimit?: number | null;
   statusReason?: string | null;
+  subscriptionEndsAt?: Date | string | null;
 };
 
 export function resolveInitialStoreStatus(): StoreStatus {
@@ -43,15 +57,30 @@ export function effectiveStoreStatus(store: Pick<GovernedStore, "status">): Stor
   return "active";
 }
 
-export function effectiveMaxTables(store: Pick<GovernedStore, "maxTables">): number {
-  const maxTables = store.maxTables;
-  if (typeof maxTables === "number" && Number.isInteger(maxTables)) {
-    return Math.min(50, Math.max(1, maxTables));
+export function effectiveMaxTables(
+  store: Pick<GovernedStore, "maxTables" | "plan" | "subscriptionEndsAt">,
+  now = new Date()
+): number {
+  const sub = computeSubscriptionState(store, now);
+  const clamped =
+    typeof store.maxTables === "number" && Number.isInteger(store.maxTables)
+      ? Math.min(50, Math.max(1, store.maxTables))
+      : PLAN_QUOTA_PRESETS[sub.effectivePlan].maxTables;
+  if (sub.isDowngraded) {
+    return Math.min(PLAN_QUOTA_PRESETS.free.maxTables, clamped);
   }
-  return 15;
+  return clamped;
 }
 
-export function effectiveDailyAiLimit(store: Pick<GovernedStore, "dailyAiLimit">, fallback: number): number {
+export function effectiveDailyAiLimit(
+  store: Pick<GovernedStore, "dailyAiLimit" | "plan" | "subscriptionEndsAt">,
+  fallback: number,
+  now = new Date()
+): number {
+  const sub = computeSubscriptionState(store, now);
+  if (sub.effectivePlan === "free") {
+    return 0;
+  }
   const dailyAiLimit = store.dailyAiLimit;
   if (typeof dailyAiLimit === "number" && Number.isInteger(dailyAiLimit)) {
     return Math.min(100000, Math.max(0, dailyAiLimit));

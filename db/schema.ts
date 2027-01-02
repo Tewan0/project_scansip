@@ -67,6 +67,13 @@ export const platformAdminRoleEnum = pgEnum("platform_admin_role", [
   "ops_reviewer",
 ]);
 
+export const subscriptionRequestStatusEnum = pgEnum("subscription_request_status", [
+  "pending",
+  "approved",
+  "rejected",
+  "cancelled",
+]);
+
 // 1. Stores (ร้านค้า)
 export const stores = pgTable("stores", {
   id: uuid("id").defaultRandom().primaryKey(),
@@ -80,8 +87,8 @@ export const stores = pgTable("stores", {
   currency: text("currency").default("THB"),
   status: storeStatusEnum("status").default("active").notNull(),
   plan: storePlanEnum("plan").default("free").notNull(),
-  maxTables: integer("max_tables").default(15).notNull(),
-  dailyAiLimit: integer("daily_ai_limit").default(100).notNull(),
+  maxTables: integer("max_tables").default(5).notNull(),
+  dailyAiLimit: integer("daily_ai_limit").default(0).notNull(),
   contactPhone: text("contact_phone"),
   address: text("address"),
   socialUrl: text("social_url"),
@@ -309,6 +316,42 @@ export const platformAuditLogs = pgTable("platform_audit_logs", {
   index("platform_audit_logs_store_idx").on(table.targetStoreId),
 ]).enableRLS();
 
+// 10. Subscription Requests (คำขออัปเกรด/ต่ออายุแพ็กเกจ)
+export const subscriptionRequests = pgTable("subscription_requests", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  storeId: uuid("store_id")
+    .references(() => stores.id, { onDelete: "cascade" })
+    .notNull(),
+  requestedBy: uuid("requested_by").notNull(),
+  requestedPlan: storePlanEnum("requested_plan").notNull(),
+  months: integer("months").notNull(),
+  amountCents: integer("amount_cents").notNull(),
+  provider: text("provider").default("manual_promptpay").notNull(),
+  providerRef: text("provider_ref"),
+  slipPath: text("slip_path"),
+  transferRef: text("transfer_ref"),
+  transferredAt: timestamp("transferred_at", { withTimezone: true }),
+  note: text("note"),
+  status: subscriptionRequestStatusEnum("status").default("pending").notNull(),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  appliedStartsAt: timestamp("applied_starts_at", { withTimezone: true }),
+  appliedEndsAt: timestamp("applied_ends_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  index("subscription_requests_store_created_at_idx").on(table.storeId, table.createdAt),
+  index("subscription_requests_status_created_at_idx").on(table.status, table.createdAt),
+  uniqueIndex("subscription_requests_one_pending_per_store_unique")
+    .on(table.storeId)
+    .where(sql`${table.status} = 'pending'`),
+  check("subscription_requests_plan_check", sql`${table.requestedPlan} in ('starter', 'pro')`),
+  check("subscription_requests_months_check", sql`${table.months} in (1, 3, 12)`),
+  check("subscription_requests_amount_cents_check", sql`${table.amountCents} > 0`),
+  check("subscription_requests_provider_check", sql`${table.provider} in ('manual_promptpay', 'stripe', 'omise')`),
+]).enableRLS();
+
 // --- Relations ---
 
 export const storesRelations = relations(stores, ({ many }) => ({
@@ -320,6 +363,7 @@ export const storesRelations = relations(stores, ({ many }) => ({
   billPayments: many(billPayments),
   serviceRequests: many(serviceRequests),
   platformAuditLogs: many(platformAuditLogs),
+  subscriptionRequests: many(subscriptionRequests),
 }));
 
 export const categoriesRelations = relations(categories, ({ one, many }) => ({
@@ -407,6 +451,13 @@ export const staffRelations = relations(staff, ({ one }) => ({
 export const platformAuditLogsRelations = relations(platformAuditLogs, ({ one }) => ({
   targetStore: one(stores, {
     fields: [platformAuditLogs.targetStoreId],
+    references: [stores.id],
+  }),
+}));
+
+export const subscriptionRequestsRelations = relations(subscriptionRequests, ({ one }) => ({
+  store: one(stores, {
+    fields: [subscriptionRequests.storeId],
     references: [stores.id],
   }),
 }));

@@ -136,7 +136,7 @@ async function requestMenuAnswer(messages: ChatMessage[], menu: ChatMenu[], requ
           systemInstruction: { parts: [{ text: instructions }] },
           contents: messages.map((message, index) => ({
             role: message.role === "assistant" ? "model" : "user",
-            parts: [{ text: (index === 0 ? `ข้อมูลเมนูสำหรับอ้างอิงเท่านั้น: ${JSON.stringify(menu.map(({ id, name, description, price, isAvailable, category }) => ({ id, name: name.slice(0, 150), category: category?.slice(0, 80) ?? null, description: description?.slice(0, 300) ?? null, price, isAvailable })))}\n\n` : "") + message.content }],
+            parts: [{ text: (index === 0 ? `ข้อมูลเมนูสำหรับอ้างอิงเท่านั้น: ${JSON.stringify(menu.map(({ id, name, description, price, isAvailable, category }) => ({ id, name: name.slice(0, 150), category: category?.slice(0, 80) ?? null, description: description?.slice(0, 120) ?? null, price, isAvailable })))}\n\n` : "") + message.content }],
           })),
           generationConfig: {
             maxOutputTokens: 512,

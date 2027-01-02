@@ -10,6 +10,7 @@ import {
   Receipt,
   Users,
   BarChart3,
+  CreditCard,
   Settings,
   Coffee,
   LogOut,
@@ -19,9 +20,12 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import {
+  STORE_PLAN_LABELS,
+  computeSubscriptionState,
   effectiveStoreStatus,
   type StorePlan,
   type StoreStatus,
+  type SubscriptionInfo,
 } from "@/lib/store-governance";
 
 import {
@@ -52,8 +56,19 @@ const navItems = [
   { name: "ประวัติบิล", href: "/dashboard/orders", icon: Receipt },
   { name: "จัดการพนักงาน", href: "/dashboard/staff", icon: Users },
   { name: "รายงานยอดขาย", href: "/dashboard/reports", icon: BarChart3 },
+  { name: "แพ็กเกจและบิล", href: "/dashboard/billing", icon: CreditCard },
   { name: "ตั้งค่าร้านค้า", href: "/dashboard/settings", icon: Settings },
 ];
+
+function formatBangkokDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok",
+    dateStyle: "medium",
+  }).format(date);
+}
 
 export interface DashboardShellProps {
   children: React.ReactNode;
@@ -65,6 +80,8 @@ export interface DashboardShellProps {
     plan?: StorePlan;
     maxTables?: number;
     dailyAiLimit?: number;
+    subscriptionEndsAt?: string | null;
+    subscription?: SubscriptionInfo | null;
   };
   initialUser?: { name: string; email: string; avatarUrl?: string };
   isPlatformAdmin?: boolean;
@@ -112,6 +129,9 @@ export default function DashboardLayout({
     logoUrl: string | null;
     status?: StoreStatus;
     statusReason?: string | null;
+    plan?: StorePlan;
+    subscriptionEndsAt?: string | null;
+    subscription?: SubscriptionInfo | null;
   } | null>(null);
 
   useEffect(() => {
@@ -133,6 +153,9 @@ export default function DashboardLayout({
             logoUrl: json.data.logoUrl || null,
             status: json.data.status,
             statusReason: json.data.statusReason ?? null,
+            plan: json.data.plan,
+            subscriptionEndsAt: json.data.subscriptionEndsAt ?? null,
+            subscription: json.data.subscription ?? null,
           });
         } else if (json.success && !json.data) {
           router.push("/onboarding");
@@ -155,6 +178,23 @@ export default function DashboardLayout({
   });
   const storeStatusReason =
     (initialStore ? initialStore.statusReason : fetchedStore?.statusReason)?.trim() || null;
+  const subscription: SubscriptionInfo | null =
+    initialStore?.subscription ??
+    fetchedStore?.subscription ??
+    (initialStore?.plan
+      ? computeSubscriptionState({
+          plan: initialStore.plan,
+          subscriptionEndsAt: initialStore.subscriptionEndsAt ?? null,
+        })
+      : fetchedStore?.plan
+        ? computeSubscriptionState({
+            plan: fetchedStore.plan,
+            subscriptionEndsAt: fetchedStore.subscriptionEndsAt ?? null,
+          })
+        : null);
+  const showSubscriptionBanner =
+    storeStatus !== "suspended" && storeStatus !== "rejected" && Boolean(subscription);
+  const subscriptionExpiryText = formatBangkokDate(subscription?.subscriptionEndsAt);
 
   const currentItem = navItems.find((item) => {
     if (item.href === "/dashboard") {
@@ -354,6 +394,84 @@ export default function DashboardLayout({
               {storeStatusReason ? ` — เหตุผล: ${storeStatusReason}` : ""}
               {" — ลิงก์ร้านเดิมถูกคืนกลับสู่ระบบแล้ว กรุณาติดต่อผู้ดูแลระบบ"}
             </p>
+          </div>
+        )}
+
+        {showSubscriptionBanner && subscription?.state === "expiring_soon" && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-300/70 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 sm:text-sm"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <Clock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden="true" />
+              <p className="min-w-0 flex-1">
+                <strong className="font-semibold">
+                  แพ็กเกจ {STORE_PLAN_LABELS[subscription.storedPlan]} ใกล้หมดอายุ
+                </strong>
+                {" "}
+                <span className="tabular-nums">
+                  (เหลืออีก {subscription.daysRemaining ?? 0} วัน
+                  {subscriptionExpiryText ? ` · หมดอายุ ${subscriptionExpiryText}` : ""})
+                </span>
+                {" — ต่ออายุล่วงหน้าเพื่อให้ผู้ช่วย AI และรายงาน 12 เดือนใช้งานได้ต่อเนื่อง"}
+              </p>
+            </div>
+            <Link
+              href="/dashboard/billing"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-amber-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-amber-950 transition-colors hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-900/60"
+            >
+              ต่ออายุแพ็กเกจ
+            </Link>
+          </div>
+        )}
+
+        {showSubscriptionBanner && subscription?.state === "grace" && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-orange-400/70 bg-orange-50 px-4 py-3 text-xs leading-relaxed text-orange-950 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 sm:text-sm"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0 text-orange-800 dark:text-orange-300" aria-hidden="true" />
+              <p className="min-w-0 flex-1">
+                <strong className="font-semibold">
+                  แพ็กเกจ {STORE_PLAN_LABELS[subscription.storedPlan]} หมดอายุแล้ว (ช่วงผ่อนผัน 3 วัน)
+                </strong>
+                {" — "}
+                <span className="tabular-nums">
+                  เหลือเวลาผ่อนผันอีก {subscription.graceDaysRemaining ?? 0} วัน
+                </span>
+                {" ฟีเจอร์ของแพ็กเกจเดิมยังใช้งานได้ชั่วคราว กรุณาต่ออายุก่อนระบบลดระดับเป็น Free"}
+              </p>
+            </div>
+            <Link
+              href="/dashboard/billing"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-orange-400/70 bg-background px-3 py-1.5 text-xs font-semibold text-orange-950 transition-colors hover:bg-orange-100 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-100 dark:hover:bg-orange-900/60"
+            >
+              ต่ออายุทันที
+            </Link>
+          </div>
+        )}
+
+        {showSubscriptionBanner && subscription?.state === "expired_downgraded" && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-2.5 border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-xs leading-relaxed text-destructive sm:text-sm"
+          >
+            <div className="flex min-w-0 flex-1 items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 flex-1">
+                <strong className="font-semibold">
+                  แพ็กเกจ {STORE_PLAN_LABELS[subscription.storedPlan]} หมดอายุแล้ว (ปรับลดเป็น Free ชั่วคราว)
+                </strong>
+                {" — ข้อมูลร้านและประวัติยอดขาย 12 เดือนยังปลอดภัย โต๊ะเดิมยังรับออเดอร์ได้ปกติ แต่ผู้ช่วย AI หยุดทำงานชั่วคราวและรายงานดูได้เฉพาะวันนี้/7 วัน"}
+              </p>
+            </div>
+            <Link
+              href="/dashboard/billing"
+              className="inline-flex min-h-11 sm:min-h-9 shrink-0 items-center justify-center rounded-lg border border-destructive/40 bg-background px-3 py-1.5 text-xs font-semibold text-destructive transition-colors hover:bg-destructive/10"
+            >
+              ต่ออายุแพ็กเกจ
+            </Link>
           </div>
         )}
 
